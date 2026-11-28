@@ -13725,9 +13725,9 @@ window._bvSkyBlend = function(mL, mM, mH){
   var cf = (typeof window._cloudCon === 'function'), cc = function(k){ var v = cf ? +window._cloudCon(k) : 0; return isFinite(v) ? v : 0; };
   var near = ok && oc.near != null && oc.near <= 25 && (now - oc.ts) < 75*60000;
   var lid = function(o){ return o >= 88 ? 100 : Math.min(o + 30, 87); };   /* 2026-11-28 (16-place check, Denver: BKN150 at the field, the model's 91% mid cloud made it overcast): one category above the station, but a deck with no breaks is the station's call alone */
-  var lidL = near ? lid(oL) : 100, lidM = (near && oL < 75) ? lid(oM) : 100;   /* under a low deck the station cannot see the mid level */
+  var lidL = near ? lid(oL) : 100, lidM = !near ? 100 : oL >= 88 ? 100 : oL >= 75 ? 87 : lid(oM);   /* above broken low cloud the station sees only part of the mid level: the models may fill it to 'mostly cloudy', not to a deck (Los Angeles, BKN009 under a model's 100% mid cloud) */   /* under a low deck the station cannot see the mid level */
   return { L: Math.max(oL, Math.min(Math.max(mL||0, cc('low')), lidL)), M: Math.max(oM, Math.min(Math.max(mM||0, cc('mid')), lidM)),
-           H: Math.max(oH, Math.min(Math.max(mH||0, cc('high')) * 0.55, (ok && oH > 0) ? oH + 30 : 100)), lidL: lidL, lidM: lidM, obs: ok };   /* 2026-11-28: a model's high-cloud percent is how much sky holds ANY ice, mostly thin: it is DRAWN at about half too (100% was painted as dense cirrus slabs under an airport's FEW250); where a station does report a high layer the models stand one category above it at most */
+           H: Math.max(oH, Math.min(Math.max(mH||0, cc('high')) * 0.55, (ok && oc.hiOK && (now - oc.ts) < 75*60000) ? oH + 15 : (ok && oH > 0) ? oH + 30 : 100)),   /* an observer on duty within 40 km (oc.hiOK): the models' cirrus may stand a little above what was reported (a faint veil under a clear report, never 'partly cloudy') */ lidL: lidL, lidM: lidM, obs: ok };   /* 2026-11-28: a model's high-cloud percent is how much sky holds ANY ice, mostly thin: it is DRAWN at about half too (100% was painted as dense cirrus slabs under an airport's FEW250); where a station does report a high layer the models stand one category above it at most */
 };
 window._heroSkyCode = function(code, modelCover){
   try{
@@ -38805,40 +38805,46 @@ function dayRangeAround(d, days){
     // SCT≈44%, BKN≈75%, OVC≈95%, bucketed low/mid/high by base altitude.
     if (!window._obsCloudsInit) {
       window._obsCloudsInit = true;
-      window._fetchObsClouds = function(retries){
+      window._fetchObsClouds = function(retries, nws){
         retries = retries == null ? 10 : retries;
         var su = window._nwsStationsUrl;
         var loc = window.LOCATION || {};
         /* THE WORLD'S AIRPORTS (2026-11-25, user: "yes for cloud observations"): outside the US there is no NWS station list, so the
            sky was model-only. Far from every US radar (or once the NWS lookup has had its 15 s), the same blend reads METARs from the
            Aviation Weather Center (worldwide, through our proxy for CORS): the five nearest reporting airports within ~80 km. */
-        if (!su && ((window._bvNoNexrad && window._bvNoNexrad()) || retries <= 0)){
+        /* EVERYWHERE FIRST (user 2026-11-28, "do 1 and 2"): the NWS observation feed ran 25-45 min behind the airports' own reports (Chicago
+           drawn overcast on a 45-minute-old deck), and it drops the high layers an observer adds. The METARs are now the first source in
+           the US too; the NWS feed is the fallback when they do not answer (nws = true). */
+        var toNws = function(){ if (window._nwsStationsUrl || !(window._bvNoNexrad && window._bvNoNexrad())) window._fetchObsClouds(10, true); };
+        if (!nws){
           var la0 = +loc.lat, lo0 = +loc.lon; if (!isFinite(la0) || !isFinite(lo0)) return;
           var dla = 0.75, dlo = 0.75 / Math.max(0.2, Math.cos(la0 * Math.PI / 180));
           var au = 'https://aviationweather.gov/api/data/metar?format=json&bbox=' + [la0 - dla, lo0 - dlo, la0 + dla, lo0 + dlo].map(function(v){ return v.toFixed(2); }).join(',');
-          fetchWithTimeout('https://proxy.bluishvoid.com/?url=' + encodeURIComponent(au), null, 12000).then(function(r){ return r.ok ? r.json() : []; }).then(function(A){
+          fetchWithTimeout('https://proxy.bluishvoid.com/?url=' + encodeURIComponent(au), null, 12000).then(function(r){ if (!r.ok) throw new Error('metar ' + r.status); return r.json(); }).then(function(A){
             if ((window.LOCATION || {}).lat !== loc.lat) return;
             var AMT = { FEW:15, SCT:44, BKN:75, OVC:95, VV:100, OVX:100 }, kx = Math.cos(la0 * Math.PI / 180);
             var near = (Array.isArray(A) ? A : []).filter(function(m){ return m && isFinite(m.lat) && isFinite(m.lon) && m.obsTime && Date.now() - m.obsTime * 1000 < 2 * 3600000; })
               .map(function(m){ m._d = Math.hypot((m.lon - lo0) * kx, m.lat - la0) * 111.2; return m; }).filter(function(m){ return m._d <= 80; })
               .sort(function(a, b){ return a._d - b._d; }).slice(0, 5);
             var low = 0, mid = 0, high = 0, seen = false, newest = 0, used = [];
-            var nRep0 = 0, nearKm0 = null;
+            var nRep0 = 0, nearKm0 = null, hiOK = false;
             near.forEach(function(m){
               var cl = Array.isArray(m.clouds) ? m.clouds : [], cv = String(m.cover || '').toUpperCase();
               if (!cl.length && !/^(CLR|SKC|CAVOK|NSC|NCD)$/.test(cv)) return;   /* a report that says nothing about the sky */
               if (!nRep0) nearKm0 = m._d; var cap0 = window._bvObsReach(m._d, nRep0++);
+              /* AN OBSERVER SEES THE WHOLE SKY: a US report without AUTO has a person on duty, who adds the cloud above the sensor's 12,000 ft (FEW250). Where one is within 40 km, what the stations say about high cloud can be held against the models */
+              if (m._d <= 40 && /^(K|P[AHG]|TJ)/.test(String(m.icaoId || '')) && m.rawOb && !/\bAUTO\b/.test(m.rawOb)) hiOK = true;
               cl.forEach(function(l){ var pct = Math.min(cap0, AMT[String(l.cover || '').toUpperCase()] || 0), base = (+l.base || 0) * 0.3048;   /* feet AGL */
                 if (base < 2000) low = Math.max(low, pct); else if (base < 6000) mid = Math.max(mid, pct); else high = Math.max(high, pct); });
               seen = true; newest = Math.max(newest, m.obsTime * 1000); used.push(m.icaoId); });
-            if (!seen) return;
-            window._obsClouds = { low: low, mid: mid, high: high, ts: newest, lat: loc.lat, lon: loc.lon, station: used.join('+'), near: nearKm0 };
+            if (!seen){ toNws(); return; }
+            window._obsClouds = { low: low, mid: mid, high: high, ts: newest, lat: loc.lat, lon: loc.lon, station: used.join('+'), near: nearKm0, hiOK: hiOK, src: 'metar' };
             window._lastGHRenderKey = null; clearTimeout(window._ghObsRefreshTo);
             window._ghObsRefreshTo = setTimeout(function(){ try{ if (typeof tlRenderForOffset === 'function') (window._tlRenderSoon || tlRenderForOffset)(); }catch(e){} }, 800);
-          }).catch(function(){});
+          }).catch(function(){ toNws(); });
           return;
         }
-        if (!su){ if (retries > 0) setTimeout(function(){ window._fetchObsClouds(retries-1); }, 1500); return; }
+        if (!su){ if (retries > 0) setTimeout(function(){ window._fetchObsClouds(retries-1, true); }, 1500); return; }
         fetchWithTimeout(su, null, 10000).then(function(r){ return r.json(); })
           .then(function(d){
             // Sample up to FIVE nearby stations, not one: an ASOS ceilometer
