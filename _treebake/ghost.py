@@ -30,7 +30,7 @@ def palette():
 def alpha(i):
     hot = i > HOT; d = i - HOT if hot else i
     if d < LO or d > CAP: return 0
-    t = min(1.0, math.sqrt(d / CAP)); return int(round((150 if hot else 70) + (100 if hot else 170) * t))
+    t = min(1.0, math.sqrt(d / CAP)); return int(round((150 if hot else 26) + (100 if hot else 124) * t))   # v2 (user 2026-11-28, "do 1"): the scattered snags dimmed so the clusters lead; the speckle made the whole coastal strip read as ghost forest
 ALPHA = bytes(alpha(i) for i in range(256))
 def tx(lo, z): return (lo + 180) / 360 * 2 ** z
 def ty(la, z): r = math.radians(la); return (1 - math.log(math.tan(r) + 1 / math.cos(r)) / math.pi) / 2 * 2 ** z
