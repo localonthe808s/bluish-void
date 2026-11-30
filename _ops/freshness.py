@@ -68,7 +68,8 @@ SITE_ROWS = [
     ('observatories.json',         'observatories.yml',  5,  24, r'"built":(\d{13})',                         'ms'),    # every 3 h
     ('_maplab/ice.json',           'ice.yml',           30,  54, r'"built":"([0-9T:\-]+)Z"',                  'iso'),   # daily
     ('_maplab/tornado_year.json',  'tornado-year.yml',  30,  54, r'"generated":"([0-9T:\-]+)Z"',              'iso'),   # daily
-    ('_maplab/la/rail_sched.json', 'la-sched.yml',      40,  64, r'"d":\{"(\d{8})"',                          'day'),   # daily; no stamp, its first service day stands in
+    ('_maplab/la/rail_sched.json', 'la-sched.yml',      68,  90, r'"d":\{"(\d{8})"',                          'day'),   # daily; no stamp, its first service day stands in --
+                                                                                                                          # and that day is the bake's day or the one before, so a fresh file reads 18-42 h and a day-old one up to 66
     ('_solarlab/_tle.js',          'tle-bake.yml',     192, 360, r'TLE_STAMP = "([0-9\- :]+)Z"',              'iso'),   # weekly
 ]
 
