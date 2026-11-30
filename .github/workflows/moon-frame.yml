@@ -30,14 +30,23 @@ jobs:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          # frame = hour-of-year (UTC) since 2026-01-01, 1..8760 — matches the site's formula
-          FRAME=$(python3 -c "import datetime; s=datetime.datetime(2026,1,1,tzinfo=datetime.timezone.utc); h=int((datetime.datetime.now(datetime.timezone.utc)-s).total_seconds()//3600); print(str(((h%8760)+8760)%8760+1).zfill(4))")
-          echo "Fetching frame $FRAME"
+          # NASA SVS "Moon Phase and Libration" is one set of hourly frames per year: frame = hour of that year (UTC), 1..8760
+          # (8784 in a leap year). Each date reads its own year's set, so the day-ahead frames cross New Year correctly.
+          # ADD THE NEXT YEAR'S SET HERE each November, when NASA posts it (2027's came 2026-11-20). A year with no row
+          # fails the run, which the freshness watch reports. a005187 was the WRONG year once and gave the wrong phase.
+          cat > frame.py <<'PY'
+          import datetime, sys
+          SETS = {2026: 'a005500/a005587', 2027: 'a005600/a005691'}
+          U = datetime.timezone.utc
+          t = datetime.datetime.strptime(sys.argv[1], '%Y-%m-%d').replace(hour=12, tzinfo=U) if len(sys.argv) > 1 else datetime.datetime.now(U)
+          if t.year not in SETS: sys.exit('no moon frame set listed for %d' % t.year)
+          h = int((t - datetime.datetime(t.year, 1, 1, tzinfo=U)).total_seconds() // 3600) + 1
+          print('https://svs.gsfc.nasa.gov/vis/a000000/%s/frames/730x730_1x1_30p/moon.%04d.jpg' % (SETS[t.year], h))
+          PY
+          URL=$(python3 frame.py)
+          echo "Fetching $URL"
           # -k: NASA's cert is often expired; we validate the payload instead
-          # SVS 5587 = "Moon Phase and Libration, 2026" (a005587). a005187 was the WRONG
-          # year and returned the wrong phase; hourly frame = hour-of-year.
-          curl -fsSk --retry 3 --retry-delay 5 -o moon.jpg \
-            "https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005587/frames/730x730_1x1_30p/moon.${FRAME}.jpg"
+          curl -fsSk --retry 3 --retry-delay 5 -o moon.jpg "$URL"
           # sanity-check it's a real JPEG of plausible size before publishing
           file moon.jpg | grep -q 'JPEG'
           test "$(stat -c%s moon.jpg)" -gt 10000
@@ -46,15 +55,14 @@ jobs:
             --content-type "image/jpeg" \
             --cache-control "public, max-age=3600" \
             --only-show-errors
-          echo "Published moon/current.jpg (frame $FRAME)"
+          echo "Published moon/current.jpg"
           # Per-day frames for the day-nav: moon/day-YYYY-MM-DD.jpg = the frame at
           # 12:00 UTC of that date, covering every day the timeline can page to
           # (yesterday .. +10; the weather fetch is past_days=1 + forecast_days=10).
           for OFF in $(seq -1 10); do
             D=$(date -u -d "${OFF} days" +%F)
-            DFRAME=$(python3 -c "import datetime,sys; s=datetime.datetime(2026,1,1,tzinfo=datetime.timezone.utc); d=datetime.datetime.strptime(sys.argv[1],'%Y-%m-%d').replace(hour=12,tzinfo=datetime.timezone.utc); h=int((d-s).total_seconds()//3600); print(str(((h%8760)+8760)%8760+1).zfill(4))" "$D")
-            curl -fsSk --retry 3 --retry-delay 5 -o day.jpg \
-              "https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005587/frames/730x730_1x1_30p/moon.${DFRAME}.jpg"
+            DURL=$(python3 frame.py "$D")
+            curl -fsSk --retry 3 --retry-delay 5 -o day.jpg "$DURL"
             file day.jpg | grep -q 'JPEG'
             test "$(stat -c%s day.jpg)" -gt 10000
             aws s3 cp day.jpg "s3://bluishvoid-bg/moon/day-${D}.jpg" \
@@ -62,5 +70,5 @@ jobs:
               --content-type "image/jpeg" \
               --cache-control "public, max-age=21600" \
               --only-show-errors
-            echo "Published moon/day-${D}.jpg (frame $DFRAME)"
+            echo "Published moon/day-${D}.jpg (${DURL##*/})"
           done
