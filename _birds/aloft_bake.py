@@ -17,16 +17,24 @@ radar reflectivity, not counts: the page draws them soft.
 
 Run: python3 -I _birds/aloft_bake.py out [max_radars]   -> out/aloft/latest.json
 """
-import concurrent.futures as cf, csv, datetime as dt, io, json, math, os, sys, urllib.request
+import concurrent.futures as cf, csv, datetime as dt, io, json, math, os, sys, time, urllib.error, urllib.request
 
 S3 = 'https://aloftdata.s3-eu-west-1.amazonaws.com/'
 RADARS_DB = 'https://raw.githubusercontent.com/aloftdata/aloftdata.eu/main/_data/OPERA_RADARS_DB.json'
 UA = {'User-Agent': 'bluishvoid-bake/1.0 (birds)'}
 H0, H1 = 200, 5000
 
-def get(url, timeout=60):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
-        return r.read()
+def get(url, timeout=60, tries=4):
+    """one slow handshake among the few hundred requests used to end the whole bake (2026-11-30); a 404 is an answer, not a fault"""
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429 or i == tries - 1: raise
+        except Exception:
+            if i == tries - 1: raise
+        time.sleep(2 + 4 * i)
 
 def radars():
     xml = get(S3 + '?list-type=2&prefix=baltrad/daily/&delimiter=/&max-keys=1000').decode()
