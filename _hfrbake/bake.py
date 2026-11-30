@@ -11,7 +11,7 @@ hfr/latest.json with each region's box and hours. Hourly (hfr.yml).
 
     python3 _hfrbake/bake.py [--dry]
 """
-import json, os, re, subprocess, sys, tempfile, time, urllib.request
+import json, os, re, subprocess, sys, tempfile, threading, time, urllib.request
 import numpy as np
 from PIL import Image
 
@@ -24,10 +24,15 @@ HDOP = 1.25
 BUCKET = 'bluishvoid-bg'
 
 
-def fetch(url, tries=3):
+BUDGET = 330                                                 # seconds the whole fetch may take: the job is cut at 10 minutes, and a
+                                                             # hung server used to take every region down with it (2026-11-29)
+T0 = time.time()
+
+
+def fetch(url, tries=2):
     for k in range(tries):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'bluish-void hfr bake'}), timeout=240).read().decode()
+            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'bluish-void hfr bake'}), timeout=75).read().decode()
         except Exception as e:
             err = e; time.sleep(5)
     raise RuntimeError('%s: %s' % (url, err))
@@ -91,24 +96,39 @@ def put(src, key, ct, cache):
 
 
 def main():
-    tmp = tempfile.mkdtemp(); regs = []; ups = []
+    tmp = tempfile.mkdtemp(); regs = []; ups = []; got = {}
+
+    def work(k):
+        try: got[k] = region(k)
+        except Exception as e: got[k] = e
+    th = [threading.Thread(target=work, args=(k,), daemon=True) for k in REGIONS]   # all at once: one slow region no longer holds the rest
+    for t in th: t.start()
+    for t in th: t.join(max(0.1, BUDGET - (time.time() - T0)))
     for k in REGIONS:
-        try:
-            rgb, m, frames = region(k)
-        except Exception as e:
-            print('skip', k, e); continue
+        r = got.get(k)
+        if r is None: print('skip', k, 'no answer in %d s' % BUDGET); continue
+        if isinstance(r, Exception): print('skip', k, r); continue
+        rgb, m, frames = r
         if not m['cells']: print('skip', k, 'no cells'); continue
         p = os.path.join(tmp, k + '.png'); Image.fromarray(rgb).save(p, optimize=True); ups.append((p, 'hfr/%s.png' % k)); regs.append(m)
         for i, f in enumerate(frames):
             fp = os.path.join(tmp, '%s_%d.png' % (k, i)); Image.fromarray(f[0]).save(fp, optimize=True); ups.append((fp, 'hfr/loop/%s_%d.png' % (k, i)))
         print(k, m['cells'], 'cells', time.strftime('%H:%M', time.gmtime(m['t0'])), '-', time.strftime('%H:%M UTC', time.gmtime(m['t1'])), os.path.getsize(p), 'bytes')
-    if not regs: raise SystemExit('no region answered')
+    if not regs: print('no region answered'); sys.stdout.flush(); os._exit(1)
+    have = set(m['k'] for m in regs)
+    if len(have) < len(REGIONS):                              # a region that did not answer keeps its last picture, while that is under a day old
+        try:
+            old = json.loads(fetch('https://cdn.bluishvoid.com/hfr/latest.json?fresh=%d' % time.time(), 1))
+            for m in old.get('regions', []):
+                if m['k'] not in have and m['k'] in REGIONS and time.time() - m['t1'] < 86400: regs.append(m); print('kept', m['k'], 'from the last bake')
+            regs.sort(key=lambda m: REGIONS.index(m['k']))
+        except Exception as e: print('could not read the last bake:', e)
     v = int(time.time()); meta = {'regions': regs, 'vmax': VMAX, 'hours': HOURS, 'v': v}
     mp = os.path.join(tmp, 'latest.json'); json.dump(meta, open(mp, 'w'))
-    if '--dry' in sys.argv: print('dry run:', tmp); return
+    if '--dry' in sys.argv: print('dry run:', tmp, [m['k'] for m in regs]); return
     for src, key in ups: put(src, key, 'image/png', 'public, max-age=1800')
     put(mp, 'hfr/latest.json', 'application/json', 'public, max-age=600')
-    print('uploaded', len(regs), 'regions')
+    print('uploaded', len(ups), 'pictures;', len(regs), 'regions listed'); sys.stdout.flush(); os._exit(0)   # a thread still waiting on the server must not hold the job open
 
 
 if __name__ == '__main__':
