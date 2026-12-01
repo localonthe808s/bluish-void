@@ -1624,6 +1624,24 @@ window._bvPaintPlus = function(rules, F){
 /* v3 (2026-10-20, user: "rebake the affected tiles to have no seams"): the same bake with the survey-patch edges inside
    NOAA's Coastal Relief Model taken out of the shading (render.py deseam); bathy/v3, v2 left as it was. */
 window.BV_BATHY = { url: 'https://cdn.bluishvoid.com/bathy/v3/{z}/{x}/{y}.webp', cover: null, coverP: null };
+/* THE GREAT LAKES' OWN FLOOR (2026-11-30, user: "why do the lakes look like this? its not showing all the detail"). From z5 to z8
+   the depth tiles over the lakes were baked from a sea-level grid (NOAA's service offers its lake-depth grid only for finer pixels;
+   _bathybake/render.py GREATLAKES), and the world depth tint and the sea-floor shading read the lake floor against sea level too:
+   only the basins that dip below the sea were drawn, dark patches in flat water. The tiles are immutable for a year at the edge and
+   in browsers, so the fixed ones live beside them and the URL is swapped for any tile touching the lakes' box:
+   bathy/v3gl (z5-8, the lake-depth grid), and bathy/world1gl + seafloor/v1gl (the box cleared; a tile wholly inside is not asked for). */
+window.BV_GL_BOX = [-92.4, 41.2, -75.8, 49.1];
+window._bvGlSwap = function(u){
+  var m = /\/(bathy\/v3|bathy\/world1|seafloor\/v1)\/(\d+)\/(\d+)\/(\d+)\.webp/.exec(u); if (!m) return u;
+  var z = +m[2], x = +m[3], y = +m[4], n = Math.pow(2, z), B = window.BV_GL_BOX, v3 = m[1] === 'bathy/v3';
+  if (v3 ? (z < 5 || z > 8) : z > 9) return u;
+  var la = function(t){ return Math.atan(Math.sinh(Math.PI * (1 - 2 * t / n))) * 180 / Math.PI; };
+  var l0 = x / n * 360 - 180, l1 = (x + 1) / n * 360 - 180, a1 = la(y), a0 = la(y + 1);
+  if (l1 <= B[0] || l0 >= B[2] || a1 <= B[1] || a0 >= B[3]) return u;
+  if (!v3 && l0 >= B[0] && l1 <= B[2] && a0 >= B[1] && a1 <= B[3]) return 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  return u.replace('/' + m[1] + '/', '/' + m[1] + 'gl/').replace(/\?.*$/, '');
+};
+window._bvGlUrl = function(c){ return window._bvGlSwap(L.TileLayer.prototype.getTileUrl.call(this, c)); };
 /* THE Z8 INDEX AT EVERY ZOOM (2026-10-19, console noise: ~40 red 404s a LOCAL visit were z5-7 tiles over dry land or open sea,
    which the index never gated). From z8 in: the z8 cell holding the tile. Above z8: any indexed z8 cell under it -- the
    pyramids are nested, a z5-7 tile was baked only over baked z8 tiles (checked against the R2 listing: exact for bathy/v1 and
@@ -1717,6 +1735,7 @@ window._bvBathy = function(map){
   var B = window.BV_BATHY;
   if (!B.coverP) B.coverP = fetch('https://cdn.bluishvoid.com/bathy/v3/cover.json').then(function(r){ return r.ok ? r.json() : []; }).then(function(a){ B.cover = new Set(a || []); return B.cover; }).catch(function(){ B.cover = new Set(); return B.cover; });
   var BL = L.TileLayer.extend({
+    getTileUrl: window._bvGlUrl,
     createTile: function(c, done){
       if (!window._bvCovHas(B, c.z, c.x, c.y)){ var e = document.createElement('div'); setTimeout(function(){ done(null, e); }, 0); return e; }   /* a bare <img> draws a broken-image outline */
       return L.TileLayer.prototype.createTile.call(this, c, done);
@@ -1735,7 +1754,7 @@ window._bvBathy = function(map){
      cut to our map's water; added first so NOAA's finer tint (this layer, where it exists) draws over it */
   var BW = window.BV_BATHY_W || (window.BV_BATHY_W = { url: 'https://cdn.bluishvoid.com/bathy/world1', cover: null, coverP: null });
   if (!BW.coverP) BW.coverP = fetch(BW.url + '/cover.json').then(function(r){ return r.ok ? r.json() : []; }).then(function(a){ BW.cover = new Set(a || []); return BW.cover; }).catch(function(){ BW.cover = new Set(); return BW.cover; });
-  var WL = L.TileLayer.extend({ createTile: function(c, done){
+  var WL = L.TileLayer.extend({ getTileUrl: window._bvGlUrl, createTile: function(c, done){
     if (!BW.cover || !BW.cover.size || !window._bvCovHas(BW, Math.min(c.z, 8), c.x >> Math.max(0, c.z - 8), c.y >> Math.max(0, c.z - 8))){ var e = document.createElement('div'); setTimeout(function(){ done(null, e); }, 0); return e; }
     return L.TileLayer.prototype.createTile.call(this, c, done); } });
   var world = new WL(BW.url + '/{z}/{x}/{y}.webp', { minZoom: 2, maxNativeZoom: window.BV_WORLD_Z, maxZoom: 19, zIndex: 2, opacity: 1, keepBuffer: 1, updateWhenIdle: true,
@@ -2020,6 +2039,7 @@ window._bvSeafloor = function(map){
   var B = window.BV_SEAFLOOR;
   if (!B.coverP) B.coverP = fetch(B.url + '/cover.json?v=5').then(function(r){ return r.ok ? r.json() : []; }).then(function(a){ B.cover = new Set(a || []); return B.cover; }).catch(function(){ B.cover = new Set(); return B.cover; });
   var SL = L.TileLayer.extend({
+    getTileUrl: window._bvGlUrl,
     createTile: function(c, done){
       var cov = B.cover;
       var z = c.z + (this.options.zoomOffset || 0);

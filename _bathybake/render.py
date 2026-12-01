@@ -32,6 +32,13 @@ PAD = 8   # v2: 8 px at 512 (the hillshade's smoothing reads past the tile edge,
 # Those read as dry, so the bake left them clear: rectangles of the basemap's lighter water inside the depth ramp. They are
 # filled from ETOPO 2022 15" bed elevation, the mosaic's own background, asked for alone (lock raster) over the same box.
 ETOPO_BED = 2530
+# THE GREAT LAKES AT z5-8 (2026-11-30, user: "why do the lakes look like this? its not showing all the detail"). NOAA's lake
+# floor (greatlakes_lakedatum: depth below each lake's own surface) is offered by the mosaic only for pixels of 0.0008-0.0033
+# degrees. A z5-7 tile asks for coarser ones and got ETOPO instead -- the floor's height above SEA level, so only the basins that
+# dip below the sea (Superior's, Michigan's and Ontario's deeps) read as water with a floor, and the rest of every lake, and all
+# of Erie, came back clear. Over the lakes' box the lake raster is asked for alone and laid over the mosaic's answer.
+GREATLAKES = 204
+GL_BOX = (-92.4, 41.2, -75.8, 49.1)                   # lon0, lat0, lon1, lat1
 # v2 (2026-10-19): fetched as LERC (max error 5 cm) instead of a float TIFF -- a fifth of the bytes for the same floor, which
 # is what bounds the rate at z13 -- and for a BLOCK of B x B tiles in one request at z12-13 (the block's footprint stays at
 # most a z11 tile, so it never reaches the 100-raster limit the wide tiles hit).
@@ -176,6 +183,12 @@ def render_block(z, bx, by, B=1, want=None, p=None):
         g = np.zeros(A.shape, bool); g[PAD:-PAD, PAD:-PAD] = True
         fill = near0(A) & np.isfinite(E) & ~(g & ~hole)   # the holes, and the pad ring for the hillshade
         A = np.where(fill, E, A)
+    if z <= 8:
+        l0, t0, _, _ = tile_lonlat(z, bx * B, by * B); _, _, l1, t1 = tile_lonlat(z, bx * B + B - 1, by * B + B - 1)
+        la0, la1 = min(t0, t1), max(t0, t1)
+        if l1 > GL_BOX[0] and l0 < GL_BOX[2] and la1 > GL_BOX[1] and la0 < GL_BOX[3]:
+            G = fetch_dem(z, bx, by, B, lock=GREATLAKES)
+            A = np.where(np.isfinite(G) & ~near0(G), G, A)
     a_lit, a_dark = shade_block(A, z, bx, by, B, p)
     DP = np.clip(-np.where(np.isfinite(A), A, 0), 0, None)
     out = {}
