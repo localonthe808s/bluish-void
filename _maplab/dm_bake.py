@@ -33,8 +33,8 @@ for name in sorted(z.namelist()):
 print('sparc galaxies', len(gal), 'points', sum(len(g['r']) for g in gal))
 
 # ---- LZ ----
-def hep(table):
-    raw = get('https://www.hepdata.net/download/table/ins2841863/%s/1/csv' % urllib.request.quote(table)).decode()
+def hep(table, rec='ins2841863', ver=1):
+    raw = get('https://www.hepdata.net/download/table/%s/%s/%d/csv' % (rec, urllib.request.quote(table), ver)).decode()
     blocks, cur = [], None
     for ln in raw.splitlines():
         if ln.startswith('#') or not ln.strip():
@@ -50,9 +50,15 @@ def hep(table):
 si = hep('SI cross section'); ev = hep('Data')
 lz = {'limit': [[r[0], r[1]] for r in si[0]['rows']], 'bands': [{'head': b['head'], 'rows': b['rows']} for b in si[1:]],
       'events': [[round(r[0], 2), round(r[1], 3)] for r in ev[0]['rows']]}
+# LZ 2025 (PRL 137, 091806, 2026; HEPData ins3091049 v3; added 2026-11-30, user: "do 1 2 3"): the search carried down to light
+# particles, 3-9 GeV, in the run that also saw the Sun's boron-8 neutrinos. Its limit (the first block of the table; the rest are
+# sensitivity bands) and the 14 events of that low-energy search (S1c photons, S2c electrons -> log10, as the page's axes are).
+si25 = hep('SI cross section', 'ins3091049', 3); ev25 = hep('Data', 'ins3091049', 3)
+lz['low'] = {'limit': [[r[0], r[1]] for r in si25[0]['rows']], 'events': [[round(r[0], 2), round(math.log10(r[1]), 3)] for r in ev25[0]['rows'] if r[1] > 0]}
+print('lz 2025 limit pts', len(lz['low']['limit']), 'events', len(lz['low']['events']))
 print('lz limit pts', len(lz['limit']), 'bands', [b['head'] for b in lz['bands']], 'events', len(lz['events']))
 
 open(os.path.join(OUT, 'bullet.jpg'), 'wb').write(get('https://chandra.si.edu/photo/2006/1e0657/1e0657.jpg'))
-json.dump({'sparc': gal, 'lz': lz, 'credit': 'SPARC, Lelli, McGaugh & Schombert 2016 · LZ Collaboration 2025 via HEPData · Chandra: NASA/CXC/CfA/M.Markevitch; NASA/STScI; Magellan/U.Arizona/D.Clowe; ESO WFI'},
-          open(os.path.join(OUT, 'dm.json'), 'w'), separators=(',', ':'))
-print('dm.json', os.path.getsize(os.path.join(OUT, 'dm.json')), 'bytes')
+json.dump({'sparc': gal, 'lz': lz, 'credit': 'SPARC, Lelli, McGaugh & Schombert 2016 · LZ Collaboration 2025 and 2026 via HEPData · Chandra: NASA/CXC/CfA/M.Markevitch; NASA/STScI; Magellan/U.Arizona/D.Clowe; ESO WFI'},
+          open(os.path.join(OUT, 'dm_v2.json'), 'w'), separators=(',', ':'))   # dm_v2: the page asks for this name since the 2025 record was added (dm.json is cached a day at the edge)
+print('dm_v2.json', os.path.getsize(os.path.join(OUT, 'dm_v2.json')), 'bytes')
