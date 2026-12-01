@@ -744,6 +744,7 @@ def esa_lead(url):
         t = re.sub(r'\s+', ' ', _h.unescape(re.sub(r'<[^>]+>', '', p))).strip()
         if len(t) > 80:
             t = re.sub(r'^Video:\s*[\d:]+\s*', '', t)          # an ESA video page opens with its running time
+            t = re.sub(r'^\d{1,2} \w{3,9}\.? \d{4} publication date\s*(?:\d[\d,]* Views\s*)?', '', t, flags=re.I)   # the new site's page furniture ran into the first paragraph (2026-11-30: "24 SEP. 2026 publication date 563 Views Get ready...")
             if len(t) < 60: continue
             return first_sentence(t)
     return ''
