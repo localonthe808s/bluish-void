@@ -28,6 +28,7 @@ ROWS = [
     ('earth/dust/cams.json',          'dust.yml',           5,  24, None),   # every 3 h
     ('volcano/cams_v1.json',          'volcano-cams.yml',   5,  24, None),   # every 3 h
     ('moon/current.jpg',              'moon-frame.yml',     6,  24, None),   # every 4 h
+    ('ice/greenland_aws.json',        'greenland.yml',      9,  30, None),   # every 3 h
     ('lsr/recent.json',               'lsr.yml',            9,  30, None),   # every 6 h
     ('solar/helio/meta.json',         'helio.yml',          9,  72, None),   # every 6 h; JSOC goes out for a day at a time
     ('argo/latest.json',              'argo.yml',          30,  54, None),   # daily from here down
