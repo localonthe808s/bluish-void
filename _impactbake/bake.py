@@ -60,10 +60,11 @@ for pg in PAGES:
             k = ci[0]; ll = coord(cs[k])
             if not ll: continue
             nm, loc, dia, age = clean(cs[k - 4]) if k >= 4 else clean(cs[0]), clean(cs[k - 3]), clean(cs[k - 2]), clean(cs[k - 1])
+            tm = re.search(r'\[\[([^\]|#]+)', cs[k - 4] if k >= 4 else cs[0]); title = tm.group(1).strip() if tm else ''        # its own article, for the photo bake
             dm = re.search(r'(\d+(?:\.\d+)?)', dia.replace(',', '')); d = float(dm.group(1)) if dm else None
             if age and ma and re.search(r'\d', age) and not re.search(r'[a-zA-Z]{2}', age): age += ' million years'
             elif age and re.search(r'\d', age) and not re.search(r'year|ka\b|ma\b|ga\b|fell in', age, re.I): age += ' years'
-            out.append(dict(n=nm, w=loc, d=d, a=age, y=years(age, ma), lat=ll[0], lon=ll[1], c=conf, r=pg.replace('_', ' ')))
+            out.append(dict(n=nm, w=loc, d=d, a=age, y=years(age, ma), lat=ll[0], lon=ll[1], c=conf, r=pg.replace('_', ' '), t=title))
 seen = set(); res = []
 for o in out:
     k = (o['n'].lower(), round(o['lat']), round(o['lon']))
