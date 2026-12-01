@@ -328,6 +328,7 @@ SRC = {'nasa':    {'from': 'NASA',     'credit': 'NASA',                  'lic':
        'esa':     {'from': 'ESA/Webb', 'credit': 'ESA/Webb, NASA & CSA',  'lic': 'CC BY 4.0'},
        'esaint':  {'from': 'ESA',      'credit': 'ESA/Euclid/Euclid Consortium/NASA', 'lic': 'CC BY-SA 3.0 IGO'},
        'esasolo': {'from': 'ESA',      'credit': 'ESA & NASA/Solar Orbiter', 'lic': 'CC BY-SA 3.0 IGO'},
+       'esabepi': {'from': 'ESA',      'credit': 'ESA/BepiColombo',       'lic': 'CC BY-SA 3.0 IGO'},
        'nrao':    {'from': 'NRAO',     'credit': 'NRAO/AUI/NSF',          'lic': 'CC BY 4.0'},
        'nso':     {'from': 'NSO',      'credit': 'NSF/NSO/AURA',          'lic': 'CC BY 4.0'},
        'esagaia': {'from': 'ESA',      'credit': 'ESA/Gaia/DPAC',         'lic': 'CC BY-SA 3.0 IGO'},
@@ -375,6 +376,8 @@ FEEDS = {
                 'news':   [('esagaia', 'esanew:news:158540')]},
     'nisar':   {'photos': [('nasa', 'https://science.nasa.gov/category/missions/nisar/feed/')],
                 'news':   [('nasa', 'https://science.nasa.gov/category/missions/nisar/feed/')]},
+    # added 2026-11-30 (user: "do we track Bepicolombo going to mercury?" -> "do 1 and 2"): in Mercury orbit since 2026-11-21; ESA subject id 158543
+    'bepi':    {'photos': [('esabepi', 'esanew:img:158543')], 'news': [('esabepi', 'esanew:news:158543')]},
     'nh':      {'photos': [('nasa', 'https://science.nasa.gov/category/missions/new-horizons/feed/')],
                 'news':   [('nasa', 'https://science.nasa.gov/category/missions/new-horizons/feed/')]},
 }
@@ -476,7 +479,7 @@ def _thumb(src, img):
     if src == 'noirlab':
         m = re.search(r'/archives/images/[^/]+/([^/?]+)\.(?:jpg|png|tif)', img)
         return 'https://storage.noirlab.edu/media/archives/images/thumb300y/%s.jpg' % m.group(1) if m else img
-    if src in ('esaint', 'esasolo', 'esagaia', 'nrao'): return img
+    if src in ('esaint', 'esasolo', 'esagaia', 'esabepi', 'nrao'): return img
     return re.sub(r'\?.*$', '', img).replace(' ', '%20') + '?w=640'
 
 
@@ -584,7 +587,7 @@ def nasa_caption(it, th):
 # when its picture's path or file name belongs to another mission, or when it is a roundup of several ("8 ... Missions").
 OWN = {'webb': r'webb|jwst', 'hubble': r'hubble', 'chandra': r'chandra', 'euclid': r'euclid', 'rubin': r'rubin', 'spherex': r'spherex',
        'roman': r'roman', 'parker': r'parker', 'juno': r'juno', 'solo': r'solar orbiter', 'nrao': r'nrao|\bvla\b|vlba|alma|green bank|\bgbt\b',
-       'gaia': r'gaia', 'nisar': r'nisar', 'nh': r'new.horizons', 'voyager': r'voyager', 'inouye': r'inouye'}
+       'bepi': r'bepicolombo|\bbepi\b|mercury', 'gaia': r'gaia', 'nisar': r'nisar', 'nh': r'new.horizons', 'voyager': r'voyager', 'inouye': r'inouye'}
 OTHER = (r'webb|jwst|hubble|chandra|euclid|spherex|\btess\b|ixpe|xrism|xmm|nustar|\bswift\b|fermi|neowise|\bwise\b|kepler|cheops|plato|lisa|'
          r'io volcano observer|europa clipper|psyche|\blucy\b|osiris|\bdart\b|hera|juice|perseverance|curiosity|insight|maven|'
          r'\bmro\b|cassini|messenger|bepicolombo|soho|\bsdo\b|stereo|punch|proba|smile|landsat|sentinel|goes|\bpace\b|swot|icesat|grace')
@@ -858,7 +861,7 @@ def bake_media(prev_media=None):
             news = list({n['title']: n for n in reversed(news)}.values())[::-1][:5]   # one per title, the newest
             for n in news:                    # ESA's feed carries only a picture: the lead is the article's first paragraph
                 n['lead'] = re.sub(r'^Video:\s*[\d:]+\s*', '', n['lead'])      # an ESA video item opens with its running time
-                if n.pop('src', '') in ('esaint', 'esasolo', 'esagaia') and len(n['lead']) < 60:
+                if n.pop('src', '') in ('esaint', 'esasolo', 'esagaia', 'esabepi') and len(n['lead']) < 60:
                     try: n['lead'] = esa_lead(n['link'])
                     except Exception as e: print('  esa lead failed', n['link'][-60:], e)
             photos = sorted(photos, key=lambda n: -(n['t'] or 0))[:18]   # six in the strip, twelve more behind VIEW MORE
@@ -1022,6 +1025,19 @@ def bake_euclid():
                       'km': [round(math.sqrt(r[1]**2 + r[2]**2 + r[3]**2)) for r in rows]}}
 
 
+# ── BEPICOLOMBO at Mercury: range from Earth off JPL's trajectory (-121) ─────────────────
+# ONLY THE RANGE FROM EARTH. JPL's Mercury-relative trajectory is still the mission's PLAN (58.7 h between its first close passes,
+# stepping down to 9.3 h by Dec 6), not what was flown: the Nov 21 burn ended early and left a longer orbit than planned (ESA,
+# Nov 23). A height over Mercury read from it would be a number nobody measured. From Earth the craft is Mercury's distance to
+# within 0.03 % either way. If JPL's file is ever seen to match ESA's reported orbit, the height can come back.
+def bake_bepi():
+    start = (NOW - dt.timedelta(hours=12)).replace(minute=0, second=0, microsecond=0); stop = start + dt.timedelta(days=12)
+    e = horizons('-121', '500@399', start.strftime('%Y-%m-%d %H:%M'), stop.strftime('%Y-%m-%d %H:%M'), '6h')
+    return {'src': 'JPL Horizons, target -121 (BepiColombo), from Earth', 'arrived': ms(dt.datetime(2026, 11, 21, 18, 24, tzinfo=dt.timezone.utc)),
+            'launch': ms(dt.datetime(2018, 10, 20, 1, 45, tzinfo=dt.timezone.utc)),
+            'earth': {'t0': ms(e[0][0]), 'step': 6 * 3600000, 'n': len(e), 'km': [round(math.sqrt(r[1]**2 + r[2]**2 + r[3]**2)) for r in e]}}
+
+
 # ── RUBIN: the survey clock, and the Fink broker's nightly alert tally when it is fresh ─
 def bake_rubin():
     # "Its 10-year Legacy Survey of Space and Time (LSST) began earlier this year on 29 June 2026"
@@ -1053,7 +1069,7 @@ def main():
     for key, fn in (('webb', bake_webb_schedule), ('parker', bake_parker), ('roman_card', bake_roman_card), ('media', lambda: bake_media(prev.get('media') or {})),
                     ('hubble_obs', lambda: bake_mast('HST')),
                     ('chandra', lambda: bake_chandra(prev)), ('voyager', bake_voyager),
-                    ('euclid', bake_euclid), ('rubin', bake_rubin), ('far', bake_far), ('solo', bake_solo),
+                    ('euclid', bake_euclid), ('rubin', bake_rubin), ('far', bake_far), ('solo', bake_solo), ('bepi', bake_bepi),
                     ('webb_new', lambda: bake_newest('JWST')), ('hubble_new', lambda: bake_newest('HST')),
                     ('webb_obs', lambda: bake_mast('JWST'))):
         try:
