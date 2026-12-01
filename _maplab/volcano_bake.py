@@ -101,6 +101,25 @@ def main():
             doc['eruptions'].append({'n': p['Volcano_Number'], 'name': p['Volcano_Name'], 'y': y, 'vei': vei})
     doc['eruptions'].sort(key=lambda e: e['y'])
     print(len(doc['eruptions']), 'eruptions kept')
+    # CONTINUING ERUPTIONS, from the database itself: GVP marks an eruption still under way with an end date modifier of '>' ("continuing as of
+    # this date"). Kept for the day the weekly report cannot be read (below): those whose last-seen date is within 120 days.
+    MN3 = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; cont = {}
+    for f in j['features']:
+        p = f['properties']
+        if p.get('Activity_Type') != 'Confirmed Eruption' or p.get('EndDateYearModifier') != '>' or not p.get('EndDateYear'):
+            continue
+        try:
+            seen = time.mktime((int(p['EndDateYear']), int(p.get('EndDateMonth') or 1), int(p.get('EndDateDay') or 1), 0, 0, 0, 0, 0, 0))
+        except Exception:
+            continue
+        v = byn.get(p['Volcano_Number'])
+        if not v or time.time() - seen > 120 * 86400:
+            continue
+        sd = ' '.join(x for x in [str(p.get('StartDateDay') or ''), MN3[int(p.get('StartDateMonth') or 0)], str(p.get('StartDateYear') or '')] if x)
+        asof = '%d %s %d' % (int(p.get('EndDateDay') or 1), MN3[int(p.get('EndDateMonth') or 1)], int(p['EndDateYear']))
+        cont[v['name']] = {'name': v['name'], 'country': v.get('country') or '', 'period': 'continuing as of ' + asof, 'status': 'Continuing', 'lat': v['lat'], 'lon': v['lon'],
+                           'text': 'An eruption that began %s and was continuing when last reported, %s. From the Smithsonian Global Volcanism Program\u2019s eruption database; the weekly report with this week\u2019s details could not be read today.' % (sd or 'earlier', asof),
+                           'url': 'https://volcano.si.edu/volcano.cfm?vn=%s' % p['Volcano_Number'], 'seen': seen}
     # greats
     for n, name, lat, lon, y, vei, line in GREATS:
         v = byn.get(n) if n else None
@@ -118,6 +137,13 @@ def main():
             txt = re.sub(r"(?<=\w)\?(?=s\b)", "\u2019", txt)          # the feed's own lost apostrophes ("Etna?s")
             doc['week'].append({'name': m.group(1) if m else t, 'country': m.group(2) if m else '', 'period': m.group(3) if m else '', 'status': m.group(4) if m else '', 'lat': la, 'lon': lo, 'text': whole(txt), 'url': ln.group(1).strip() if ln else ''})
     print(len(doc['week']), 'in the weekly report')
+    # NEVER "0 ERUPTING" BECAUSE A FEED WAS SHUT (2026-12-01: volcano.si.edu began answering automated readers with a "request verification"
+    # page, 403; the run wrote week = [] and the GEOLOGY tab read "0 VOLCANOES ERUPTING", which is never true). With no weekly report, the list
+    # is the database's own continuing eruptions (above), said to be that: weekSrc 'db', and each row's period reads "continuing as of <date>".
+    doc['weekSrc'] = 'report'
+    if not doc['week']:
+        doc['week'] = [dict((k, w[k]) for k in w if k != 'seen') for w in sorted(cont.values(), key=lambda w: -w['seen'])]; doc['weekSrc'] = 'db' if doc['week'] else 'none'
+        print('weekly report unreadable ->', len(doc['week']), 'continuing eruptions from the database')
     # usgs alerts
     u = get(USGS)
     if u:
