@@ -97392,7 +97392,7 @@ function closeAlertModal(){
         + A('BLITZORTUNG', 'https://map.blitzortung.org/#7/' + (+(window.LOCATION || {}).lat).toFixed(2) + '/' + (+(window.LOCATION || {}).lon).toFixed(2))
         + (typeof AP !== 'undefined' && AP.on ? A('ADSB.FI OPEN DATA (LIVE AIRCRAFT, ADS-B FROM VOLUNTEER RECEIVERS)', 'https://adsb.fi/') : '')
         + (typeof BL !== 'undefined' && BL.on ? A('SONDEHUB (WEATHER BALLOONS HEARD BY VOLUNTEER RECEIVERS, CC BY-SA 2.0)', 'https://sondehub.org/') : '')
-        + (typeof WF !== 'undefined' && WF.on ? A('OPEN-METEO (WIND FLOW: THE FORECAST MODELS\u2019 10 M WIND, CC BY 4.0)', 'https://open-meteo.com/') : '')
+        + (typeof WF !== 'undefined' && WF.on ? A('NOAA HRRR AND GFS VIA UNIDATA THREDDS (WIND FLOW)', 'https://thredds.ucar.edu/thredds/catalog/grib/NCEP/HRRR/CONUS_2p5km/catalog.html') : '')
         + A('ABOVE THE STORM PHOTOS: SPRITES NASA/JSC/ESRS/MATTHEW DOMINICK; GIGANTIC JET NASA/NICHOLE AYERS (PUBLIC DOMAIN)', 'https://commons.wikimedia.org/wiki/File:Red_Sprites_from_the_ISS_(53791152564).jpg')
         + A('BLUE JET: ESA/ANDREAS MOGENSEN, CC BY-SA 3.0 IGO (FRAME, CROPPED)', 'https://commons.wikimedia.org/wiki/File:Blue_jet_captured_by_Andreas_Mogensen_(ESA).ogg')
         + A('GAMMA-RAY FLASH ILLUSTRATION: NASA GODDARD / J. DWYER, FLORIDA TECH (PUBLIC DOMAIN)', 'https://commons.wikimedia.org/wiki/File:How_thunderstorms_launch_particle_beams_into_space_300dpi.jpg')
@@ -98035,7 +98035,7 @@ function closeAlertModal(){
           try { localStorage.setItem('bv_lc_flood', FLD.on ? '1' : '0'); } catch(e2){} FLD.apply(); R.label(); return; }
         if (b.getAttribute('data-g')){ GH.on = !GH.on; try { localStorage.setItem('bv_lc_1865', GH.on ? '1' : '0'); } catch(e2){} GH.sync(); R.label(); return; }
         if (b.getAttribute('data-g2')){ OV.terrRad = !OV.terrRad; try { localStorage.setItem('bv_lc_terr_rad', OV.terrRad ? '1' : '0'); } catch(e2){} b.classList.toggle('on', OV.terrRad); OV.draw(); return; }
-        if (b.getAttribute('data-wf')){ WF.on = !WF.on; b.classList.toggle('on', WF.on); if (!WF.on){ WF.at = 0; WF.key = ''; WF.F = null; WF.G = null; } WF.sync(); R.sPills = null; R.label(); return; }
+        if (b.getAttribute('data-wf')){ WF.on = !WF.on; b.classList.toggle('on', WF.on); if (!WF.on){ WF.at = 0; WF.key = ''; WF.F = null; WF.G = null; WF.gust = 0; } WF.sync(); R.sPills = null; R.label(); return; }
         if (b.getAttribute('data-bl')){ BL.on = !BL.on; b.classList.toggle('on', BL.on); if (!BL.on){ BL.d = []; BL.tr = {}; BL.at = 0; if (BL.pick){ BL.pick = null; try { INFO.hide(); } catch(e3){} } BL.draw(); } BL.sync(); R.sPills = null; R.label(); return; }
         if (b.getAttribute('data-ap')){ AP.on = !AP.on; b.classList.toggle('on', AP.on); if (!AP.on){ AP.d = []; AP.tr = {}; AP.at = 0; if (AP.pick){ AP.pick = null; try { INFO.hide(); } catch(e3){} } AP.draw(); } AP.sync(); R.sPills = null; R.label(); return; }
         if (b.getAttribute('data-w')){ OV.barbOn = !OV.barbOn; b.classList.toggle('on', OV.barbOn); OV.mxRead(); OV.draw(); return; }
@@ -99409,25 +99409,63 @@ function closeAlertModal(){
     var WF = { on: false, cv: null, P: [], F: null, key: '', at: 0, raf: 0, gen: 0, max: 0, mean: 0, last: 0 };
     WF.want = function(){ return WF.on && !!M && VIEW === 'radar' && OV.on && OV.mode === 'radar'; };
     WF.STEP = 36;                                                   /* the field is kept on a screen lattice this many px apart */
-    WF.read = function(force){ if (!WF.want()) return; var b = M.getBounds().pad(.12), z = M.getZoom();
-      var key = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function(v){ return v.toFixed(z >= 8 ? 1 : 0); }).join(',') + '|' + Math.round(z);
-      if (!force && key === WF.key && Date.now() - WF.at < 15 * 6e4){ WF.field(); return; }
-      WF.key = key; var gen = ++WF.gen, NX = 12, NY = 8, la = [], lo = [];
-      for (var j = 0; j < NY; j++) for (var i = 0; i < NX; i++){ la.push(Math.max(-85, Math.min(85, b.getSouth() + (b.getNorth() - b.getSouth()) * (j + .5) / NY)).toFixed(3)); lo.push((((b.getWest() + (b.getEast() - b.getWest()) * (i + .5) / NX) + 540) % 360 - 180).toFixed(3)); }
-      fetch('https://api.open-meteo.com/v1/forecast?latitude=' + la.join(',') + '&longitude=' + lo.join(',') + '&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=mph&timezone=UTC').then(function(r){ if (!r.ok) throw 0; return r.json(); }).then(function(J){
+    /* THE WHOLE FIELD, AT THE MODEL'S OWN GRAIN (user 2026-11-30: "how can we improve wind flows visual, is it accurate and detailed at
+       every zoom level?" -> "do 1 2 3 4 5"). The first build asked for 96 points across the view: measured, that was a point every
+       900 km at country zoom and every 110 km at region zoom, against a model that resolves 3. Now the wind comes as a picture of the
+       whole field from the server the jet stream globe reads (Unidata THREDDS, through our proxy, decoded by _bvGFSgrey):
+         - inside the lower 48 from zoom 6 in: NOAA's HRRR, 3 km, hourly -- valleys, ridges, lake and sea breezes are in it;
+         - the country view and the rest of the world: NOAA's GFS, 0.25 degrees (the named run _bvGFSRUN picks).
+       u, v and the surface gust in one read each, for the view's box snapped to a coarse lattice (so neighbors share the proxy's
+       copy), at up to the model's own resolution. HRRR's u and v are along ITS grid (Lambert, true at 38.5 N, 97.5 W), not east and
+       north: they are turned to true by n(lon - lon0), n = sin 38.5 -- checked against Open-Meteo's HRRR at four points round New York:
+       12-15 degrees off before the turn, 2-8 after. If the pictures fail, the old 96-point read stands in. */
+    WF.MPH = 2.23694;
+    WF.img = function(u){ return new Promise(function(res, rej){ var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function(){ res(im); }; im.onerror = rej; im.src = 'https://proxy.bluishvoid.com/?url=' + encodeURIComponent(u); }); };
+    WF.hrrrRun = function(){ if (WF.hr && Date.now() - WF.hr.at < 20 * 6e4) return WF.hr.p; var p2 = function(n){ return (n < 10 ? '0' : '') + n; };
+      var base = function(back){ var t = new Date(Date.now() - back * 36e5); return 'https://thredds.ucar.edu/thredds/wms/grib/NCEP/HRRR/CONUS_2p5km/HRRR_CONUS_2p5km_' + t.getUTCFullYear() + p2(t.getUTCMonth() + 1) + p2(t.getUTCDate()) + '_' + p2(t.getUTCHours()) + '00.grib2'; };
+      var iso = new Date(Math.round(Date.now() / 36e5) * 36e5).toISOString().slice(0, 13) + ':00:00.000Z';
+      var probe = function(back){ return WF.img(base(back) + '?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=CRS:84&BBOX=-100,35,-96,38&WIDTH=8&HEIGHT=6&FORMAT=image/png&STYLES=default-scalar/seq-Greys&COLORSCALERANGE=-45,45&LAYERS=u-component_of_wind_height_above_ground&ELEVATION=10&TIME=' + iso).then(function(){ return { base: base(back), iso: iso, back: back }; }); };
+      var p = probe(3).catch(function(){ return probe(4); }).catch(function(){ return probe(5); }).catch(function(){ return probe(6); });
+      WF.hr = { at: Date.now(), p: p }; p.catch(function(){ WF.hr = null; }); return p; };
+    WF.read = function(force){ if (!WF.want()) return; var b = M.getBounds().pad(.12), z = M.getZoom(), c = M.getCenter();
+      var inUS = c.lat > 23 && c.lat < 51 && c.lng > -127 && c.lng < -64, kind = (z >= 6 && inUS) ? 'hrrr' : 'gfs', nat = kind === 'hrrr' ? .03 : .25;
+      var st = z >= 9 ? .25 : z >= 7 ? .5 : z >= 5 ? 2 : 5, W0 = Math.floor(b.getWest() / st) * st, E0 = Math.ceil(b.getEast() / st) * st, S0 = Math.max(-85, Math.floor(b.getSouth() / st) * st), N0 = Math.min(85, Math.ceil(b.getNorth() / st) * st);
+      if (E0 - W0 > 358){ W0 = -180; E0 = 180; }
+      var hrKey = Math.round(Date.now() / 36e5), key = [kind, W0, S0, E0, N0, hrKey].join('|');
+      if (!force && key === WF.key && WF.G){ WF.field(); return; }
+      WF.key = key; var gen = ++WF.gen, w = Math.max(48, Math.min(512, Math.round((E0 - W0) / nat))), h = Math.max(32, Math.min(512, Math.round((N0 - S0) / nat)));
+      var run = kind === 'hrrr' ? WF.hrrrRun() : (window._bvGFSRUN ? window._bvGFSRUN.ready().then(function(){ return { base: window._bvGFSRUN.base(), iso: window._bvGFSRUN.iso() }; }) : Promise.reject(0));
+      run.then(function(R2){ var q = function(layer, lo, hi, elev){ return WF.img(R2.base + '?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=CRS:84&BBOX=' + [W0, S0, E0, N0].join(',') + '&WIDTH=' + w + '&HEIGHT=' + h
+            + '&FORMAT=image/png&TRANSPARENT=false&NUMCOLORBANDS=250&STYLES=default-scalar/seq-Greys&BELOWMINCOLOR=extend&ABOVEMAXCOLOR=extend&COLORSCALERANGE=' + lo + ',' + hi + '&LAYERS=' + layer + (elev ? '&ELEVATION=' + elev : '') + '&TIME=' + R2.iso); };
+        return Promise.all([q('u-component_of_wind_height_above_ground', -45, 45, 10), q('v-component_of_wind_height_above_ground', -45, 45, 10), q('Wind_speed_gust_surface', 0, 60).catch(function(){ return null; })]); })
+      .then(function(I){ if (gen !== WF.gen || !WF.on) return; var grey = window._bvGFSgrey; if (!grey) throw 0;
+        var fu = grey(I[0], -45, 45), fv = grey(I[1], -45, 45), fg = I[2] ? grey(I[2], 0, 60) : null, n = fu.w * fu.h, U = new Float32Array(n), V = new Float32Array(n), mx = 0, sum = 0, gmx = 0, K = WF.MPH, nn = Math.sin(38.5 * Math.PI / 180);
+        for (var y = 0; y < fu.h; y++) for (var x = 0; x < fu.w; x++){ var k = y * fu.w + x, u = fu.d[k] * K, v = fv.d[k] * K;
+          if (kind === 'hrrr'){ var a = nn * ((W0 + (x + .5) / fu.w * (E0 - W0)) + 97.5) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ue = u * ca + v * sa; v = -u * sa + v * ca; u = ue; }
+          U[k] = u; V[k] = v; var sp = Math.sqrt(u * u + v * v); if (sp > mx) mx = sp; sum += sp; if (fg){ var gg = fg.d[k] * K; if (gg > gmx) gmx = gg; } }
+        WF.G = { U: U, V: V, w: fu.w, h: fu.h, W: W0, S: S0, E: E0, N: N0, kind: kind }; WF.max = mx; WF.mean = sum / n; WF.gust = fg ? gmx : 0; WF.at = Date.now();
+        WF.field(); if (R.label){ R.sPills = null; R.label(); } })
+      .catch(function(){ if (gen === WF.gen && WF.on) WF.readOM(b, gen); }); };
+    /* the stand-in: 96 points of the model's wind from Open-Meteo, as the first build read it */
+    WF.readOM = function(b, gen){ var NX = 12, NY = 8, la = [], lo = [];
+      for (var j = 0; j < NY; j++) for (var i = 0; i < NX; i++){ la.push(Math.max(-85, Math.min(85, b.getNorth() - (b.getNorth() - b.getSouth()) * (j + .5) / NY)).toFixed(3)); lo.push((((b.getWest() + (b.getEast() - b.getWest()) * (i + .5) / NX) + 540) % 360 - 180).toFixed(3)); }
+      fetch('https://api.open-meteo.com/v1/forecast?latitude=' + la.join(',') + '&longitude=' + lo.join(',') + '&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=mph&timezone=UTC').then(function(r){ if (!r.ok) throw 0; return r.json(); }).then(function(J){
         if (gen !== WF.gen || !WF.on) return; J = [].concat(J); if (J.length !== NX * NY) return;
-        var U = new Float32Array(NX * NY), V = new Float32Array(NX * NY), mx = 0, sum = 0;
-        J.forEach(function(q, k){ var c = q.current || {}, sp = +c.wind_speed_10m || 0, d = (+c.wind_direction_10m || 0) * Math.PI / 180; U[k] = -sp * Math.sin(d); V[k] = -sp * Math.cos(d); if (sp > mx) mx = sp; sum += sp; });
-        WF.G = { U: U, V: V, NX: NX, NY: NY, w: b.getWest(), e: b.getEast(), s: b.getSouth(), n: b.getNorth() }; WF.max = mx; WF.mean = sum / (NX * NY); WF.at = Date.now();
+        var U = new Float32Array(NX * NY), V = new Float32Array(NX * NY), mx = 0, sum = 0, gmx = 0;
+        J.forEach(function(q, k){ var c = q.current || {}, sp = +c.wind_speed_10m || 0, d = (+c.wind_direction_10m || 0) * Math.PI / 180; U[k] = -sp * Math.sin(d); V[k] = -sp * Math.cos(d); if (sp > mx) mx = sp; sum += sp; if (+c.wind_gusts_10m > gmx) gmx = +c.wind_gusts_10m; });
+        WF.G = { U: U, V: V, w: NX, h: NY, W: b.getWest(), S: b.getSouth(), E: b.getEast(), N: b.getNorth(), kind: 'om' }; WF.max = mx; WF.mean = sum / (NX * NY); WF.gust = gmx; WF.at = Date.now();
         WF.field(); if (R.label){ R.sPills = null; R.label(); } }).catch(function(){}); };
-    /* the model's grid, resampled onto the screen so a streak's step is two array reads */
+    /* the model's grid (row 0 = north), resampled onto the screen so a streak's step is two array reads */
     WF.field = function(){ var G = WF.G; if (!G || !M) return; var sz = M.getSize(), S = WF.STEP, cw = Math.ceil(sz.x / S) + 2, ch = Math.ceil(sz.y / S) + 2, FU = new Float32Array(cw * ch), FV = new Float32Array(cw * ch);
       for (var y = 0; y < ch; y++) for (var x = 0; x < cw; x++){ var ll = M.containerPointToLatLng([x * S, y * S]);
-        var fx = (ll.lng - G.w) / (G.e - G.w) * G.NX - .5, fy = (ll.lat - G.s) / (G.n - G.s) * G.NY - .5; fx = Math.max(0, Math.min(G.NX - 1.001, fx)); fy = Math.max(0, Math.min(G.NY - 1.001, fy));
-        var x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, a = y0 * G.NX + x0, b2 = a + 1, c = a + G.NX, d = c + 1;
+        var fx = (ll.lng - G.W) / (G.E - G.W) * G.w - .5, fy = (G.N - ll.lat) / (G.N - G.S) * G.h - .5; fx = Math.max(0, Math.min(G.w - 1.001, fx)); fy = Math.max(0, Math.min(G.h - 1.001, fy));
+        var x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, a = y0 * G.w + x0, b2 = a + 1, c = a + G.w, d = c + 1;
         FU[y * cw + x] = (G.U[a] * (1 - tx) + G.U[b2] * tx) * (1 - ty) + (G.U[c] * (1 - tx) + G.U[d] * tx) * ty;
         FV[y * cw + x] = (G.V[a] * (1 - tx) + G.V[b2] * tx) * (1 - ty) + (G.V[c] * (1 - tx) + G.V[d] * tx) * ty; }
       WF.F = { U: FU, V: FV, cw: cw, ch: ch }; };
+    /* COLOR BY SPEED: calm is a soft ice blue, a breeze sky blue, then green, yellow, orange and red as it strengthens (no purple) */
+    WF.RAMP = [[0, '205,225,245'], [8, '125,211,252'], [15, '94,234,170'], [24, '253,224,71'], [34, '251,146,60'], [46, '244,63,94']];
+    WF.col = function(sp){ var Rm = WF.RAMP, c = Rm[0][1]; for (var q = 1; q < Rm.length; q++) if (sp >= Rm[q][0]) c = Rm[q][1]; return c; };
     WF.seed = function(p, sz){ p.x = Math.random() * sz.x; p.y = Math.random() * sz.y; p.a = 0; p.life = 50 + Math.random() * 90; };
     WF.size = function(){ var cv = WF.cv, sz = M.getSize(), dpr = Math.min(1.5, window.devicePixelRatio || 1);
       L.DomUtil.setPosition(cv, M.containerPointToLayerPoint([0, 0])); if (cv.width !== Math.round(sz.x * dpr) || cv.height !== Math.round(sz.y * dpr)){ cv.width = Math.round(sz.x * dpr); cv.height = Math.round(sz.y * dpr); cv.style.width = sz.x + 'px'; cv.style.height = sz.y + 'px'; }
@@ -99445,19 +99483,22 @@ function closeAlertModal(){
             var tx = gx - x0, ty = gy - y0, a = y0 * F.cw + x0, u = (F.U[a] * (1 - tx) + F.U[a + 1] * tx) * (1 - ty) + (F.U[a + F.cw] * (1 - tx) + F.U[a + F.cw + 1] * tx) * ty,
                 v = (F.V[a] * (1 - tx) + F.V[a + 1] * tx) * (1 - ty) + (F.V[a + F.cw] * (1 - tx) + F.V[a + F.cw + 1] * tx) * ty, sp = Math.sqrt(u * u + v * v);
             var nx = p.x + u * K * dt * (still ? 1.6 : 1), ny = p.y - v * K * dt * (still ? 1.6 : 1), fade = Math.min(1, p.a / 8, (p.life - p.a) / 10);
-            g.strokeStyle = 'rgba(226,240,255,' + (Math.max(0, fade) * Math.min(.9, .22 + sp / 34)).toFixed(3) + ')'; g.lineWidth = sp > 25 ? 1.5 : 1.1;
+            g.strokeStyle = 'rgba(' + WF.col(sp) + ',' + (Math.max(0, fade) * Math.min(.95, .3 + sp / 30)).toFixed(3) + ')'; g.lineWidth = sp > 24 ? 1.6 : 1.15;
             g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(nx, ny); g.stroke(); p.x = nx; p.y = ny; p.a += 1; if (p.a > p.life || sp < .15){ WF.seed(p, sz); if (still) break; } } } }
       if (!still) WF.raf = requestAnimationFrame(WF.frame); };
     WF.sync = function(){ var on = WF.want();
       if (!on){ if (WF.raf){ cancelAnimationFrame(WF.raf); WF.raf = 0; } if (WF.cv){ WF.cv.style.display = 'none'; if (WF.cv.width){ WF.cv.width = 0; WF.cv.height = 0; } } return; }
       if (!WF.cv){ var pn = M.getPane('lcWf') || M.createPane('lcWf'); pn.style.zIndex = 438; pn.style.pointerEvents = 'none';
         WF.cv = document.createElement('canvas'); WF.cv.className = 'leaflet-zoom-hide'; WF.cv.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;'; pn.appendChild(WF.cv);
-        M.on('moveend zoomend resize', function(){ if (!WF.want()) return; WF.size(); WF.field(); clearTimeout(WF.deb); WF.deb = setTimeout(function(){ WF.read(); if (!WF.raf) WF.raf = requestAnimationFrame(WF.frame); }, 350); }); }
+        M.on('moveend zoomend resize', function(){ if (!WF.want()) return; WF.size(); WF.field(); clearTimeout(WF.deb); WF.deb = setTimeout(function(){ WF.read(); if (!WF.raf) WF.raf = requestAnimationFrame(WF.frame); if (R.label){ R.sPills = null; R.label(); } }, 350); }); }
       WF.cv.style.display = ''; WF.size(); WF.read(); if (!WF.raf) WF.raf = requestAnimationFrame(WF.frame); };
     window._bvWF = WF;   /* harness handle */
-    WF.legend = function(){ if (!WF.on) return '';
-      return '<span style="white-space:nowrap;margin-right:10px;"><b>WIND FLOW</b> ' + (WF.at ? 'UP TO ' + Math.round(WF.max) + ' MPH IN VIEW · TYPICALLY ' + Math.round(WF.mean) + ' MPH' : 'READING…') + '</span>'
-        + '<span style="white-space:nowrap;margin-right:10px;">FASTER, LONGER, BRIGHTER STREAKS = STRONGER WIND</span><span style="white-space:nowrap;">THE FORECAST MODEL’S WIND AT 33 FT FOR THIS HOUR, NOT A MEASUREMENT · WIND BARBS ARE THE AIRPORTS’ REPORTS</span>'; };
+    WF.legend = function(){ if (!WF.on) return ''; var G = WF.G, k = G ? G.kind : '', z = M ? M.getZoom() : 0;
+      var src = k === 'hrrr' ? 'NOAA’S HRRR MODEL, ONE READING EVERY 2 MILES' : k === 'gfs' ? 'NOAA’S GFS MODEL, ONE READING EVERY 17 MILES' : 'THE FORECAST MODEL, 96 POINTS ACROSS THE VIEW';
+      var fine = (k === 'hrrr' && z >= 12) || (k === 'gfs' && z >= 9) ? '<span style="white-space:nowrap;margin-right:10px;">ZOOMED IN PAST WHAT THE MODEL SEES: NOTHING SMALLER THAN ' + (k === 'hrrr' ? '2' : '17') + ' MILES IS IN IT, NOT STREETS OR BUILDINGS</span>' : '';
+      return '<span style="white-space:nowrap;margin-right:10px;"><b>WIND FLOW</b> ' + (WF.at ? 'UP TO ' + Math.round(WF.max) + ' MPH' + (WF.gust ? ', GUSTS TO ' + Math.round(WF.gust) : '') + ' · TYPICALLY ' + Math.round(WF.mean) + ' MPH' : 'READING…') + '</span>'
+        + [['CALM', '205,225,245'], ['8', '125,211,252'], ['15', '94,234,170'], ['24', '253,224,71'], ['34', '251,146,60'], ['46+ MPH', '244,63,94']].map(function(x){ return '<span style="white-space:nowrap;margin-right:7px;"><i style="display:inline-block;width:12px;height:3px;border-radius:2px;background:rgb(' + x[1] + ');margin-right:4px;vertical-align:3px;"></i>' + x[0] + '</span>'; }).join('')
+        + fine + '<span style="white-space:nowrap;">' + src + ', THIS HOUR AT 33 FT · A FORECAST, NOT A MEASUREMENT · WIND BARBS ARE THE AIRPORTS’ REPORTS</span>'; };
     OV.satSync = function(force){
       if (!M) return;
       var want = OV.satOn && OV.on && OV.mode === 'radar';
