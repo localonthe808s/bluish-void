@@ -103962,18 +103962,34 @@ function closeAlertModal(){
       var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); if (!LDF.d) return;
       var b = M.getBounds(), W = b.getWest(), E = b.getEast(), S = b.getSouth(), N = b.getNorth(), pt = function(q){ return M.latLngToContainerPoint([q[1], q[0]]); };
       g.lineJoin = 'round'; g.lineCap = 'round';
+      /* CLEAN AT EVERY ZOOM (user 2026-12-01: "refine our landform lines ... they should be clean zoomed out and in"). The outlines were the
+         baked points joined straight: zoomed in, 2-5 km steps showed as corners; zoomed out, hundreds of points a few pixels apart made
+         a hairy, doubled line. Now every outline is prepared on screen: points closer than 3 px are dropped (far), then the corners are
+         cut twice (Chaikin), so what is drawn is one smooth curve whatever the zoom. Edges that leave the view are clipped loosely. */
+      var path = function(src, closed){ var P = [], last = null, k, n;
+        for (k = 0; k < src.length; k++){ var p0 = pt(src[k]); if (last && Math.abs(p0.x - last.x) < 3 && Math.abs(p0.y - last.y) < 3 && k < src.length - 1) continue; P.push(p0); last = p0; }
+        if (P.length < (closed ? 4 : 2)) return P.length >= 2 && !closed ? P : null;
+        for (var it = 0; it < 2 && P.length < 6000; it++){ var Q = []; n = P.length;
+          if (!closed) Q.push(P[0]);
+          for (k = 0; k < (closed ? n : n - 1); k++){ var a = P[k], b2 = P[(k + 1) % n]; Q.push({ x: a.x * .75 + b2.x * .25, y: a.y * .75 + b2.y * .25 }, { x: a.x * .25 + b2.x * .75, y: a.y * .25 + b2.y * .75 }); }
+          if (!closed) Q.push(P[n - 1]); P = Q; }
+        return P; };
+      var trace = function(P, closed){ g.moveTo(P[0].x, P[0].y); for (var k = 1; k < P.length; k++) g.lineTo(P[k].x, P[k].y); if (closed) g.closePath(); };
       /* 1. the washes: only regions whose names are in season at this zoom, and not ones so much larger than the view that their edge is elsewhere */
       var vis = LDF.d.r.filter(function(r){ return r[2] <= z + .01 && z - r[2] <= (r[1] === 'prov' ? 6 : 4.5); });
       vis.forEach(function(r){ if (!r.bb || r.bb[2] < W || r.bb[0] > E || r.bb[3] < S || r.bb[1] > N) return; var c = LDF.COL[r[1]] || LDF.COL.other;
-        g.beginPath(); r[5].forEach(function(rg){ rg.forEach(function(q, i){ var p0 = pt(q); i ? g.lineTo(p0.x, p0.y) : g.moveTo(p0.x, p0.y); }); g.closePath(); });
-        g.strokeStyle = 'rgba(' + c + ',.10)'; g.lineWidth = 9; g.stroke(); g.strokeStyle = 'rgba(' + c + ',.22)'; g.lineWidth = 3; g.stroke(); });
+        g.beginPath(); var any = false; r[5].forEach(function(rg){ var P = path(rg, true); if (P){ trace(P, true); any = true; } }); if (!any) return;
+        /* a soft bloom and one fine line on it: still plainly a general edge, no longer a smear */
+        g.strokeStyle = 'rgba(' + c + ',.07)'; g.lineWidth = 8; g.stroke(); g.strokeStyle = 'rgba(' + c + ',.5)'; g.lineWidth = 1.1; g.stroke(); });
       /* 2. the escarpments: surveyed cliffs, crisp, cased */
       var used = [], lineLab = [];
       LDF.d.l.forEach(function(ln){ var best = null;
-        [['rgba(8,10,16,.75)', 4.4], ['rgba(' + LDF.COL.line + ',1)', 2.2]].forEach(function(st, si){ g.strokeStyle = st[0]; g.lineWidth = st[1]; g.beginPath();
-          ln[1].forEach(function(part){ var any = false; part.forEach(function(q, i){ var p0 = pt(q); i ? g.lineTo(p0.x, p0.y) : g.moveTo(p0.x, p0.y);
-              if (!si && p0.x > 40 && p0.x < sz.x - 40 && p0.y > 50 && p0.y < sz.y - 30){ var dc = Math.hypot(p0.x - sz.x / 2, p0.y - sz.y / 2); if (!best || dc < best.d) best = { d: dc, x: p0.x, y: p0.y }; } }); });
-          g.stroke(); });
+        /* the cliffs: prepared the same way; a mapped piece shorter than 5 px on screen is left out when far (it drew as a speck), and the
+           line is finer from far (1.5 px) than close (2.4 px) */
+        var lw = z < 6 ? 1.5 : z < 9 ? 2 : 2.4, PP = [];
+        ln[1].forEach(function(part){ var P = path(part, false); if (!P) return; var len = 0; for (var k = 1; k < P.length; k++) len += Math.abs(P[k].x - P[k - 1].x) + Math.abs(P[k].y - P[k - 1].y); if (len < 5) return; PP.push(P);
+          P.forEach(function(p0){ if (p0.x > 40 && p0.x < sz.x - 40 && p0.y > 50 && p0.y < sz.y - 30){ var dc = Math.hypot(p0.x - sz.x / 2, p0.y - sz.y / 2); if (!best || dc < best.d) best = { d: dc, x: p0.x, y: p0.y }; } }); });
+        [['rgba(8,10,16,.75)', lw * 2], ['rgba(' + LDF.COL.line + ',1)', lw]].forEach(function(st){ g.strokeStyle = st[0]; g.lineWidth = st[1]; g.beginPath(); PP.forEach(function(P){ trace(P, false); }); g.stroke(); });
         if (best) lineLab.push({ n: ln[0], x: best.x, y: best.y - 12, k: 'line', big: 1 }); });
       /* 3. the names: escarpments first, then by importance; a name that would touch another is left out */
       var cand = lineLab.concat(vis.map(function(r){ var p0 = pt([r[3], r[4]]); return { n: r[0], x: p0.x, y: p0.y, k: r[1], mz: r[2] }; }).filter(function(c){ return c.x > 30 && c.x < sz.x - 30 && c.y > 46 && c.y < sz.y - 24; }));
@@ -107462,12 +107478,24 @@ function closeAlertModal(){
         /* A REAL GLOW (user 2026-12-01: "those are bad glows"): the first try stacked two flat see-through discs behind the dot, which read as
            hard-edged plates, not light. Now each confirmed crater is an ember: a core that runs from near-white at its center to its age's
            color, with three blurred shadows of that color falling off around it (a tight bright rim, a mid bloom, a wide faint haze). */
-        var tip = o.n + ' · ' + (o.d ? HZ.impMi(o.d).toLowerCase() + ' across' : 'width not listed') + (o.a ? ' · ' + String(HZ.impAge(o)).toLowerCase() : '') + (o.c ? '' : ' · proposed'), d = Math.round(r * 2), mk;
+        /* no hover text (user 2026-12-01: "remove this hover info text"): the tap card says it all */
+        var d = Math.round(r * 2), mk;
         if (o.c) mk = L.marker(ll, { keyboard: false, zIndexOffset: Math.round(1000 - r * 50), icon: L.divIcon({ className: 'hz-ember', iconSize: [d, d], iconAnchor: [d / 2, d / 2],
           html: '<div style="width:' + d + 'px;height:' + d + 'px;border-radius:50%;background:radial-gradient(circle at 50% 50%, #fff 0%, ' + c + ' 55%, ' + c + ' 100%);box-shadow:0 0 ' + Math.round(r * .6) + 'px 1px ' + c + ', 0 0 ' + Math.round(r * 1.8) + 'px ' + Math.round(r * .5) + 'px ' + c + '99, 0 0 ' + Math.round(r * 4) + 'px ' + Math.round(r) + 'px ' + c + '40;"></div>' }) });
-        else mk = L.circleMarker(ll, { radius: r, color: c, weight: 1.4, opacity: .8, dashArray: '3,3', fillColor: c, fillOpacity: .06 });
-        mk.bindTooltip(tip, { direction: 'top', offset: [0, -r], className: 'hz-vol-tip' })
-        .on('click', function(ev){ try { L.DomEvent.stop(ev); } catch(_){} HZ.impPick(o); }).addTo(G); }); }); return G; };
+        /* a proposed one: a fine dotted ring (round dots), never smaller than 4 px -- the 3,3 dashes on a 5 px circle drew as broken arcs */
+        else mk = L.circleMarker(ll, { radius: Math.max(4, r), color: c, weight: 1.3, opacity: .85, dashArray: '0.1 3.2', lineCap: 'round', fillColor: c, fillOpacity: .05 });
+        (G._rims = G._rims || []).push({ ll: ll, km: o.d || 0, c: c, conf: !!o.c, r: r });
+        mk
+        .on('click', function(ev){ try { L.DomEvent.stop(ev); } catch(_){} HZ.impPick(o); }).addTo(G); }); });
+      /* THE RIM, ONCE YOU ARE CLOSE (user 2026-12-01: "refine our crater lines ... clean zoomed out and in"): from far a crater is its dot; zoomed in,
+         the dot said nothing of how much ground the structure covers. Each crater whose true width is wider on screen than its dot gets its
+         rim drawn to scale: one fine circle in its age color (dotted if proposed), faintly filled. Rebuilt after each zoom, so far views
+         stay clean dots and close views get real outlines. A circle of the listed width about the listed center: the real rim is rarely round. */
+      G._rimG = L.layerGroup().addTo(G);
+      G._rimSync = function(map){ G._rimG.clearLayers(); var z = map.getZoom(); (G._rims || []).forEach(function(q){ if (!q.km) return;
+          var px = (q.km * 500) / (156543.03 * Math.cos(q.ll[0] * Math.PI / 180) / Math.pow(2, z)); if (px < q.r + 5) return;
+          L.circle(q.ll, { radius: q.km * 500, color: q.c, weight: 1.3, opacity: q.conf ? .85 : .7, dashArray: q.conf ? null : '0.1 4', lineCap: 'round', fillColor: q.c, fillOpacity: .05, interactive: false }).addTo(G._rimG); }); };
+      return G; };
     /* IMPACTS, A GEOLOGY TAB (user 2026-12-01: "should we move bolides to geology?" -> split: the year's fireballs stay in SKY, the craters
        come here beside EARTHQUAKES and VOLCANOES; each links to the other). The crater rings on the lens map, the largest and the
        youngest as bars, a tap for the card. Same file and helpers as above (HZ.impLoad / impLayer / impPick). */
@@ -107483,7 +107511,7 @@ function closeAlertModal(){
       el.innerHTML = '<div class="dt-vtop"><div class="dt-vcard"><div class="dt-vbig">' + C.length + ' IMPACT CRATERS</div><div class="dt-vsub">CONFIRMED ON EARTH \u00b7 ' + (D.length - C.length) + ' MORE PROPOSED' + (near ? ' \u00b7 NEAREST TO HOME ' + esc(String(near.o.n).toUpperCase()) + ', ' + near.m.toLocaleString() + ' MI' : '') + '</div>'
         + '<div class="dt-text">Where an asteroid or comet reached the ground and left a scar that is still there. Each dot is one structure, colored by its age and sized by its width; a dashed ring is proposed but not confirmed. Earth has been hit far more often than this: wind, water and moving plates have erased most of the record, and almost none survives on the sea floor. Tap a dot or a bar.</div>'
         + '<div style="margin-top:8px;"><button type="button" class="lc-pill im-fb" style="background:transparent;color:#fff;border:1.5px solid #fff;border-radius:999px;padding:5px 12px;font:800 .56rem system-ui,sans-serif;letter-spacing:.1em;cursor:pointer;">THIS YEAR\u2019S FIREBALLS, IN SKY \u203a</button></div></div>'
-        + '<div class="dt-vside">' + bars + '<div class="dt-vkey">' + HZ.IMA.map(function(q){ return '<span><i style="background:radial-gradient(circle, #fff 0%, ' + q[1] + ' 55%);box-shadow:0 0 3px 1px ' + q[1] + ', 0 0 9px 3px ' + q[1] + '77;width:8px;height:8px;margin:0 5px 0 4px;"></i>' + q[2] + '</span>'; }).join('') + '<span><i style="border:1.5px dashed #fff;background:none;width:10px;height:10px;"></i>PROPOSED, NOT CONFIRMED</span><span style="opacity:.85;">A BIGGER DOT IS A WIDER CRATER</span></div></div></div>';
+        + '<div class="dt-vside">' + bars + '<div class="dt-vkey">' + HZ.IMA.map(function(q){ return '<span><i style="background:radial-gradient(circle, #fff 0%, ' + q[1] + ' 55%);box-shadow:0 0 3px 1px ' + q[1] + ', 0 0 9px 3px ' + q[1] + '77;width:8px;height:8px;margin:0 5px 0 4px;"></i>' + q[2] + '</span>'; }).join('') + '<span><i style="border:1.5px dashed #fff;background:none;width:10px;height:10px;"></i>PROPOSED, NOT CONFIRMED</span><span style="opacity:.85;">A BIGGER DOT IS A WIDER CRATER \u00b7 ZOOM IN FOR ITS RIM AT TRUE SIZE</span></div></div></div>';
       var bl = el.querySelectorAll('.hz-bl'), bt = el.querySelectorAll('.hz-bt'), bn = el.querySelectorAll('.hz-bn');
       big.concat(young).forEach(function(o, k){ [bl[k], bt[k], bn[k]].forEach(function(x){ if (!x) return; x.style.cursor = 'pointer'; x.onclick = function(e){ e.stopPropagation(); HZ.impPick(o); }; }); });
       var fb = el.querySelector('.im-fb'); if (fb) fb.onclick = function(e){ e.stopPropagation(); if (window._bvSkyHazard) window._bvSkyHazard('fb'); }; };
@@ -107491,6 +107519,7 @@ function closeAlertModal(){
       HZ.impLoad(function(D){ if (!D){ IMP.failed = true; IMP.block(); return; } IMP.failed = false; if (DT.sub !== 'imp' || !IMP.lit) return; IMP.block(); IMP.mapEnter(); }); };
     IMP.mapEnter = function(){ if (DT.sub !== 'imp' || !M || !HZ.fb.I) return; try { M.invalidateSize(); } catch(e){} DT.rockAside();
       if (!IMP.lay) IMP.lay = HZ.impLayer(HZ.fb.I); if (!M.hasLayer(IMP.lay)) IMP.lay.addTo(M);
+      if (!IMP.zHook){ IMP.zHook = true; M.on('zoomend', function(){ if (IMP.lit && IMP.lay && M.hasLayer(IMP.lay)) IMP.lay._rimSync(M); }); } IMP.lay._rimSync(M);
       if (!IMP.prev){ var H = window.LOCATION || {}, ph = M.getSize().x < 700; IMP.prev = { c: M.getCenter(), z: M.getZoom(), loc: H.name }; try { M.setView([isFinite(+H.lat) ? Math.max(-35, Math.min(50, +H.lat)) : 35, isFinite(+H.lon) ? +H.lon : -40], ph ? 2 : 3, { animate: false }); } catch(e){} } };
     IMP.leave = function(){ if (!IMP.lit) return; IMP.lit = false; if (!M) return; if (IMP.lay && M.hasLayer(IMP.lay)) M.removeLayer(IMP.lay);
       if (IMP.prev){ var p = IMP.prev; IMP.prev = null; if (p.loc === (window.LOCATION || {}).name) try { M.setView(p.c, p.z, { animate: false }); } catch(e){} DT.rockBack(); } };
