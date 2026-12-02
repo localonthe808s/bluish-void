@@ -125,7 +125,21 @@ function vget(sc){ var k = vkey(sc), v = VAR[k]; if (v) return v; var ks = k.spl
     if (+ks[0] < -0.5) src = src.replace('layer(rd, L, amb, uK0, uB00, uB01, uC0, 40, jit, zA)', NONE);
     if (+ks[1] < -0.5) src = src.replace('layer(rd, L, amb, uK1, uB10, uB11, uC1, 28, jit, zB)', NONE);
     if (+ks[2] < 9.5) src = src.replace('high(rd, L, amb, uK2, uC2)', NONE); }
+  /* ROUND 2 (2026-12-01, user: "cut the cold-start stall more"): the type still reached dens()/layer()/high() as a PARAMETER, so every type's
+     branch was translated and compiled before the optimizer could drop it. Each layer in the sky now gets its own copy of those functions with
+     the type written in as a literal: `if (K > 0.5 && K < 1.5)` becomes a constant the shader translator folds away before the driver sees it */
+  try { src = specialize(src, ks); } catch(e){}
   v = VAR[k] = { o: program(gl, src), p: null, U: {} }; return v; }
+function fnCut(src, head){ var a = src.indexOf(head); if (a < 0) return null; var i = src.indexOf('{', a), d = 1, j = i + 1; for (; j < src.length && d; j++){ var ch = src.charAt(j); if (ch === '{') d++; else if (ch === '}') d--; } return d ? null : { a: a, open: i, b: j, text: src.slice(a, j) }; }
+function fnCopy(f, name, to, lit){ var head = f.text.slice(0, f.open - f.a).replace(name + '(', to + '('), body = f.text.slice(f.open - f.a).replace(/\bK\b/g, '(' + lit + ')'); return head + body; }
+function specialize(src, ks){
+  var D = fnCut(src, 'float dens(vec3 p, int oct, float K,'), Ly = fnCut(src, 'vec4 layer(vec3 rd, vec3 L, vec3 amb, float K,'), H = fnCut(src, 'vec4 high(vec3 rd, vec3 L, vec3 amb, float K, float cov)'); if (!D || !Ly || !H || !(D.b <= Ly.a)) return src;
+  var add = '', out = src, calls = [['layer(rd, L, amb, uK0, uB00, uB01, uC0, 40, jit, zA)', 'A', ks[0]], ['layer(rd, L, amb, uK1, uB10, uB11, uC1, 28, jit, zB)', 'B', ks[1]]];
+  calls.forEach(function(c){ if (out.indexOf(c[0]) < 0 || +c[2] < -0.5) return; add += '\n' + fnCopy(D, 'dens', 'dens' + c[1], c[2]) + '\n' + fnCopy(Ly, 'layer', 'layer' + c[1], c[2]).replace(/\bdens\(/g, 'dens' + c[1] + '('); out = out.replace(c[0], c[0].replace('layer(', 'layer' + c[1] + '(')); });
+  var hc = 'high(rd, L, amb, uK2, uC2)'; if (out.indexOf(hc) >= 0 && +ks[2] >= 9.5){ var hs = fnCopy(H, 'high', 'highS', ks[2]), sp0 = 'float sp = floor(fract((' + ks[2] + ') + 0.001) * 10.0 + 0.5);'; if (hs.indexOf(sp0) >= 0) hs = hs.replace(sp0, 'const ' + sp0); add += '\n' + hs; out = out.replace(hc, 'highS(rd, L, amb, uK2, uC2)'); }
+  if (!add) return out;
+  /* the copies go right after the originals (everything they call is defined above those); the originals, now uncalled, are dropped by the translator */
+  var at = out.indexOf(H.text); if (at < 0) return src; at += H.text.length; return out.slice(0, at) + add + out.slice(at); }
 function vdone(v){ if (v.p) return true; if (!done(v.o)) return false; try { v.p = linked(v.o); } catch(e){ broke(e); return false; } return true; }
 function ul(g, p, cache, k){ if (!(k in cache)) cache[k] = g.getUniformLocation(p, k); return cache[k]; }
 function u2(k){ return ul(gl, P2, U2, k); }
