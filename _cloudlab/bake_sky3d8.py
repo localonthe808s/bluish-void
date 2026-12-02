@@ -65,17 +65,17 @@ def main():
             if ONLY and (KEY.get(st, st) + '-' + dn) not in ONLY: continue
             if os.environ.get('RESUME') and os.path.exists(os.path.join(DST, KEY.get(st, st) + '-' + dn + '.mp4')) and (KEY.get(st, st) + '-' + dn) in cols: continue
             T = (dark if night else best)[1]; alt = (dark if night else best)[0]
-            c.ev("window.BV_S3D_NOW=%d; window.__bk={alt:%f,night:%s}; caches.delete('bv-hero-snap-v1'); bvSky3D.stop(); window._updateHeroWx(%d,%s); 0" % (T.timestamp() * 1000, alt, 'true' if night else 'false', code, 'true' if night else 'false'), aw=False)
+            c.ev("window.BV_S3D_NOW=%d; window.__bk={alt:%f,night:%s}; caches.delete('bv-hero-snap-v2'); bvSky3D.stop(); window._updateHeroWx(%d,%s); 0" % (T.timestamp() * 1000, alt, 'true' if night else 'false', code, 'true' if night else 'false'), aw=False)
             key = None
             for i in range(60):
                 time.sleep(1.5)
-                key = c.ev("caches.open('bv-hero-snap-v1').then(function(c){return c.keys()}).then(function(k){k=k.map(function(r){return new URL(r.url).pathname}).filter(function(p){return !/last$/.test(p)});return k[0]||null})", aw=True)
+                key = c.ev("caches.open('bv-hero-snap-v2').then(function(c){return c.keys()}).then(function(k){k=k.map(function(r){return new URL(r.url).pathname}).filter(function(p){return !/last$/.test(p)});return k[0]||null})", aw=True)
                 if key: break
             if not key: print('NO SNAPSHOT', st, dn); continue
             name = key.split('/__hero_snap/')[1].replace('+', '-')
             if name != KEY.get(st, st) + '-' + dn: print('UNEXPECTED KEY', st, dn, name)
             time.sleep(4)   # let the frame history and the colour under the hero settle past the snapshot
-            b64 = c.ev("caches.open('bv-hero-snap-v1').then(function(c){return c.match('%s')}).then(function(r){return r.blob()}).then(function(b){return new Promise(function(ok){var f=new FileReader();f.onload=function(){ok(f.result.split(',')[1])};f.readAsDataURL(b)})})" % key, aw=True)
+            b64 = c.ev("caches.open('bv-hero-snap-v2').then(function(c){return c.match('%s')}).then(function(r){return r.blob()}).then(function(b){return new Promise(function(ok){var f=new FileReader();f.onload=function(){ok(f.result.split(',')[1])};f.readAsDataURL(b)})})" % key, aw=True)
             open(os.path.join(DST, name + '.webp'), 'wb').write(base64.b64decode(b64))
             info = c.ev("(function(){var cv=document.querySelector('canvas.hero-s3d:not(.hero-s3d-glow)'),g=document.querySelector('canvas.hero-s3d-glow');return {w:cv.width,h:cv.height,col:g?g.style.backgroundColor:'',fps:bvSky3D.stats().fps}})()")
             # the loop: every finished frame read off the canvas as a PNG through the engine's tap (MediaRecorder's real-time VP9 banded the

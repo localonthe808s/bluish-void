@@ -690,7 +690,7 @@ function resolve(){ var J = SEQ[RT.ph], aH = 0.15, aM = 0.025; if (RT.fill > 0){
 function present(W, H){ gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.disable(gl.BLEND); gl.useProgram(PRS);
   gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, RT.H.tex); gl.uniform1i(ul(gl, PRS, PRU, 'uT'), 4); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, RT.L.tex); gl.uniform1i(ul(gl, PRS, PRU, 'uLo'), 5);
   gl.uniform2f(ul(gl, PRS, PRU, 'uSrc'), RT.H.w, RT.H.h); gl.uniform1i(ul(gl, PRS, PRU, 'uMoonT'), 7);
-  if (moonHi(S.sc)){ gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, MOON.tex); gl.uniform1f(ul(gl, PRS, PRU, 'uMoonOn'), 1); gl.uniform2f(ul(gl, PRS, PRU, 'uMoonP'), MOON.x, MOON.y); gl.uniform1f(ul(gl, PRS, PRU, 'uMoonR'), MOON.r); gl.uniform1f(ul(gl, PRS, PRU, 'uMoonD'), MOON.d); gl.uniform1f(ul(gl, PRS, PRU, 'uMoonNt'), (S.lt && S.lt.nt) ? 1 : 0); gl.uniform1f(ul(gl, PRS, PRU, 'uAsp'), W / Math.max(1, H)); }
+  if (moonHi(S.sc) && !RT.noMoon){ gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, MOON.tex); gl.uniform1f(ul(gl, PRS, PRU, 'uMoonOn'), 1); gl.uniform2f(ul(gl, PRS, PRU, 'uMoonP'), MOON.x, MOON.y); gl.uniform1f(ul(gl, PRS, PRU, 'uMoonR'), MOON.r); gl.uniform1f(ul(gl, PRS, PRU, 'uMoonD'), MOON.d); gl.uniform1f(ul(gl, PRS, PRU, 'uMoonNt'), (S.lt && S.lt.nt) ? 1 : 0); gl.uniform1f(ul(gl, PRS, PRU, 'uAsp'), W / Math.max(1, H)); }
   else gl.uniform1f(ul(gl, PRS, PRU, 'uMoonOn'), 0); gl.uniform1f(ul(gl, PRS, PRU, 'uSharp'), RT.H.w < W * 0.4 ? -0.22 : RT.H.w < W * 0.5 ? 0.0 : 0.1);   /* stretched more than 2.5x (a slow page): a slight SOFTEN, not a sharpen -- the 2x2 build showed as a faint mesh on bright clouds */ gl.drawArrays(gl.TRIANGLES, 0, 3); gl.activeTexture(gl.TEXTURE0); }
 /* size the shaded image for ~15 ms of march: time it once per sky (a readback forces the wait), then only nudge on slips / spare time */
 function calibrate(CW, CH, sc, LT){ var q0 = 0.2, w = Math.max(48, Math.round(CW * q0)), h = Math.max(20, Math.round(CH * q0)), pb = RT.f16 ? new Float32Array(4) : new Uint8Array(4); rtSize(w, h);
@@ -785,7 +785,7 @@ function precip(){ var sc = S.sc, k = sc.wx || 0;
   gp.uniform4f(pu('uBolt'), -5, 0.5, LX ? LX.u().rain : 0, 0); gp.drawArrays(gp.TRIANGLES, 0, 3); }
 
 /* ---------------- 1: the snapshot (Cache Storage) ---------------- */
-var SNAP = { name: 'bv-hero-snap-v1', shown: false, saved: {}, revealAt: 0 };
+var SNAP = { name: 'bv-hero-snap-v2', shown: false, saved: {}, revealAt: 0 };
 function snapKey(){ return '/__hero_snap/' + (S.sc ? S.sc.key.split('|')[0] : 'x') + '-' + (S.lt && S.lt.nt ? 'n' : 'd'); }
 function bkName(){ return snapKey().slice(13).replace('+', '-'); }
 function snapBaked(key){ if (!S.sc || S.sc.hold || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; var im = new Image(); im.onload = function(){ if (!S.sc || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; snapImg.src = im.src; snapImg.style.opacity = '1'; SNAP.shown = true; }; im.src = BAKED.base + bkName() + '.webp'; }
@@ -804,7 +804,13 @@ function loopShow(){ if (!S.sc || READY || S.sc.hold) return;   /* clear nights:
 function loopDrop(now){ clearTimeout(LOOP.t); LOOP.t = 0; S.bk = false; var v = LOOP.v; if (!v) return; LOOP.v = null; LOOP.name = ''; var rm = function(){ try { v.pause(); v.removeAttribute('src'); v.load(); } catch(e){} if (v.parentNode) v.parentNode.removeChild(v); }; if (now) rm(); else { v.style.opacity = '0'; setTimeout(rm, 700); } }
 function loopArm(){ clearTimeout(LOOP.t); LOOP.t = 0; if (READY) return; if (!capable()){ loopShow(); return; } LOOP.t = setTimeout(function(){ LOOP.t = 0; if (!READY && S.sc) loopShow(); }, 8000); }
 function snapSave(){ if (!window.caches) return; var key = snapKey(); SNAP.saved[key] = 1;
-  try { cv.toBlob(function(b){ if (!b) return; caches.open(SNAP.name).then(function(c){ var h = { headers: { 'content-type': 'image/webp' } }; return Promise.all([c.put(key, new Response(b, h)), c.put('/__hero_snap/last', new Response(b, h))]); }).catch(function(){}); }, 'image/webp', 0.82); } catch(e){} }
+  /* NO MOON IN THE SNAPSHOT (2026-12-01, user: "its showing two moons"): the engine draws the moon into this canvas, so the saved picture held a
+     moon wherever it stood that night at that window size -- and the next visit showed it beside the page's own moon until the live sky arrived
+     (a moment before; seconds since the engine starts after the page). The frame is presented without the moon for the copy, then with it again
+     in the same task, so the screen never shows the moonless one. Old snapshots are dropped (v2). */
+  try { if (window.caches) caches.delete('bv-hero-snap-v1'); } catch(e){}
+  var hadMoon = moonHi(S.sc); if (hadMoon){ RT.noMoon = true; try { present(cv.width, cv.height); } catch(e){} RT.noMoon = false; }
+  try { cv.toBlob(function(b){ if (!b) return; caches.open(SNAP.name).then(function(c){ var h = { headers: { 'content-type': 'image/webp' } }; return Promise.all([c.put(key, new Response(b, h)), c.put('/__hero_snap/last', new Response(b, h))]); }).catch(function(){}); }, 'image/webp', 0.82); } catch(e){} if (hadMoon) try { present(cv.width, cv.height); } catch(e){} }
 /* 1, SOONER: the hero only syncs once the weather is in (~2 s). The last sky seen is put into the hero box the moment the box exists, and
    handed over to the live sky (or its own weather's snapshot) when that arrives */
 function snapEarly(){ if (!window.caches || SNAP.shown || S.sc) return; var t0 = performance.now();
