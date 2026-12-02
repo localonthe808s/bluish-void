@@ -924,11 +924,11 @@ function hazePlace(){ var host = S.host; if (!host) return; var h = host.offsetH
   haze.style.cssText = 'position:absolute;left:0;top:' + top + 'px;width:100%;height:' + f + 'px;pointer-events:none;z-index:0;opacity:' + (S.conv >= 12 || S.bk ? 1 : 0) + ';transition:opacity .6s ease;-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (bg ? 'background-color:' + bg + ';' : ''); }
 function placeC(){ var host = S.host; if (!host) return; var t = host.offsetTop, h = host.offsetHeight;
   var inS = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0;';
-  if (S.sc && S.sc.inside){ snapImg.style.cssText = inS + 'object-fit:cover;transition:opacity .6s ease;' + dimCss() + 'opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; loopPlace(); return; }
+  if (S.sc && S.sc.inside){ var ci = inS + 'object-fit:cover;transition:opacity .6s ease;' + dimCss() + 'opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; if (SNAP.css !== ci || snapImg.style.position !== 'absolute'){ SNAP.css = ci; snapImg.style.cssText = ci; loopPlace(); }   /* written only when it changes: this ran every frame for the skies inside the hero box, a style pass per frame (CPU 2026-12-02) */ return; }
   if (cv.parentNode !== host.parentNode) return; if (S.ct === t && S.ch === h){ loopPlace(); return; } S.ct = t; S.ch = h;
   var m = 'linear-gradient(to bottom,#000 0,#000 ' + (h - 1) + 'px,transparent ' + h + 'px)', base = 'position:absolute;left:0;right:0;top:' + t + 'px;height:' + (h + EXT) + 'px;width:100%;pointer-events:none;z-index:0;-webkit-mask-image:' + m + ';mask-image:' + m + ';';
   cv.style.cssText = base + 'transition:opacity .6s ease;opacity:' + (S.conv >= 12 ? 1 : 0) + ';' + (cv.style.filter ? 'filter:' + cv.style.filter + ';' : '');
-  snapImg.style.cssText = base + 'object-fit:cover;transition:opacity .6s ease;' + dimCss() + 'opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; loopPlace(); }
+  snapImg.style.cssText = base + 'object-fit:cover;transition:opacity .6s ease;' + dimCss() + 'opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; SNAP.css = ''; loopPlace(); }
 function place(){ var host = S.host; if (!host) return; var t = host.offsetTop, h = host.offsetHeight; if (S.pt === t && S.ph === h) return; S.pt = t; S.ph = h;
   var m = 'linear-gradient(to bottom,#000 0,#000 ' + h + 'px,transparent ' + (h + EXT) + 'px)', css = 'position:absolute;left:0;right:0;top:' + t + 'px;height:' + (h + EXT) + 'px;width:100%;pointer-events:none;z-index:0;-webkit-mask-image:' + m + ';mask-image:' + m + ';';
   px.style.cssText = css; lxc.style.cssText = css; if (LX && LXS){ LXS.W = px.clientWidth || LXS.W; LXS.H = px.clientHeight || LXS.H; LX.scene(LXS); } }
