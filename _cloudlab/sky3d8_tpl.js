@@ -77,7 +77,7 @@ function start(){
     if (!gl || !gp) throw new Error('no webgl2');
     KPC = gl.getExtension('KHR_parallel_shader_compile'); gp.getExtension('KHR_parallel_shader_compile');
     RT.f16 = !!gl.getExtension('EXT_color_buffer_float');
-    PEND = [program(gl, FS2), program(gp, FSP3), program(gl, RESOLVE_FS), program(gl, PRESENT_FS)];
+    PEND = [program(gp, FSP3), program(gl, RESOLVE_FS), program(gl, PRESENT_FS)];   /* the cloud program itself is built per sky: vget(), from frame() */
     /* THE NOISE, BAKED (2026-12-01, user: "bake the new clouds more so its a lighter load"): the 64^3 volume is the same numbers on every
        machine, so it comes as a file (half floats, 512 KB, cached by the browser); built here in a worker only if the file cannot be had */
     var build = function(){ var src = NOISE_SRC + '\npostMessage(vol.buffer, [vol.buffer]);';
@@ -94,15 +94,35 @@ function tryReady(){
   if (READY || BROKEN || !NOISE || !PEND.length) return;
   for (var i = 0; i < PEND.length; i++) if (!done(PEND[i])) return;
   try {
-    P2 = linked(PEND[0]); PP3 = linked(PEND[1]); RSV = linked(PEND[2]); PRS = linked(PEND[3]);
+    PP3 = linked(PEND[0]); RSV = linked(PEND[1]); PRS = linked(PEND[2]);
     NT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, NT); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, 64, 64, 64, 0, gl.RED, NOISE instanceof Uint16Array ? gl.HALF_FLOAT : gl.FLOAT, NOISE);
     ['TEXTURE_WRAP_S', 'TEXTURE_WRAP_T', 'TEXTURE_WRAP_R'].forEach(function(k){ gl.texParameteri(gl.TEXTURE_3D, gl[k], gl.REPEAT); });
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     NOISE = null; READY = true; S.fill = 4;
     if (S.sc) kick();
-  } catch(e){ BROKEN = true; OK = false; READY = false; try { console.warn('[sky3d8] shaders:', e && e.message); } catch(_){} stop(); if (window._updateHeroWx && window._lastWxCode != null) try { window._updateHeroWx(window._lastWxCode, window._lastWxNight); } catch(_){} }
+  } catch(e){ broke(e); }
 }
+function broke(e){ BROKEN = true; OK = false; READY = false; try { console.warn('[sky3d8] shaders:', e && e.message); } catch(_){} stop(); if (window._updateHeroWx && window._lastWxCode != null) try { window._updateHeroWx(window._lastWxCode, window._lastWxNight); } catch(_){} }
+/* THE CLOUD PROGRAM, PER SKY (2026-12-01; the fresh-load freeze, measured at last on a cold graphics cache: the first draw of the one
+   program that holds every cloud type froze the page ~4 s on an M2, minutes on a work laptop). The lab's shader takes the three layers'
+   cloud types as uniforms, so the driver had to build all of them. Here the types are written into the source as constants, one program
+   per combination in the sky, and the compiler drops every other type's code: the same pixels, a frozen stretch of ~1 s instead of ~4
+   (cold, M2; scratchpad coldrun.sh). A sky whose types change builds its program in the background while the old sky keeps drawing. */
+var FS2_UL = 'uniform float uTime, uFrame, uPit, uE0, uK0, uB00, uB01, uC0, uK1, uB10, uB11, uC1, uK2, uC2,', VAR = {};
+function kf(k){ var t = String(+(+k).toFixed(4)); return /[.e]/.test(t) ? t : t + '.0'; }
+function vkey(sc){ var LY = sc.lay; return kf(LY[0] ? LY[0][0] : -1) + '|' + kf(LY[1] ? LY[1][0] : -1) + '|' + kf(LY[2] ? LY[2][0] : -1); }
+function vget(sc){ var k = vkey(sc), v = VAR[k]; if (v) return v; var ks = k.split('|');
+  if (FS2.indexOf(FS2_UL) < 0){ v = VAR.all || (VAR.all = { o: program(gl, FS2), p: null, U: {} }); VAR[k] = v; return v; }   /* the lab's uniform line changed: every type in one program, as before */
+  var src = FS2.replace(FS2_UL, 'const float uK0 = ' + ks[0] + ', uK1 = ' + ks[1] + ', uK2 = ' + ks[2] + '; uniform float uTime, uFrame, uPit, uE0, uB00, uB01, uC0, uB10, uB11, uC1, uC2,');
+  /* a layer that is not in this sky is not called at all (its function returns exactly this for a missing layer), so its code is never built */
+  var NONE = 'vec4(0.0, 0.0, 0.0, 1.0)', ZD = 'float zA, zB; vec4 A = ';
+  if (src.indexOf(ZD) >= 0){ src = src.replace(ZD, 'float zA = 1e9, zB = 1e9; vec4 A = ');
+    if (+ks[0] < -0.5) src = src.replace('layer(rd, L, amb, uK0, uB00, uB01, uC0, 40, jit, zA)', NONE);
+    if (+ks[1] < -0.5) src = src.replace('layer(rd, L, amb, uK1, uB10, uB11, uC1, 28, jit, zB)', NONE);
+    if (+ks[2] < 9.5) src = src.replace('high(rd, L, amb, uK2, uC2)', NONE); }
+  v = VAR[k] = { o: program(gl, src), p: null, U: {} }; return v; }
+function vdone(v){ if (v.p) return true; if (!done(v.o)) return false; try { v.p = linked(v.o); } catch(e){ broke(e); return false; } return true; }
 function ul(g, p, cache, k){ if (!(k in cache)) cache[k] = g.getUniformLocation(p, k); return cache[k]; }
 function u2(k){ return ul(gl, P2, U2, k); }
 
@@ -230,7 +250,7 @@ function adapt(){ var cd = RT.cad || 33.333; if (RT.iv > cd * 1.2) RT.slow++; el
 
 /* ---------------- one frame of the clouds (the lab's drawLay) ---------------- */
 function hx(h){ h = String(h || '#000000'); return [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255]; }
-function drawLay(sc, w, h, LT){ gl.viewport(0, 0, w, h); gl.useProgram(P2); var LY = sc.lay, lw = LY[0] || [-1, 0, 1, 0], md = LY[1] || [-1, 0, 1, 0], hg2 = LY[2] || [-1, 0];
+function drawLay(sc, w, h, LT){ var vv = vget(sc); if (!vv.p) vv.p = linked(vv.o);   /* a still of a sky not yet built waits for it here */ P2 = vv.p; U2 = vv.U; gl.viewport(0, 0, w, h); gl.useProgram(P2); var LY = sc.lay, lw = LY[0] || [-1, 0, 1, 0], md = LY[1] || [-1, 0, 1, 0], hg2 = LY[2] || [-1, 0];
   gl.uniform2f(u2('uRes'), w, h); gl.uniform1f(u2('uTime'), S.t); var V = [], O = []; for (var i = 0; i < 6; i++){ V.push(WND.v[i][0], WND.v[i][1]); O.push(WND.off[i][0], WND.off[i][1]); }
   gl.uniform2fv(u2('uWV'), V); gl.uniform2fv(u2('uWO'), O); gl.uniform1f(u2('uWA'), WA()); gl.uniform1f(u2('uFrame'), S.frame % 64); gl.uniform1f(u2('uPit'), 0.7); gl.uniform1f(u2('uE0'), sc.tilt || 0.03); gl.uniform1f(u2('uDkL'), sc.dk || 0);
   gl.uniform1f(u2('uK0'), lw[0]); gl.uniform1f(u2('uB00'), lw[1]); gl.uniform1f(u2('uB01'), lw[2]); gl.uniform1f(u2('uC0'), Math.min(1, lw[3]));
@@ -375,7 +395,9 @@ function frame(now){
   if (!READY){ if (!OK && !capable()){ cancelAnimationFrame(raf); raf = 0; return; }   /* baked only: nothing to draw */ tryReady(); return; }
   var dtk = Math.min(100, now - (S.tick || now)); S.tick = now;
   if (!REDUCED){ S.t += dtk / 1000; windTick(dtk / 1000); }
-  var sc = S.sc;
+  var want = S.sc, wk = vkey(want); if (S.vk !== wk){ S.vk = wk; S.vkAt = now; }   /* a sky is built once it has held for half a second: at launch the cloud reading replaces the first guess within a moment, and each build costs a stall */
+  var wv = VAR[wk] || (now - S.vkAt >= 400 ? vget(want) : null); if (wv && vdone(wv)) S.dsc = want; else if (BROKEN || !S.dsc || S.conv < 12 || !!S.dsc.inside !== !!want.inside) return;   /* this sky's program is still building: the old sky (or the still) stays up */
+  var sc = S.dsc;
   if (sc.cb && LX){ LX.frame(now); }
   precip(); glowPoll();
   /* PERF 1 (11-24): CLEAR NIGHTS -- the photo night sky covers the hero, so the clouds under it are never seen; they only give the colour
@@ -440,7 +462,7 @@ function placeC(){ var host = S.host; if (!host) return; var t = host.offsetTop,
 function place(){ var host = S.host; if (!host) return; var t = host.offsetTop, h = host.offsetHeight; if (S.pt === t && S.ph === h) return; S.pt = t; S.ph = h;
   var m = 'linear-gradient(to bottom,#000 0,#000 ' + h + 'px,transparent ' + (h + EXT) + 'px)', css = 'position:absolute;left:0;right:0;top:' + t + 'px;height:' + (h + EXT) + 'px;width:100%;pointer-events:none;z-index:0;-webkit-mask-image:' + m + ';mask-image:' + m + ';';
   px.style.cssText = css; lxc.style.cssText = css; if (LX && LXS){ LXS.W = px.clientWidth || LXS.W; LXS.H = px.clientHeight || LXS.H; LX.scene(LXS); } }
-function stop(){ loopDrop(true); holdDrop(true); S.glowReady = false; MOON.on = false; moonShow(true); moonWait(false); clearTimeout(S.holdT); S.holdAt = 0; S.shown = false; rectHide(false); if (glow.parentNode) glow.parentNode.removeChild(glow); if (haze.parentNode) haze.parentNode.removeChild(haze); S.sc = null; S.key = ''; [cv, px, lxc, snapImg].forEach(function(c){ if (c.parentNode) c.parentNode.removeChild(c); }); if (raf){ cancelAnimationFrame(raf); raf = 0; } lxLive(false); LX = null; LXS = null; }
+function stop(){ S.dsc = null; loopDrop(true); holdDrop(true); S.glowReady = false; MOON.on = false; moonShow(true); moonWait(false); clearTimeout(S.holdT); S.holdAt = 0; S.shown = false; rectHide(false); if (glow.parentNode) glow.parentNode.removeChild(glow); if (haze.parentNode) haze.parentNode.removeChild(haze); S.sc = null; S.key = ''; [cv, px, lxc, snapImg].forEach(function(c){ if (c.parentNode) c.parentNode.removeChild(c); }); if (raf){ cancelAnimationFrame(raf); raf = 0; } lxLive(false); LX = null; LXS = null; }
 
 /* ---------------- the page's API ---------------- */
 function sync(host, o){
