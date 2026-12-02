@@ -49,6 +49,10 @@ var glow = document.createElement('canvas'); glow.className = 'hero-s3d hero-s3d
 cv.className = 'hero-s3d'; px.className = 'hero-s3d-px'; lxc.className = 'hero-s3d-lx'; snapImg.className = 'hero-s3d-snap';
 var gl = null, gp = null, OK = false, BROKEN = false, READY = false;
 try { gl = cv.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false, alpha: false }); gp = px.getContext('webgl2', { premultipliedAlpha: true, alpha: true }); } catch(e){}
+/* A LOST CONTEXT (2026-12-01): when the browser's graphics process is killed (its watchdog does that after a long hang, e.g. a cold
+   compile on a loaded machine) every WebGL canvas on the page dies with it. The engine used to keep "drawing" into the dead canvas:
+   an empty sky. Now it stands down for this visit and the baked loop of the same sky takes its place (sync -> loopShow) */
+cv.addEventListener('webglcontextlost', function(e){ try { e.preventDefault(); } catch(_){} if (!BROKEN) broke(new Error('context lost')); });
 var KPC = null, P2 = null, PP3 = null, PRS = null, RSV = null, U2 = {}, PU3 = {}, PRU = {}, RSU = {}, NT = null, PEND = [];
 
 function shader(g, t, s){ var x = g.createShader(t); g.shaderSource(x, s); g.compileShader(x); return x; }
@@ -61,7 +65,7 @@ function done(o){ return !KPC || o.g.getProgramParameter(o.p, KPC.COMPLETION_STA
    its baked still at once; the engine itself now starts only after the page is up (startSoon). Where the engine will not run (lite mode,
    no WebGL2, broken shaders) or is still not ready 8 s on, the baked loop plays in its place, with the baked colour under the hero.
    c = that colour per sky (the bake's own read of the bottom band). */
-var BAKED = { base: 'https://cdn.bluishvoid.com/sky/bake/v1/', c: /*@BAKEDC@*/{} };
+var BAKED = { base: 'https://cdn.bluishvoid.com/sky/bake/v2/', c: /*@BAKEDC@*/{} };
 function capable(){ return !!gl && !!gp && !BROKEN && !window.BV_LITE; }
 var SOON = 0;
 function startSoon(){ if (OK || BROKEN || SOON || !capable()) return; SOON = 1;
@@ -420,6 +424,7 @@ function frame(now){
   var iw = Math.max(48, Math.round(CW * RT.q)), ih = Math.max(20, Math.round(CH * RT.q)); rtSize(iw, ih);
   RT.ph = (RT.ph + 1) % 4; var J = SEQ[RT.ph]; JIT = [(J[0] + 0.5) / 2 - 0.5, (J[1] + 0.5) / 2 - 0.5];
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.L.fb); drawLay(sc, iw, ih, S.lt); JIT = [0, 0]; resolve(); present(CW, CH); adapt();
+  if (window.BV_S3D_TAP) try { window.BV_S3D_TAP(cv, S.t); } catch(e){}   /* the bake's tap (bake_sky3d8.py): the finished frame, read in the task that drew it */
   /* legibility: bright day decks and fog a little dimmer (a filter on the canvas; the shaders stay the lab's) */
   var deck = sc.lay[0] && sc.lay[0][3] > 0.75, dim = (!S.lt.nt && deck) ? (sc.key === 'fog' ? 0.72 : 0.85) : 1, fl = dim < 1 ? 'brightness(' + dim + ')' : ''; if (cv.style.filter !== fl) cv.style.filter = fl;
   /* 1 + 6: reveal once the history has settled (12 frames); then keep a snapshot of this sky for the next visit */
