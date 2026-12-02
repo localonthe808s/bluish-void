@@ -350,7 +350,7 @@ function precip(){ var sc = S.sc, k = sc.wx || 0;
   gp.uniform4f(pu('uBolt'), -5, 0.5, LX ? LX.u().rain : 0, 0); gp.drawArrays(gp.TRIANGLES, 0, 3); }
 
 /* ---------------- 1: the snapshot (Cache Storage) ---------------- */
-var SNAP = { name: 'bv-hero-snap-v2', shown: false, saved: {}, revealAt: 0 };
+var SNAP = { name: 'bv-hero-snap-v3', shown: false, saved: {}, revealAt: 0 };
 function snapKey(){ return '/__hero_snap/' + (S.sc ? S.sc.key.split('|')[0] : 'x') + '-' + (S.lt && S.lt.nt ? 'n' : 'd'); }
 function bkName(){ return snapKey().slice(13).replace('+', '-'); }
 function snapBaked(key){ if (!S.sc || S.sc.hold || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; var im = new Image(); im.onload = function(){ if (!S.sc || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; snapImg.src = im.src; snapImg.style.opacity = '1'; SNAP.shown = true; }; im.src = BAKED.base + bkName() + '.webp'; }
@@ -373,9 +373,13 @@ function snapSave(){ if (!window.caches) return; var key = snapKey(); SNAP.saved
      moon wherever it stood that night at that window size -- and the next visit showed it beside the page's own moon until the live sky arrived
      (a moment before; seconds since the engine starts after the page). The frame is presented without the moon for the copy, then with it again
      in the same task, so the screen never shows the moonless one. Old snapshots are dropped (v2). */
-  try { if (window.caches) caches.delete('bv-hero-snap-v1'); } catch(e){}
-  var hadMoon = moonHi(S.sc); if (hadMoon){ RT.noMoon = true; try { present(cv.width, cv.height); } catch(e){} RT.noMoon = false; }
-  try { cv.toBlob(function(b){ if (!b) return; caches.open(SNAP.name).then(function(c){ var h = { headers: { 'content-type': 'image/webp' } }; return Promise.all([c.put(key, new Response(b, h)), c.put('/__hero_snap/last', new Response(b, h))]); }).catch(function(){}); }, 'image/webp', 0.82); } catch(e){} if (hadMoon) try { present(cv.width, cv.height); } catch(e){} }
+  try { if (window.caches){ caches.delete('bv-hero-snap-v1'); caches.delete('bv-hero-snap-v2'); } } catch(e){}   /* v1 held moons; v2 (an hour on 12-01) held BLANK WHITE pictures: toBlob() on the WebGL canvas followed by another draw in the same task read an empty buffer */
+  try { var hadMoon = moonHi(S.sc), c2 = SNAP.cv || (SNAP.cv = document.createElement('canvas')); if (c2.width !== cv.width) c2.width = cv.width; if (c2.height !== cv.height) c2.height = cv.height;
+    if (hadMoon){ RT.noMoon = true; try { present(cv.width, cv.height); } finally { RT.noMoon = false; } }
+    var x2 = c2.getContext('2d'); x2.drawImage(cv, 0, 0);   /* the copy is taken NOW, into a 2D canvas (as the held sky does); the blob is made from that */
+    if (hadMoon) present(cv.width, cv.height);
+    var px4 = x2.getImageData(c2.width >> 1, c2.height >> 1, 1, 1).data, px5 = x2.getImageData(c2.width >> 2, (c2.height * 3) >> 2, 1, 1).data; if ((px4[0] > 250 && px4[1] > 250 && px4[2] > 250 && px5[0] > 250 && px5[1] > 250 && px5[2] > 250) || (px4[3] === 0 && px5[3] === 0)) return;   /* never keep an empty frame */
+    c2.toBlob(function(b){ if (!b) return; caches.open(SNAP.name).then(function(c){ var h = { headers: { 'content-type': 'image/webp' } }; return Promise.all([c.put(key, new Response(b, h)), c.put('/__hero_snap/last', new Response(b, h))]); }).catch(function(){}); }, 'image/webp', 0.82); } catch(e){} }
 /* 1, SOONER: the hero only syncs once the weather is in (~2 s). The last sky seen is put into the hero box the moment the box exists, and
    handed over to the live sky (or its own weather's snapshot) when that arrives */
 function snapEarly(){ if (!window.caches || SNAP.shown || S.sc) return; var t0 = performance.now();
