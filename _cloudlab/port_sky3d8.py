@@ -26,6 +26,10 @@ lightning += '\n' + open(os.path.join(HERE, 'geese.js')).read()   # the geese ri
 
 out = (tpl.replace('/*@FS2@*/', fs2).replace('/*@FSP3@*/', fsp3).replace('/*@RESOLVE@*/', resolve).replace('/*@PRESENT@*/', present)
           .replace('/*@ROWS@*/', rows).replace('/*@NOISE@*/', json.dumps(noise)).replace('/*@LIGHTNING@*/', lightning))
+# the colour under the hero for each baked sky (bake_sky3d8.py writes bakedc.json; copy it beside this script)
+try: bakedc = json.dumps(json.load(open(os.path.join(HERE, 'bakedc.json'))), separators=(',', ':'))
+except Exception: bakedc = '{}'
+out = out.replace('/*@BAKEDC@*/{}', bakedc)
 for k in ['FS2', 'FSP3', 'RESOLVE', 'PRESENT', 'ROWS', 'NOISE', 'LIGHTNING']: assert '/*@' + k + '@*/' not in out, k
 out += r'''
 /* THE SWITCH: v8 is THE DEFAULT for everyone, phones included, since 2026-11-24 (user: "go for it"). ?s3d8=0 in the address turns it off

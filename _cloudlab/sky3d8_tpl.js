@@ -56,6 +56,19 @@ function program(g, fs){ var p = g.createProgram(), v = shader(g, g.VERTEX_SHADE
 function linked(o){ if (!o.g.getProgramParameter(o.p, o.g.LINK_STATUS)) throw new Error((o.g.getShaderInfoLog(o.f) || '') + (o.g.getProgramInfoLog(o.p) || '')); return o.p; }
 function done(o){ return !KPC || o.g.getProgramParameter(o.p, KPC.COMPLETION_STATUS_KHR); }
 
+/* THE BAKE (2026-12-01, user: the page freezes a work laptop on a fresh load; "do 1 2 3"): every sky as a still and as a loop on the CDN,
+   made by _cloudlab/bake_sky3d8.py FROM THIS ENGINE (the same clouds, not another version). A sky that has no local snapshot yet shows
+   its baked still at once; the engine itself now starts only after the page is up (startSoon). Where the engine will not run (lite mode,
+   no WebGL2, broken shaders) or is still not ready 8 s on, the baked loop plays in its place, with the baked colour under the hero.
+   c = that colour per sky (the bake's own read of the bottom band). */
+var BAKED = { base: 'https://cdn.bluishvoid.com/sky/bake/v1/', c: /*@BAKEDC@*/{} };
+function capable(){ return !!gl && !!gp && !BROKEN && !window.BV_LITE; }
+var SOON = 0;
+function startSoon(){ if (OK || BROKEN || SOON || !capable()) return; SOON = 1;
+  var went = false, go = function(){ if (went) return; went = true; var f = function(){ if (start()) kick(); else if (S.sc) loopShow(); };
+    if (window.requestIdleCallback) requestIdleCallback(f, { timeout: 1500 }); else setTimeout(f, 300); };
+  if (document.readyState === 'complete') go(); else { window.addEventListener('load', go, { once: true }); setTimeout(go, 6000); } }
+
 /* 2 + 3: start everything at once; nothing below blocks the page */
 function start(){
   if (OK || BROKEN) return OK;
@@ -65,9 +78,12 @@ function start(){
     KPC = gl.getExtension('KHR_parallel_shader_compile'); gp.getExtension('KHR_parallel_shader_compile');
     RT.f16 = !!gl.getExtension('EXT_color_buffer_float');
     PEND = [program(gl, FS2), program(gp, FSP3), program(gl, RESOLVE_FS), program(gl, PRESENT_FS)];
-    var src = NOISE_SRC + '\npostMessage(vol.buffer, [vol.buffer]);';
-    try { var wk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); wk.onmessage = function(ev){ noiseUp(new Float32Array(ev.data)); wk.terminate(); }; wk.onerror = function(){ noiseUp(runNoise()); }; }
-    catch(e){ setTimeout(function(){ noiseUp(runNoise()); }, 0); }   /* no workers: build it on the main thread, as before */
+    /* THE NOISE, BAKED (2026-12-01, user: "bake the new clouds more so its a lighter load"): the 64^3 volume is the same numbers on every
+       machine, so it comes as a file (half floats, 512 KB, cached by the browser); built here in a worker only if the file cannot be had */
+    var build = function(){ var src = NOISE_SRC + '\npostMessage(vol.buffer, [vol.buffer]);';
+      try { var wk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); wk.onmessage = function(ev){ noiseUp(new Float32Array(ev.data)); wk.terminate(); }; wk.onerror = function(){ noiseUp(runNoise()); }; }
+      catch(e){ setTimeout(function(){ noiseUp(runNoise()); }, 0); } };   /* no workers: build it on the main thread, as before */
+    try { fetch(BAKED.base + 'noise64_f16.bin').then(function(r){ if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function(b){ if (b.byteLength !== 524288) throw 0; noiseUp(new Uint16Array(b)); }).catch(build); } catch(e){ build(); }
     OK = true;
   } catch(e){ BROKEN = true; OK = false; try { console.warn('[sky3d8] off:', e && e.message); } catch(_){} }
   return OK; }
@@ -80,7 +96,7 @@ function tryReady(){
   try {
     P2 = linked(PEND[0]); PP3 = linked(PEND[1]); RSV = linked(PEND[2]); PRS = linked(PEND[3]);
     NT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, NT); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, 64, 64, 64, 0, gl.RED, gl.FLOAT, NOISE);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, 64, 64, 64, 0, gl.RED, NOISE instanceof Uint16Array ? gl.HALF_FLOAT : gl.FLOAT, NOISE);
     ['TEXTURE_WRAP_S', 'TEXTURE_WRAP_T', 'TEXTURE_WRAP_R'].forEach(function(k){ gl.texParameteri(gl.TEXTURE_3D, gl[k], gl.REPEAT); });
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     NOISE = null; READY = true; S.fill = 4;
@@ -298,8 +314,22 @@ function precip(){ var sc = S.sc, k = sc.wx || 0;
 /* ---------------- 1: the snapshot (Cache Storage) ---------------- */
 var SNAP = { name: 'bv-hero-snap-v1', shown: false, saved: {}, revealAt: 0 };
 function snapKey(){ return '/__hero_snap/' + (S.sc ? S.sc.key.split('|')[0] : 'x') + '-' + (S.lt && S.lt.nt ? 'n' : 'd'); }
-function snapShow(){ if (!window.caches || SNAP.shown) return; var key = snapKey(); caches.open(SNAP.name).then(function(c){ return c.match(key); }).then(function(r){ return r && r.blob(); }).then(function(b){
-    if (!b || !S.sc || SNAP.revealAt) return; snapImg.src = URL.createObjectURL(b); snapImg.style.opacity = '1'; SNAP.shown = true; }).catch(function(){}); }
+function bkName(){ return snapKey().slice(13).replace('+', '-'); }
+function snapBaked(key){ if (!S.sc || S.sc.hold || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; var im = new Image(); im.onload = function(){ if (!S.sc || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; snapImg.src = im.src; snapImg.style.opacity = '1'; SNAP.shown = true; }; im.src = BAKED.base + bkName() + '.webp'; }
+function snapShow(){ if (SNAP.shown) return; var key = snapKey(); if (!window.caches){ snapBaked(key); return; } caches.open(SNAP.name).then(function(c){ return c.match(key); }).then(function(r){ return r && r.blob(); }).then(function(b){
+    if (!b){ snapBaked(key); return; } if (!S.sc || SNAP.revealAt) return; snapImg.src = URL.createObjectURL(b); snapImg.style.opacity = '1'; SNAP.shown = true; }).catch(function(){ snapBaked(key); }); }
+/* the baked loop: the same sky, moving, where the engine is not drawing */
+var LOOP = { v: null, name: '', t: 0 };
+function dimCss(){ var sc = S.sc; if (!sc || !S.lt) return ''; var deck = sc.lay[0] && sc.lay[0][3] > 0.75, dim = (!S.lt.nt && deck) ? (sc.key === 'fog' ? 0.72 : 0.85) : 1; return dim < 1 ? 'filter:brightness(' + dim + ');' : ''; }
+function loopPlace(){ var v = LOOP.v; if (!v) return; if (v.parentNode !== snapImg.parentNode || v.previousSibling !== snapImg){ if (!snapImg.parentNode) return; snapImg.parentNode.insertBefore(v, snapImg.nextSibling); }
+  var on = v.getAttribute('data-on') === '1'; v.style.cssText = snapImg.style.cssText.replace(/opacity:[^;]*;?/, '') + 'opacity:' + (on ? 1 : 0) + ';'; }
+function loopShow(){ if (!S.sc || READY || S.sc.hold) return;   /* clear nights: the photo night sky covers the hero, nothing is baked for under it */ var name = bkName();
+  var under = function(){ S.bk = true; var col = BAKED.c[name]; if (col){ glow.style.backgroundColor = haze.style.backgroundColor = col; glow.style.opacity = '1'; haze.style.opacity = '1'; } };
+  if (LOOP.v && LOOP.name === name){ under(); loopPlace(); return; } loopDrop(true); under();   /* loopDrop clears S.bk: set it after */
+  var v = document.createElement('video'); v.className = 'hero-s3d-loop'; v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.disablePictureInPicture = true;
+  v.addEventListener('playing', function(){ if (LOOP.v !== v) return; v.setAttribute('data-on', '1'); v.style.opacity = '1'; }); v.src = BAKED.base + name + '.mp4'; LOOP.v = v; LOOP.name = name; loopPlace(); try { var pr = v.play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){} }
+function loopDrop(now){ clearTimeout(LOOP.t); LOOP.t = 0; S.bk = false; var v = LOOP.v; if (!v) return; LOOP.v = null; LOOP.name = ''; var rm = function(){ try { v.pause(); v.removeAttribute('src'); v.load(); } catch(e){} if (v.parentNode) v.parentNode.removeChild(v); }; if (now) rm(); else { v.style.opacity = '0'; setTimeout(rm, 700); } }
+function loopArm(){ clearTimeout(LOOP.t); LOOP.t = 0; if (READY) return; if (!capable()){ loopShow(); return; } LOOP.t = setTimeout(function(){ LOOP.t = 0; if (!READY && S.sc) loopShow(); }, 8000); }
 function snapSave(){ if (!window.caches) return; var key = snapKey(); SNAP.saved[key] = 1;
   try { cv.toBlob(function(b){ if (!b) return; caches.open(SNAP.name).then(function(c){ var h = { headers: { 'content-type': 'image/webp' } }; return Promise.all([c.put(key, new Response(b, h)), c.put('/__hero_snap/last', new Response(b, h))]); }).catch(function(){}); }, 'image/webp', 0.82); } catch(e){} }
 /* 1, SOONER: the hero only syncs once the weather is in (~2 s). The last sky seen is put into the hero box the moment the box exists, and
@@ -342,7 +372,7 @@ function frame(now){
   if (!cv.isConnected || (!S.sc.inside && cv.nextSibling !== S.host) || !px.isConnected){ var h2 = (S.host && S.host.isConnected) ? S.host : document.getElementById('hero-wx'); if (!h2) return; S.host = h2; attach(); }
   if (document.hidden || !S.seen) return;
   raf = requestAnimationFrame(frame);
-  if (!READY){ tryReady(); return; }
+  if (!READY){ if (!OK && !capable()){ cancelAnimationFrame(raf); raf = 0; return; }   /* baked only: nothing to draw */ tryReady(); return; }
   var dtk = Math.min(100, now - (S.tick || now)); S.tick = now;
   if (!REDUCED){ S.t += dtk / 1000; windTick(dtk / 1000); }
   var sc = S.sc;
@@ -372,7 +402,7 @@ function frame(now){
   var deck = sc.lay[0] && sc.lay[0][3] > 0.75, dim = (!S.lt.nt && deck) ? (sc.key === 'fog' ? 0.72 : 0.85) : 1, fl = dim < 1 ? 'brightness(' + dim + ')' : ''; if (cv.style.filter !== fl) cv.style.filter = fl;
   /* 1 + 6: reveal once the history has settled (12 frames); then keep a snapshot of this sky for the next visit */
   S.conv = (S.conv || 0) + 1;
-  if (S.conv === 12){ S.shown = true; SNAP.revealAt = now; holdDrop(); cv.style.opacity = '1'; if (S.glowReady) glow.style.opacity = '1'; haze.style.opacity = '1'; if (SNAP.shown){ snapImg.style.opacity = '0'; } var ee = document.getElementById('hero-snap-early'); if (ee){ ee.style.opacity = '0'; setTimeout(function(){ if (ee.parentNode) ee.parentNode.removeChild(ee); }, 700); } }   /* and the page's own early snapshot (index.html) */
+  if (S.conv === 12){ S.shown = true; SNAP.revealAt = now; holdDrop(); cv.style.opacity = '1'; if (S.glowReady) glow.style.opacity = '1'; haze.style.opacity = '1'; if (SNAP.shown){ snapImg.style.opacity = '0'; } loopDrop(false); var ee = document.getElementById('hero-snap-early'); if (ee){ ee.style.opacity = '0'; setTimeout(function(){ if (ee.parentNode) ee.parentNode.removeChild(ee); }, 700); } }   /* and the page's own early snapshot (index.html) */
   if (S.conv === 40 || S.conv === 900) snapSave();
   glowTop();
   if (sc.inside && S.frame % 15 === 0) rectHide(true);   /* the hero re-renders its SVG */
@@ -391,7 +421,7 @@ function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
   if (haze.parentNode !== cv.parentNode || haze.previousSibling !== cv) cv.parentNode.insertBefore(haze, cv.nextSibling); hazePlace(); rectHide(!!sc.inside);
   if (par){ var gt = host.offsetTop + host.offsetHeight - 2,   /* 2 px into the hero: its fractional bottom row showed the box's dark background */
     m = 'linear-gradient(to bottom,#000 0,rgba(0,0,0,.97) 12%,rgba(0,0,0,.86) 28%,rgba(0,0,0,.62) 46%,rgba(0,0,0,.36) 64%,rgba(0,0,0,.14) 82%,transparent 100%)', gb = glow.style.backgroundColor;
-    glow.style.cssText = 'position:absolute;left:0;top:' + gt + 'px;width:100%;height:' + EXT + 'px;pointer-events:none;z-index:0;opacity:' + (S.conv >= 12 && S.glowReady ? 1 : 0) + ';-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (gb ? 'background-color:' + gb + ';' : '');   /* NO fade (user 11-24: "i dont want an intial animated fade, i just want the end result"): it appears once, already its colour */
+    glow.style.cssText = 'position:absolute;left:0;top:' + gt + 'px;width:100%;height:' + EXT + 'px;pointer-events:none;z-index:0;opacity:' + ((S.conv >= 12 && S.glowReady) || S.bk ? 1 : 0) + ';-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (gb ? 'background-color:' + gb + ';' : '');   /* NO fade (user 11-24: "i dont want an intial animated fade, i just want the end result"): it appears once, already its colour */
     if (glow.parentNode !== par || glow.previousSibling !== host) par.insertBefore(glow, host.nextSibling);
     if (px.parentNode !== par || px.previousSibling !== glow) par.insertBefore(px, glow.nextSibling); if (lxc.parentNode !== par || lxc.previousSibling !== px) par.insertBefore(lxc, px.nextSibling); S.pt = null; place(); }
 }
@@ -399,22 +429,22 @@ function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
    bottom edge. Hidden while v8 draws an inside sky, restored otherwise */
 function rectHide(on){ var sv = S.host && S.host.querySelector(':scope > svg'); if (sv) Array.prototype.forEach.call(sv.querySelectorAll(':scope > rect'), function(r){ if (on && /^url\(/.test(r.getAttribute('fill') || '')){ if (r.style.display !== 'none'){ r.style.display = 'none'; r.setAttribute('data-s3d-hid', '1'); } } else if (!on && r.hasAttribute('data-s3d-hid')){ r.style.display = ''; r.removeAttribute('data-s3d-hid'); } }); }
 function hazePlace(){ var host = S.host; if (!host) return; var h = host.offsetHeight, f = Math.min(HZ, Math.round(h * 0.34)), top = (haze.parentNode === host ? 0 : host.offsetTop) + h - f, bg = haze.style.backgroundColor, m = 'linear-gradient(to bottom,transparent 0,rgba(0,0,0,.03) 12%,rgba(0,0,0,.12) 25%,rgba(0,0,0,.3) 40%,rgba(0,0,0,.55) 55%,rgba(0,0,0,.78) 70%,rgba(0,0,0,.93) 84%,#000 100%)';   /* smoothstep: flat at both ends, so no kink where it meets the glow */
-  haze.style.cssText = 'position:absolute;left:0;top:' + top + 'px;width:100%;height:' + f + 'px;pointer-events:none;z-index:0;opacity:' + (S.conv >= 12 ? 1 : 0) + ';transition:opacity .6s ease;-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (bg ? 'background-color:' + bg + ';' : ''); }
+  haze.style.cssText = 'position:absolute;left:0;top:' + top + 'px;width:100%;height:' + f + 'px;pointer-events:none;z-index:0;opacity:' + (S.conv >= 12 || S.bk ? 1 : 0) + ';transition:opacity .6s ease;-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (bg ? 'background-color:' + bg + ';' : ''); }
 function placeC(){ var host = S.host; if (!host) return; var t = host.offsetTop, h = host.offsetHeight;
   var inS = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0;';
-  if (S.sc && S.sc.inside){ snapImg.style.cssText = inS + 'object-fit:cover;transition:opacity .6s ease;opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; return; }
-  if (cv.parentNode !== host.parentNode) return; if (S.ct === t && S.ch === h) return; S.ct = t; S.ch = h;
+  if (S.sc && S.sc.inside){ snapImg.style.cssText = inS + 'object-fit:cover;transition:opacity .6s ease;' + dimCss() + 'opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; loopPlace(); return; }
+  if (cv.parentNode !== host.parentNode) return; if (S.ct === t && S.ch === h){ loopPlace(); return; } S.ct = t; S.ch = h;
   var m = 'linear-gradient(to bottom,#000 0,#000 ' + (h - 1) + 'px,transparent ' + h + 'px)', base = 'position:absolute;left:0;right:0;top:' + t + 'px;height:' + (h + EXT) + 'px;width:100%;pointer-events:none;z-index:0;-webkit-mask-image:' + m + ';mask-image:' + m + ';';
   cv.style.cssText = base + 'transition:opacity .6s ease;opacity:' + (S.conv >= 12 ? 1 : 0) + ';' + (cv.style.filter ? 'filter:' + cv.style.filter + ';' : '');
-  snapImg.style.cssText = base + 'object-fit:cover;transition:opacity .6s ease;opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; }
+  snapImg.style.cssText = base + 'object-fit:cover;transition:opacity .6s ease;' + dimCss() + 'opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; loopPlace(); }
 function place(){ var host = S.host; if (!host) return; var t = host.offsetTop, h = host.offsetHeight; if (S.pt === t && S.ph === h) return; S.pt = t; S.ph = h;
   var m = 'linear-gradient(to bottom,#000 0,#000 ' + h + 'px,transparent ' + (h + EXT) + 'px)', css = 'position:absolute;left:0;right:0;top:' + t + 'px;height:' + (h + EXT) + 'px;width:100%;pointer-events:none;z-index:0;-webkit-mask-image:' + m + ';mask-image:' + m + ';';
   px.style.cssText = css; lxc.style.cssText = css; if (LX && LXS){ LXS.W = px.clientWidth || LXS.W; LXS.H = px.clientHeight || LXS.H; LX.scene(LXS); } }
-function stop(){ holdDrop(true); S.glowReady = false; MOON.on = false; moonShow(true); moonWait(false); clearTimeout(S.holdT); S.holdAt = 0; S.shown = false; rectHide(false); if (glow.parentNode) glow.parentNode.removeChild(glow); if (haze.parentNode) haze.parentNode.removeChild(haze); S.sc = null; S.key = ''; [cv, px, lxc, snapImg].forEach(function(c){ if (c.parentNode) c.parentNode.removeChild(c); }); if (raf){ cancelAnimationFrame(raf); raf = 0; } lxLive(false); LX = null; LXS = null; }
+function stop(){ loopDrop(true); holdDrop(true); S.glowReady = false; MOON.on = false; moonShow(true); moonWait(false); clearTimeout(S.holdT); S.holdAt = 0; S.shown = false; rectHide(false); if (glow.parentNode) glow.parentNode.removeChild(glow); if (haze.parentNode) haze.parentNode.removeChild(haze); S.sc = null; S.key = ''; [cv, px, lxc, snapImg].forEach(function(c){ if (c.parentNode) c.parentNode.removeChild(c); }); if (raf){ cancelAnimationFrame(raf); raf = 0; } lxLive(false); LX = null; LXS = null; }
 
 /* ---------------- the page's API ---------------- */
 function sync(host, o){
-  if (!host || !o || !start()){ stop(); return false; }
+  if (!host || !o){ stop(); return false; }   /* the engine no longer starts here: startSoon(), below */
   var sc = scene(o); if (!sc){ stop(); return false; }
   sc.hold = o.state === 'clear-night';   /* PERF 1 */
   sc.dk = o.state === 'overcast' ? 2.4 : 0;   /* AN OVERCAST DAY IS NOT NIGHT (user 2026-11-27: "it 11am and too dark"): under a full deck the sky rendered at ~70/255 at solar noon, barely above its night value (46). The exposure opens up under the deck by day, as an eye or a camera does (x3.4, eased in with the sun's height in gradeC; nights unchanged) */
@@ -423,10 +453,11 @@ function sync(host, o){
   var key = sc.key + '|' + (o.night ? 1 : 0);
   var _newSky = S.key !== key;
   if (S.key !== key && S.shown && S.sc && !!S.sc.inside === !!sc.inside){ S.key = key; JET.J = null; }   /* ONE CLEAN LAUNCH (user 11-24: the fade bar "bounces around a lot" on launch): once the sky has appeared it never fades out again -- a new scene (the cloud reading arriving, the weather changing) morphs in through the frame history instead of a fade to empty and back */
-  else if (S.key !== key){ var wasUp = S.shown && S.sc && !S.sc.hold && S.conv >= 12; if (wasUp) holdOld(host); S.key = key; RT.cal = 1; RT.fill = 4; S.conv = 0; if (!wasUp){ S.glowReady = false; glow.style.opacity = '0'; }   /* the band keeps its old colour while the held sky is up */ if (!(SNAP.shown && !S.sc)) SNAP.shown = false; SNAP.revealAt = 0; cv.style.opacity = '0'; JET.J = null; }   /* an early snapshot stays up through the first sync */
+  else if (S.key !== key){ var wasUp = S.shown && S.sc && !S.sc.hold && S.conv >= 12; if (wasUp) holdOld(host); S.key = key; RT.cal = 1; RT.fill = 4; S.conv = 0; if (!wasUp){ S.glowReady = false; glow.style.opacity = '0'; }   /* the band keeps its old colour while the held sky is up */ if (!(SNAP.shown && !S.sc)) SNAP.shown = false; SNAP.revealAt = 0; cv.style.opacity = '0'; JET.J = null; if (LOOP.v) loopDrop(true); }   /* an early snapshot stays up through the first sync */
   if (_newSky || !S.sc || !S.sc.hold){ S.holdF = null; S.holdAt = 0; }   /* a new sky (or a new hold): settle and read again before holding */
   S.sc = sc; S.host = host; S.sunAlt = +o.sunAlt; S.eve = !!o.eve; S.night = o.night ? 1 : 0; S.pal = o.pal || null; S.lt = light();
   windFetch(); starLoad(); attach(); try { moonSync(); } catch(e){}   /* the moon hands over the moment a new sky arrives */ if (!READY || S.conv < 12) snapShow(); lxSync(sc);
+  startSoon(); if (!READY && (_newSky || !LOOP.v) && !LOOP.t) loopArm(); if (LOOP.v) loopPlace();
   kick(); return true; }
 /* ---------------- STILLS for other views (11-24, user: "i dont think golden hour is useing the new clouds yet") ----------------
    One converged image of a sky from classifyClouds() types and a sun altitude, for SKY > GOLDEN HOUR's two panels (and any other
@@ -473,7 +504,7 @@ function stillNext(){ var it = STILLQ.shift(); if (!it){ STILLBUSY = false; retu
     } catch(e){ fin(false); } }
   requestAnimationFrame(step); }
 
-window.bvSky3D8 = { ok: function(){ return start(); }, ready: function(){ return READY; }, sync: sync, stop: stop, still: still,
+window.bvSky3D8 = { ok: function(){ return true; }   /* every machine: the engine, or the engine's baked skies */, capable: capable, baked: function(){ return { loop: !!LOOP.v, name: LOOP.name, still: SNAP.shown, bk: !!S.bk, started: OK }; }, ready: function(){ return READY; }, sync: sync, stop: stop, still: still,
   early: function(){ var e = moonEl(); if (!(e && e.complete && e.naturalWidth > 0)) moonWait(true); return snapEarly(); },   /* only while the page's moon is not on screen yet: hiding one already shown was a blink */
   stats: function(){ return { moon: { on: MOON.on, tex: !!MOON.tex, src: (MOON.src || '').slice(-28), loading: (MOON.loading || '').slice(-28), off: MOON.off, x: +MOON.x.toFixed(3), y: +MOON.y.toFixed(3) }, hold: !!(S.sc && S.sc.hold), cad: RT.cad, glowDone: GLOW.done, wind: WND.v.map(function(v){ return Math.round(Math.hypot(v[0], v[1])); }), fps: S.fps, w: cv.width, h: cv.height, shaded: RT.L ? RT.L.w + 'x' + RT.L.h : '', q: RT.q, ms: RT.ms, scene: S.key, ready: READY, snap: SNAP.shown, lightning: LX ? LX.stats() : null }; } };
 /* nothing starts until the page switches v8 on (below): visitors on v7 pay only the download */
