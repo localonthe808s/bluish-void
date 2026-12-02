@@ -354,7 +354,7 @@ var SNAP = { name: 'bv-hero-snap-v4', shown: false, saved: {}, revealAt: 0 };
 function snapKey(){ return '/__hero_snap/' + (S.sc ? S.sc.key.split('|')[0] : 'x') + '-' + (S.lt && S.lt.nt ? 'n' : 'd'); }
 function bkName(){ return snapKey().slice(13).replace('+', '-'); }
 function snapBaked(key){ if (!S.sc || S.sc.hold || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; var im = new Image(); im.onload = function(){ if (!S.sc || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; snapImg.src = im.src; snapImg.style.opacity = '1'; SNAP.shown = true; }; im.src = BAKED.base + bkName() + '.webp'; }
-function snapShow(){ if (SNAP.shown) return; var key = snapKey(); if (!window.caches){ snapBaked(key); return; } caches.open(SNAP.name).then(function(c){ return c.match(key); }).then(function(r){ return r && r.blob(); }).then(function(b){
+function snapShow(){ if (SNAP.shown) return; var key = snapKey(); if (!window.__bk || !window.caches){ snapBaked(key); return; } caches.open(SNAP.name).then(function(c){ return c.match(key); }).then(function(r){ return r && r.blob(); }).then(function(b){
     if (!b){ snapBaked(key); return; } if (!S.sc || SNAP.revealAt) return; snapImg.src = URL.createObjectURL(b); snapImg.style.opacity = '1'; SNAP.shown = true; }).catch(function(){ snapBaked(key); }); }
 /* the baked loop: the same sky, moving, where the engine is not drawing */
 var LOOP = { v: null, name: '', t: 0 };
@@ -368,12 +368,17 @@ function loopShow(){ if (!S.sc || READY || S.sc.hold) return;   /* clear nights:
   v.addEventListener('playing', function(){ if (LOOP.v !== v) return; v.setAttribute('data-on', '1'); v.style.opacity = '1'; }); v.src = BAKED.base + name + '.mp4'; LOOP.v = v; LOOP.name = name; loopPlace(); try { var pr = v.play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){} }
 function loopDrop(now){ clearTimeout(LOOP.t); LOOP.t = 0; S.bk = false; var v = LOOP.v; if (!v) return; LOOP.v = null; LOOP.name = ''; var rm = function(){ try { v.pause(); v.removeAttribute('src'); v.load(); } catch(e){} if (v.parentNode) v.parentNode.removeChild(v); }; if (now) rm(); else { v.style.opacity = '0'; setTimeout(rm, 700); } }
 function loopArm(){ clearTimeout(LOOP.t); LOOP.t = 0; if (READY) return; if (!capable()){ loopShow(); return; } LOOP.t = setTimeout(function(){ LOOP.t = 0; if (!READY && S.sc) loopShow(); }, 8000); }
-function snapSave(){ if (!window.caches) return; var key = snapKey(); SNAP.saved[key] = 1;
+/* NO SAVED PICTURE OF THE LAST SKY (2026-12-01, user: "dont save a photo for launch if its going to be wrong"). The engine kept a picture
+   of each sky it drew and showed it on the next visit until the live sky arrived: the last visit's hour, light and clouds, and before the
+   weather was in, the last visit's WEATHER. It is not kept any more, and what was kept is deleted. What stands in until the live sky is up
+   is the baked still of the sky the weather calls for (snapBaked) -- generic, never yesterday's. Only the bake itself still saves (__bk). */
+function snapPurge(){ try { if (window.caches && !SNAP.purged){ SNAP.purged = 1; ['bv-hero-snap-v1', 'bv-hero-snap-v2', 'bv-hero-snap-v3', 'bv-hero-snap-v4'].forEach(function(n){ caches.delete(n); }); } } catch(e){} }
+function snapSave(){ if (!window.__bk){ snapPurge(); return; } if (!window.caches) return; var key = snapKey(); SNAP.saved[key] = 1;
   /* NO MOON IN THE SNAPSHOT (2026-12-01, user: "its showing two moons"): the engine draws the moon into this canvas, so the saved picture held a
      moon wherever it stood that night at that window size -- and the next visit showed it beside the page's own moon until the live sky arrived
      (a moment before; seconds since the engine starts after the page). The frame is presented without the moon for the copy, then with it again
      in the same task, so the screen never shows the moonless one. Old snapshots are dropped (v2). */
-  try { if (window.caches){ caches.delete('bv-hero-snap-v1'); caches.delete('bv-hero-snap-v2'); caches.delete('bv-hero-snap-v3'); } } catch(e){}   /* v1 held moons; v2 (an hour on 12-01) held BLANK WHITE pictures: toBlob() on the WebGL canvas followed by another draw in the same task read an empty buffer */
+  try { if (window.caches){ caches.delete('bv-hero-snap-v1'); caches.delete('bv-hero-snap-v2'); caches.delete('bv-hero-snap-v3'); } } catch(e){}   /* (the bake only, from here) */   /* v1 held moons; v2 (an hour on 12-01) held BLANK WHITE pictures: toBlob() on the WebGL canvas followed by another draw in the same task read an empty buffer */
   try { var hadMoon = moonHi(S.sc), c2 = SNAP.cv || (SNAP.cv = document.createElement('canvas')); if (c2.width !== cv.width) c2.width = cv.width; if (c2.height !== cv.height) c2.height = cv.height;
     if (hadMoon){ RT.noMoon = true; try { present(cv.width, cv.height); } finally { RT.noMoon = false; } }
     var x2 = c2.getContext('2d'); x2.drawImage(cv, 0, 0);   /* the copy is taken NOW, into a 2D canvas (as the held sky does); the blob is made from that */
@@ -382,7 +387,8 @@ function snapSave(){ if (!window.caches) return; var key = snapKey(); SNAP.saved
     c2.toBlob(function(b){ if (!b) return; caches.open(SNAP.name).then(function(c){ var h = { headers: { 'content-type': 'image/webp' } }; return Promise.all([c.put(key, new Response(b, h)), c.put('/__hero_snap/last', new Response(b, h))]); }).catch(function(){}); }, 'image/webp', 0.82); } catch(e){} }
 /* 1, SOONER: the hero only syncs once the weather is in (~2 s). The last sky seen is put into the hero box the moment the box exists, and
    handed over to the live sky (or its own weather's snapshot) when that arrives */
-function snapEarly(){ if (!window.caches || SNAP.shown || S.sc) return; var t0 = performance.now();
+function snapEarly(){ snapPurge(); return;   /* nothing is shown before the weather is known */
+  if (!window.caches || SNAP.shown || S.sc) return; var t0 = performance.now();
   caches.open(SNAP.name).then(function(c){ return c.match('/__hero_snap/last'); }).then(function(r){ return r && r.blob(); }).then(function(b){ if (!b) return; var url = URL.createObjectURL(b);
     (function place(){ if (S.sc || SNAP.revealAt) return; var h = document.getElementById('hero-wx'); if (!h || !h.offsetHeight){ if (performance.now() - t0 < 6000) requestAnimationFrame(place); return; }
       snapImg.src = url; snapImg.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0;transition:opacity .6s ease;opacity:1;'; if (snapImg.parentNode !== h) h.insertBefore(snapImg, h.firstChild); SNAP.shown = true; })(); }).catch(function(){}); }
