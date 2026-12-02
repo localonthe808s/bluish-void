@@ -201,15 +201,15 @@ var FS2 = [
 'precision highp float;',
 'in vec2 vUV; out vec4 o;',
 'uniform vec2 uRes; uniform float uTime, uFrame, uPit, uE0, uK0, uB00, uB01, uC0, uK1, uB10, uB11, uC1, uK2, uC2, uPalK, uNt, uSea, uDkL; uniform vec2 uMoonP; uniform float uMoonR, uMoonOn, uMoonD, uMoonHi; uniform sampler2D uMoonT; uniform vec4 uFl, uFlB, uJT; uniform float uFlG, uNoJit; uniform vec2 uJit; uniform vec2 uWV[6], uWO[6]; uniform float uWA, uStOn, uSkOn; uniform sampler2D uSt, uSk, uMw; uniform mat3 uEq; uniform vec3 uJP, uJV, uJW; uniform vec3 uP0, uP1, uP2, uP3; uniform vec3 uL; uniform highp sampler3D uN;',
-'float nz(vec3 p){ return texture(uN, p).r; }',
+'float nz(vec3 p){ return textureLod(uN, p, 0.0).r; }',
 'float WA = 2.09; vec3 gW = vec3(0.0), gSky = vec3(0.0), gLx = vec3(0.0), gHor = vec3(0.0); float gGnd = 0.0; vec2 gVm = vec2(0.0), gDm = vec2(0.0);',   /* WA: set from the live upper wind in main; gW / gVm: the current layer's drift offset and mid-height wind */
 'vec2 wInt(float h, bool off){ float z[6] = float[6](0.01, 1.5, 3.0, 5.6, 9.2, 10.4); vec2 a = off ? uWO[0] : uWV[0]; if (h <= z[0]) return a; for (int i = 1; i < 6; i++){ vec2 b = off ? uWO[i] : uWV[i]; if (h <= z[i]) return mix(a, b, (h - z[i - 1]) / (z[i] - z[i - 1])); a = b; } return a; }',   /* the wind (m/s) or the integrated drift (km) at height h, linear between the six levels */   /* keep every derived angle away from 0 and pi/2: the noise lattice is axis-aligned, and an aligned sample shows it as a grid */   /* THE WIND (user 11-23: "these views will always be looking west so motion flow and direction ... should reflect that"): westerlies aloft blow from the western horizon toward and over the viewer: WA 2.09 = from the WSW, ~30 deg off the view axis: the southwesterly flow cirrus uncinus runs in ahead of warm fronts, and streaks rise to the right with the hooked heads up-right, as in the user's photos (11-23); due west they were end-on lines. Streaks lie along it and converge on the horizon; uncinus heads lead downwind (near, high), tails trail west toward the horizon */
 'vec2 wDrift(float b, float y, float wr){ vec2 v0 = wInt(b, false), a = vec2(0.0); float dz = max(y - b, 0.0) * 0.25; for (int i = 0; i < 4; i++) a += wInt(b + dz * (float(i) + 0.5), false) - v0; return a * dz / wr; }',   /* how far a parcel rising at wr m/s from the base b has drifted by height y (km): the shear integrated, so a sharp jump between two levels bends a tower smoothly instead of kinking it (user 11-24 live wind tore holes and flags) */
 'float nzc(vec3 p){ vec3 c = p * 64.0 - 0.5, i = floor(c), f = c - i, f2 = f * f, f3 = f2 * f;',   /* B-SPLINE sampling in 8 linear taps: smooth outlines, no facets (trilinear draws large shapes as polygons; user 11-23: the Sc lenses) */
 '  vec3 w0 = (-f3 + 3.0 * f2 - 3.0 * f + 1.0) / 6.0, w1 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0, w2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0, w3 = f3 / 6.0;',
 '  vec3 g0 = w0 + w1, h0 = (i - 1.0 + w1 / g0 + 0.5) / 64.0, h1 = (i + 1.0 + w3 / (w2 + w3) + 0.5) / 64.0;',
-'  float a0 = mix(texture(uN, vec3(h1.x, h0.y, h0.z)).r, texture(uN, h0).r, g0.x), a1 = mix(texture(uN, vec3(h1.x, h1.y, h0.z)).r, texture(uN, vec3(h0.x, h1.y, h0.z)).r, g0.x);',
-'  float b0 = mix(texture(uN, vec3(h1.x, h0.y, h1.z)).r, texture(uN, vec3(h0.x, h0.y, h1.z)).r, g0.x), b1 = mix(texture(uN, h1).r, texture(uN, vec3(h0.x, h1.y, h1.z)).r, g0.x);',
+'  float a0 = mix(textureLod(uN, vec3(h1.x, h0.y, h0.z), 0.0).r, textureLod(uN, h0, 0.0).r, g0.x), a1 = mix(textureLod(uN, vec3(h1.x, h1.y, h0.z), 0.0).r, textureLod(uN, vec3(h0.x, h1.y, h0.z), 0.0).r, g0.x);',
+'  float b0 = mix(textureLod(uN, vec3(h1.x, h0.y, h1.z), 0.0).r, textureLod(uN, vec3(h0.x, h0.y, h1.z), 0.0).r, g0.x), b1 = mix(textureLod(uN, h1, 0.0).r, textureLod(uN, vec3(h0.x, h1.y, h1.z), 0.0).r, g0.x);',
 '  return mix(mix(b1, b0, g0.y), mix(a1, a0, g0.y), g0.z); }',
 'const float RE = 6360.0, RA = 6420.0, HR = 7.994, HM = 1.2, BM = 3.5e-3; const vec3 BR = vec3(5.8e-3, 13.5e-3, 33.1e-3), BO = vec3(0.65e-3, 1.881e-3, 0.085e-3);',
 'vec2 rsi(vec3 o, vec3 d, float r){ float b = dot(o, d), c = dot(o, o) - r * r, h = b * b - c; if (h < 0.0) return vec2(1e9, -1e9); h = sqrt(h); return vec2(-b - h, -b + h); }',
@@ -494,6 +494,7 @@ function done(o){ return !KPC || o.g.getProgramParameter(o.p, KPC.COMPLETION_STA
 /* 2 + 3: start everything at once; nothing below blocks the page */
 function start(){
   if (OK || BROKEN) return OK;
+  if (window.BV_LITE){ BROKEN = true; return false; }   /* lite mode: compile nothing (2026-12-01: the engine used to start even there) */
   try {
     if (!gl || !gp) throw new Error('no webgl2');
     KPC = gl.getExtension('KHR_parallel_shader_compile'); gp.getExtension('KHR_parallel_shader_compile');

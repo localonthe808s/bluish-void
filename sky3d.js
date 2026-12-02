@@ -27,7 +27,7 @@ var FS = [
 'precision highp float;',
 'in vec2 vUV; out vec4 o;',
 'uniform vec2 uRes; uniform float uTime, uCover, uGlow, uNight, uB0, uB1, uType, uPit, uFrame, uFlash, uE0, uAtmo, uPalK, uTwi, uHail; uniform vec3 uP0, uP1, uP2, uP3; uniform vec3 uL, uFP; uniform highp sampler3D uN;',
-'float nz(vec3 p){ return texture(uN, p).r; }',
+'float nz(vec3 p){ return textureLod(uN, p, 0.0).r; }',
 'bool isT(float k){ return abs(uType - k) < 0.5; }',
 /* ONE RENDERER, A RECIPE PER CLOUD TYPE (uType): 0 stratocumulus deck (overcast); 1 cumulus (partly cloudy); 2 nimbostratus (rain);
    3 cumulonimbus (thunderstorm: one tower and its anvil); 4 fog (the camera inside it); 5 snow deck (nimbostratus, paler) */

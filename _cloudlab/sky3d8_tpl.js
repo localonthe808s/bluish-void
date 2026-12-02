@@ -59,6 +59,7 @@ function done(o){ return !KPC || o.g.getProgramParameter(o.p, KPC.COMPLETION_STA
 /* 2 + 3: start everything at once; nothing below blocks the page */
 function start(){
   if (OK || BROKEN) return OK;
+  if (window.BV_LITE){ BROKEN = true; return false; }   /* lite mode: compile nothing (2026-12-01: the engine used to start even there) */
   try {
     if (!gl || !gp) throw new Error('no webgl2');
     KPC = gl.getExtension('KHR_parallel_shader_compile'); gp.getExtension('KHR_parallel_shader_compile');
