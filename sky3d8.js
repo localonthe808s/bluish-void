@@ -858,7 +858,7 @@ function glowTop(){ if (glow.parentNode && S.host){ var gt2 = (S.host.offsetTop 
 
 function frame(now){
   raf = 0; if (!S.sc) return;
-  if (!cv.isConnected || (!S.sc.inside && cv.nextSibling !== S.host) || !px.isConnected){ var h2 = (S.host && S.host.isConnected) ? S.host : document.getElementById('hero-wx'); if (!h2) return; S.host = h2; attach(); }
+  if (!cv.isConnected || (!S.sc.inside && cv.nextSibling !== S.host && !(cv.nextSibling === haze && haze.nextSibling === S.host)) || !px.isConnected){   /* the haze sits between the canvas and the hero box: without allowing for it this was true on EVERY frame of every cloudy, rainy or foggy sky, and attach() re-inserted and restyled all six layers each time (CPU 2026-12-02: 157 DOM insertions and ~180 style writes a second) */ var h2 = (S.host && S.host.isConnected) ? S.host : document.getElementById('hero-wx'); if (!h2) return; S.host = h2; attach(); }
   if (document.hidden || !S.seen) return;
   raf = requestAnimationFrame(frame);
   if (!READY){ if (!OK && !capable()){ cancelAnimationFrame(raf); raf = 0; return; }   /* baked only: nothing to draw */ tryReady(); return; }
@@ -907,7 +907,7 @@ function frame(now){
 var EXT = 120;
 function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
   var par = host.parentNode;
-  if (!sc.inside && par){ if (cv.parentNode !== par || cv.nextSibling !== host) par.insertBefore(cv, host); S.ct = null; placeC(); }
+  if (!sc.inside && par){ if (cv.parentNode !== par || (cv.nextSibling !== host && !(cv.nextSibling === haze && haze.nextSibling === host))) par.insertBefore(cv, host); S.ct = null; placeC(); }
   else { cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0;transition:opacity .6s ease;opacity:' + (S.conv >= 12 ? 1 : 0) + ';'; S.ct = null; if (cv.parentNode !== host || host.firstChild !== cv) host.insertBefore(cv, host.firstChild); }
   if (snapImg.parentNode !== cv.parentNode || snapImg.nextSibling !== cv) cv.parentNode.insertBefore(snapImg, cv);
   if (haze.parentNode !== cv.parentNode || haze.previousSibling !== cv) cv.parentNode.insertBefore(haze, cv.nextSibling); hazePlace(); rectHide(!!sc.inside);
