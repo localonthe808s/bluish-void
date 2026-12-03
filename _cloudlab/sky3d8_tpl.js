@@ -71,7 +71,10 @@ var SOON = 0;
 function startSoon(){ if (OK || BROKEN || SOON || !capable()) return; SOON = 1;
   var went = false, go = function(){ if (went) return; went = true; var f = function(){ if (start()) kick(); else if (S.sc) loopShow(); };
     if (window.requestIdleCallback) requestIdleCallback(f, { timeout: 1500 }); else setTimeout(f, 300); };
-  if (document.readyState === 'complete') go(); else { window.addEventListener('load', go, { once: true }); setTimeout(go, 6000); } }
+  /* NOT the window's load event (2026-12-02): on a first visit two small pictures from a slow NASA server held `load` back 10-15 s (or for
+     good), so the 6 s cap below was what started the engine and the live sky came 6-8 s late. startSoon() is only ever called from sync(),
+     i.e. with the hero already built: the page is up. Wait for the document to be parsed, then for an idle moment (go) */
+  if (document.readyState !== 'loading') go(); else { document.addEventListener('DOMContentLoaded', go, { once: true }); setTimeout(go, 6000); } }
 
 /* 2 + 3: start everything at once; nothing below blocks the page */
 function start(){
@@ -320,11 +323,11 @@ function moonEl(){ var e = document.getElementById('moon-mini-img'); return (e &
 function moonSync(){ var e = moonEl(); MOON.el = e; MOON.on = false;
   var src = e ? (e.currentSrc || e.src || '') : '', cs = e ? getComputedStyle(e) : null;
   if (e && src && gl){
-  if (src !== MOON.src && src !== MOON.loading){ MOON.loading = src; var im = new Image(); im.crossOrigin = 'anonymous';
+  if (src !== MOON.src && src !== MOON.loading && !(MOON.bad === src && performance.now() - MOON.badAt < 30000)){ MOON.loading = src; var im = new Image(); im.crossOrigin = 'anonymous';
       im.onload = function(){ if (MOON.loading !== src) return; try { var t = MOON.tex || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         MOON.tex = t; MOON.src = src; } catch(err){ MOON.off = true; } MOON.loading = ''; };
-      im.onerror = function(){ if (MOON.loading === src) MOON.loading = ''; MOON.src = ''; }; im.src = src; }
+      im.onerror = function(){ if (MOON.loading === src) MOON.loading = ''; MOON.src = ''; MOON.bad = src; MOON.badAt = performance.now(); };   /* a photo that fails was asked for again on every frame (60 requests a second) */ im.src = src; }
   }   /* loaded even on a clear night: a switch to a cloudy sky then has the photo ready (waiting for it showed the page's moon) */
   if (!e || !S.sc || S.sc.hold || !e.isConnected){ moonShow(true); moonWait(false); return; }
   if (!src || cs.display === 'none' || cs.visibility === 'hidden'){ moonShow(true); moonWait(false); return; }
