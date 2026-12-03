@@ -1040,6 +1040,94 @@
     };
   };
 
+  /* THE NIGHT MIGRATION (2026-12-02, user: "we should be showing bird migration at night" ... "can we extend our bird system to cover
+     night like this"; lab: _cloudlab/night_migration_lab.html, the master copy). Most night migrants are small songbirds flying ALONE,
+     nearly invisible; geese fly in lines. Three things, all at the edge of noticing:
+       1 MOON CROSSINGS: a single small bird crosses the LIT part of the moon, dark against it (how night migrants are actually seen);
+       2 DRIFT: a few very faint pale birds, each alone, all on the night's heading; lower ones a little larger, brighter, faster;
+       3 A GOOSE LINE every few minutes in the waterfowl months; its birds turn to silhouettes on the moon.
+     The view faces WEST (user: "the birds should be flying right to left in the fall and winter since were looking west"): south is to
+     the left. Two canvases: `cv` over the sky (under the hero's words and the page's moon), `mcv` a small one over the moon (above it)
+     for the silhouettes. COST (the page redraws its whole hero stack for any change, CPU 12-02): the sky canvas redraws 6 times a
+     second (12 with geese up), the moon canvas 24 times a second only while a bird is near the disc; nothing when off screen.
+     o = { W, H, top, floor (px), moon: { x, y, r, half } | null, lit(u, v) -> bool, litPick() -> [u, v] | null, traffic 0..1,
+           heading (deg, toward), geese: bool }; mcv is placed by the caller over (moon.x +- PAD*half, moon.y +- PAD*half). */
+  var NM_PAD = 1.7;
+  window.bvNightMig = function(cv, mcv, o){
+    var ctx = cv.getContext('2d'), mctx = mcv.getContext('2d'), DPR = Math.min(2, window.devicePixelRatio || 1), alive = true, raf = 0, last = 0, aMain = 0, aMoon = 0, vis = true, moonDirty = false;
+    var drift = [], cross = [], skeins = [], T = 0, nextCross = 3 + Math.random() * 6, nextSkein = 25 + Math.random() * 50, st = { main: 0, moon: 0, cross: 0, skein: 0 };
+    function rnd(a, b){ return a + Math.random() * (b - a); }
+    function S(){ return Math.max(0.6, Math.min(1.15, o.W / 1100)); }
+    function size(){ cv.width = Math.round(o.W * DPR); cv.height = Math.round(o.H * DPR); cv.style.width = o.W + 'px'; cv.style.height = o.H + 'px';
+      if (o.moon){ var d = Math.round(o.moon.half * 2 * NM_PAD); mcv.width = Math.round(d * DPR); mcv.height = Math.round(d * DPR); mcv.style.width = d + 'px'; mcv.style.height = d + 'px'; } moonDirty = true; }
+    /* the night's heading as a screen direction, facing west: 180 = right to left; a bird flying straight away would hang still, so
+       every path keeps some sideways travel; y is foreshortened toward the horizon */
+    function dir(h){ var a = h * Math.PI / 180, west = -Math.sin(a), south = -Math.cos(a), x = -south; if (Math.abs(x) < 0.5) x = x < 0 ? -0.5 : 0.5; return { x: x, y: west * 0.34 }; }
+    function onDisc(x, y, pad){ var m = o.moon; if (!m) return false; var dx = x - m.x, dy = y - m.y, r = m.r - (pad || 0); return dx * dx + dy * dy < r * r; }
+    function lit(x, y, pad){ var m = o.moon; if (!onDisc(x, y, pad)) return false; return o.lit ? !!o.lit((x - m.x) / (2 * m.half) + 0.5, (y - m.y) / (2 * m.half) + 0.5) : true; }
+    function nearMoon(x, y){ var m = o.moon; return !!m && Math.abs(x - m.x) < m.half * NM_PAD && Math.abs(y - m.y) < m.half * NM_PAD; }
+    /* a small bird's bounding flight: a burst of beats, then folded wings (-0.6) */
+    function flapOf(b){ var t = (b.ph % b.per) / b.per; return t < b.burst ? 0.5 + 0.5 * Math.sin(b.ph * b.fl * 6.283) : -0.6; }
+    function bird(c, x, y, span, flap, ang, col, a){ if (a <= 0.004) return;
+      c.save(); c.translate(x, y); c.rotate(ang); c.globalAlpha = Math.min(1, a); c.strokeStyle = col; c.fillStyle = col; c.lineCap = 'round';
+      var half = span / 2, lift = flap < 0 ? 0 : (flap - 0.45) * half * 0.9, reach = flap < 0 ? half * 0.28 : half * (0.78 + 0.22 * (1 - Math.abs(flap - 0.5) * 2));
+      c.lineWidth = Math.max(0.7, span * 0.16);
+      c.beginPath(); c.moveTo(-reach, -lift); c.quadraticCurveTo(-reach * 0.45, -lift * 0.2 - span * 0.05, 0, 0); c.quadraticCurveTo(reach * 0.45, -lift * 0.2 - span * 0.05, reach, -lift); c.stroke();
+      c.beginPath(); c.ellipse(0, span * 0.03, Math.max(0.5, span * 0.09), Math.max(0.7, span * 0.2), 0, 0, 6.283); c.fill(); c.restore(); }
+    /* 2: the drift */
+    function newDrift(any){ var z = Math.pow(Math.random(), 1.7), b = { z: z, x: rnd(-0.05, 1.05) * o.W, y: rnd(o.top, o.floor - 20), jit: rnd(-12, 12), ph: rnd(0, 6.28), fl: rnd(9, 14), burst: rnd(0.35, 0.6), per: rnd(0.9, 1.6), life: any ? 9 : 0 };
+      if (!any){ var d = dir(o.heading + b.jit); if (Math.random() < 0.8) b.x = d.x > 0 ? -8 : o.W + 8; else b.y = d.y > 0 ? o.top + rnd(0, 20) : o.floor - 24; } return b; }
+    function wantDrift(){ return o.traffic <= 0 ? 0 : Math.round((2 + o.traffic * 16) * (o.W < 700 ? 0.6 : 1)); }
+    function stepDrift(dt){ var want = wantDrift(); while (drift.length < want) drift.push(newDrift(T < 1 || drift.length < want - 1)); if (drift.length > want) drift.length = want;
+      for (var i = 0; i < drift.length; i++){ var b = drift[i], d = dir(o.heading + b.jit), v = (5 + 26 * b.z) * S(); b.x += d.x * v * dt; b.y += d.y * v * dt; b.life += dt; b.ph += dt;
+        if (b.x < -14 || b.x > o.W + 14 || b.y < o.top - 30 || b.y > o.floor) drift[i] = newDrift(false); } }
+    /* 1: moon crossings, aimed through a lit point of the disc */
+    function newCross(){ var m = o.moon, pk = o.litPick ? o.litPick() : [0.5, 0.5]; if (!m || !pk) return null;
+      var d = dir(o.heading + rnd(-18, 18)), n = Math.hypot(d.x, d.y), ux = d.x / n, uy = d.y / n, run = m.half * NM_PAD, lx = m.x + (pk[0] - 0.5) * 2 * m.half, ly = m.y + (pk[1] - 0.5) * 2 * m.half;
+      return { x: lx - ux * run, y: ly - uy * run, ux: ux, uy: uy, v: (2 * m.r) / rnd(2.4, 3.6), span: rnd(6.5, 10) * (m.r / 70) * (m.r > 80 ? 0.85 : 1), ph: rnd(0, 6), fl: rnd(8, 11), burst: rnd(0.6, 0.75), per: rnd(0.6, 0.9), left: run * 2 }; }
+    function stepCross(dt){ if (o.moon && o.traffic > 0){ nextCross -= dt; if (nextCross <= 0){ var c = newCross(); if (c){ cross.push(c); st.cross++; } nextCross = rnd(0.6, 1.4) * (15 - 11 * o.traffic) * (o.traffic < 0.1 ? 3 : 1); } }
+      for (var i = cross.length - 1; i >= 0; i--){ var k = cross[i], s = k.v * dt; k.x += k.ux * s; k.y += k.uy * s; k.left -= s; k.ph += dt; if (k.left < 0){ cross.splice(i, 1); moonDirty = true; } } }
+    /* 3: the goose line: an uneven V, slow beats, the line flexing along its length */
+    function newSkein(){ var d = dir(o.heading + rnd(-10, 10)), n = Math.hypot(d.x, d.y), ux = d.x / n, uy = d.y / n, count = Math.round(rnd(9, 23)), lead = Math.round(count * rnd(0.25, 0.5)), sp = rnd(7, 9.5) * S(), birds = [];
+      for (var i = 0; i < count; i++){ var arm = i < lead ? -1 : 1, k = Math.abs(i - lead); birds.push({ back: k * sp * rnd(0.85, 1.15), side: arm * k * sp * rnd(0.5, 0.72), ph: rnd(0, 6.28), fl: rnd(3.0, 3.8), wob: rnd(0, 6.28) }); }
+      var span = o.floor - o.top; return { x: ux >= 0 ? -40 : o.W + 40, y: o.top + (uy > 0 ? rnd(0.04, 0.3) : rnd(0.3, 0.6)) * span, ux: ux, uy: uy, v: rnd(26, 34) * S(), birds: birds, span: rnd(5.2, 6.6) * S(), t: 0 }; }
+    function stepSkein(dt){ if (o.geese){ nextSkein -= dt; if (nextSkein <= 0){ skeins.push(newSkein()); st.skein++; nextSkein = rnd(170, 330); } }
+      for (var i = skeins.length - 1; i >= 0; i--){ var s = skeins[i]; s.x += s.ux * s.v * dt; s.y += s.uy * s.v * dt; s.t += dt; if ((s.ux > 0 ? s.x > o.W + 400 : s.x < -400) || s.y > o.floor + 200 || s.y < o.top - 260 || s.t > 240) skeins.splice(i, 1); } }
+    function skeinBird(s, b){ var wave = Math.sin(s.t * 0.55 + b.back * 0.035 + b.wob * 0.15) * (2 + b.back * 0.05);
+      return { x: s.x - s.ux * b.back + (-s.uy) * (b.side + wave), y: s.y - s.uy * b.back + s.ux * (b.side + wave), f: 0.5 + 0.5 * Math.sin(s.t * b.fl * 6.283 + b.ph) }; }
+    function edgeFade(x, y){ return Math.min(1, Math.max(0, Math.min(x + 20, o.W + 20 - x) / 60)) * Math.min(1, Math.max(0, (o.floor - y) / 46)) * Math.min(1, Math.max(0, (y - o.top + 30) / 40)); }
+    /* everything that is over the moon's box, for the moon canvas; `near` = anything there at all */
+    function drawMain(){ ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, o.W, o.H); var i, j;
+      for (i = 0; i < drift.length; i++){ var b = drift[i]; if (lit(b.x, b.y, 1)) continue; var d = dir(o.heading + b.jit), f = flapOf(b);
+        bird(ctx, b.x, b.y, (1.6 + 3.4 * b.z) * S(), f, Math.atan2(d.y, d.x) + Math.PI / 2, '#c9d3e6', (0.05 + 0.10 * b.z) * (f < 0 ? 0.55 : 0.8 + 0.2 * f) * Math.min(1, b.life / 2.5) * edgeFade(b.x, b.y)); }
+      for (i = 0; i < skeins.length; i++){ var s = skeins[i], ang = Math.atan2(s.uy, s.ux) + Math.PI / 2; for (j = 0; j < s.birds.length; j++){ var q = skeinBird(s, s.birds[j]); if (lit(q.x, q.y, 1)) continue; bird(ctx, q.x, q.y, s.span, q.f, ang, '#c9d3e6', 0.13 * edgeFade(q.x, q.y)); } }
+      st.main++; }
+    function drawMoon(){ var m = o.moon; if (!m) return false; var ox = m.x - m.half * NM_PAD, oy = m.y - m.half * NM_PAD, any = false, i, j;
+      mctx.setTransform(DPR, 0, 0, DPR, 0, 0); mctx.clearRect(0, 0, m.half * 2 * NM_PAD, m.half * 2 * NM_PAD);
+      for (i = 0; i < cross.length; i++){ var k = cross[i], on = lit(k.x, k.y, k.span * 0.4), e = Math.min(1, Math.max(0, (m.half * NM_PAD - Math.max(Math.abs(k.x - m.x), Math.abs(k.y - m.y))) / (m.half * 0.5))); any = true;
+        if (on) bird(mctx, k.x - ox, k.y - oy, k.span, flapOf(k), Math.atan2(k.uy, k.ux) + Math.PI / 2, '#04060a', 0.92); else if (!onDisc(k.x, k.y, 0)) bird(mctx, k.x - ox, k.y - oy, k.span, flapOf(k), Math.atan2(k.uy, k.ux) + Math.PI / 2, '#c9d3e6', 0.07 * e); }
+      for (i = 0; i < drift.length; i++){ var b = drift[i]; if (!lit(b.x, b.y, 1)) continue; var d = dir(o.heading + b.jit); any = true; bird(mctx, b.x - ox, b.y - oy, (1.6 + 3.4 * b.z) * S(), flapOf(b), Math.atan2(d.y, d.x) + Math.PI / 2, '#05070c', 0.85); }
+      for (i = 0; i < skeins.length; i++){ var s = skeins[i]; if (!nearMoon(s.x - s.ux * 80, s.y - s.uy * 80) && !nearMoon(s.x, s.y) && !nearMoon(s.x - s.ux * 190, s.y - s.uy * 190)) continue; var ang = Math.atan2(s.uy, s.ux) + Math.PI / 2;
+        for (j = 0; j < s.birds.length; j++){ var q = skeinBird(s, s.birds[j]); if (!lit(q.x, q.y, 1)) continue; any = true; bird(mctx, q.x - ox, q.y - oy, s.span, q.f, ang, '#04060a', 0.9); } }
+      st.moon++; return any; }
+    function frame(now){ raf = 0; if (!alive || document.hidden || !vis) return; raf = requestAnimationFrame(frame);
+      var dt = Math.min(0.12, (now - (last || now)) / 1000); last = now; T += dt; aMain += dt; aMoon += dt; stepDrift(dt); stepCross(dt); stepSkein(dt);
+      if (aMain >= 1 / (skeins.length ? 12 : 6)){ aMain = 0; if (drift.length || skeins.length || st.mainHas){ drawMain(); st.mainHas = drift.length + skeins.length > 0; } }
+      if (aMoon >= 1 / 24){ aMoon = 0; var busy = cross.length > 0, i; if (!busy) for (i = 0; i < drift.length && !busy; i++) busy = onDisc(drift[i].x, drift[i].y, -6); if (!busy) for (i = 0; i < skeins.length && !busy; i++) busy = nearMoon(skeins[i].x - skeins[i].ux * 90, skeins[i].y - skeins[i].uy * 90);
+        if (busy || moonDirty){ drawMoon(); moonDirty = busy; } } }
+    function kick(){ if (alive && !raf && !document.hidden && vis){ last = 0; raf = requestAnimationFrame(frame); } }
+    var io = null; try { io = new IntersectionObserver(function(es){ vis = es[es.length - 1].isIntersecting; if (vis) kick(); }); io.observe(cv); } catch(e){}
+    function onVis(){ if (!document.hidden) kick(); } document.addEventListener('visibilitychange', onVis);
+    size(); kick();
+    return {
+      set: function(p){ if (!p) return; var rs = (p.W && p.W !== o.W) || (p.H && p.H !== o.H) || (p.moon && (!o.moon || Math.abs(p.moon.half - o.moon.half) > 0.5)) || (!!p.moon !== !!o.moon && p.moon !== undefined);
+        ['W', 'H', 'top', 'floor', 'moon', 'lit', 'litPick', 'traffic', 'heading', 'geese'].forEach(function(k){ if (p[k] !== undefined) o[k] = p[k]; }); if (rs) size(); if (!o.moon){ cross.length = 0; } kick(); },
+      crossNow: function(){ var c = newCross(); if (c) cross.push(c); kick(); return !!c; }, skeinNow: function(){ skeins.push(newSkein()); kick(); },
+      stats: function(){ return { drift: drift.length, cross: cross.length, skeins: skeins.length, crossed: st.cross, lines: st.skein, mainDraws: st.main, moonDraws: st.moon, traffic: o.traffic, heading: o.heading, geese: !!o.geese, moon: !!o.moon, nextCross: Math.round(nextCross), nextSkein: Math.round(nextSkein) }; },
+      destroy: function(){ alive = false; if (raf) cancelAnimationFrame(raf); if (io) io.disconnect(); document.removeEventListener('visibilitychange', onVis); try { ctx.clearRect(0, 0, cv.width, cv.height); mctx.clearRect(0, 0, mcv.width, mcv.height); } catch(e){} }
+    };
+  };
+
   var C = { f: null, cv: null, wait: 0, bad: 0, slow: false, airKey: '', airT: 0, tick: 0, last: null };
   function off(){ if (C.f){ try { C.f.destroy(); } catch(e){} C.f = null; } if (C.cv && C.cv.parentNode) C.cv.parentNode.removeChild(C.cv); C.cv = null; if (C.g){ try { C.g.destroy(); } catch(e){} C.g = null; } if (C.gc && C.gc.parentNode) C.gc.parentNode.removeChild(C.gc); C.gc = null;
     if (C.tick){ clearInterval(C.tick); C.tick = 0; } }
@@ -1124,9 +1212,44 @@
         C.f.set({ contrail: c.forms, trail: c.life || 1, spread: c.spread, wind: sp != null && dir != null ? -sp * Math.sin(dir * Math.PI / 180) : 0 });
       }).catch(function(){ C.airT = 0; });
   }
+  /* THE NIGHT CONTROLLER: clear and partly cloudy nights, today only, once the sky is properly dark (the sun 6 deg down, full by 12).
+     TRAFFIC is the BIRDS widget's own call for the night (window._bwFlight: the wind against the flyway, rain; OFF SEASON outside
+     passage) -- a model estimate, hence the soft, faint drawing; without it a low seasonal level. HEADING: its flyway heading, or
+     south from July to January and north from February to June. GEESE: October to March. The moon's lit part is read from the
+     moon photo itself (a 48 px copy), so any phase and orientation works; where the photo cannot be read, the whole disc counts. */
+  var N = { f: null, cv: null, mcv: null, tick: 0, wait: 0, since: 0, mask: null, maskSrc: '', lits: null, st: '' };
+  function nOff(){ if (N.f){ try { N.f.destroy(); } catch(e){} N.f = null; } [N.cv, N.mcv].forEach(function(c){ if (c && c.parentNode) c.parentNode.removeChild(c); }); N.cv = N.mcv = null; if (N.tick){ clearInterval(N.tick); N.tick = 0; } N.since = 0; }
+  function nMask(img){ var src = img ? (img.currentSrc || img.src || '') : ''; if (!src || src === N.maskSrc) return; N.maskSrc = src; N.mask = null; N.lits = null;
+    var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function(){ if (N.maskSrc !== src) return; try { var c = document.createElement('canvas'); c.width = c.height = 48; var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 48, 48);
+      var d = x.getImageData(0, 0, 48, 48).data, m = new Uint8Array(2304), L = []; for (var i = 0; i < 2304; i++){ var v = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) > 46 ? 1 : 0; m[i] = v; if (v){ var u = (i % 48 + 0.5) / 48 - 0.5, w = ((i / 48) | 0) / 48 + 0.5 / 48 - 0.5; if (u * u + w * w < 0.34 * 0.34) L.push(i); } } N.mask = m; N.lits = L; } catch(e){ N.mask = null; N.lits = null; } }; im.onerror = function(){}; im.src = src; }
+  function nLit(u, v){ if (!N.mask) return true; var x = Math.floor(u * 48), y = Math.floor(v * 48); return x >= 0 && y >= 0 && x < 48 && y < 48 && N.mask[y * 48 + x] === 1; }
+  function nPick(){ if (!N.mask) return [0.5 + (Math.random() - 0.5) * 0.4, 0.5 + (Math.random() - 0.5) * 0.4]; if (!N.lits || N.lits.length < 60) return null;   /* a sliver or a new moon: nothing to cross */ var i = N.lits[(Math.random() * N.lits.length) | 0]; return [(i % 48 + 0.5) / 48, (((i / 48) | 0) + 0.5) / 48]; }
+  function nParams(sb, hw, st){ var g = geom(sb, hw), sr = sb.getBoundingClientRect(), s = sun(), mo = (function(){ try { return (window.locNowNaive ? window.locNowNaive() : new Date()).getMonth() + 1; } catch(e){ return 10; } })();
+    var img = document.getElementById('moon-mini-img'), moon = null; if (img){ var r = img.getBoundingClientRect(), cs = getComputedStyle(img); if (r.width > 20 && cs.display !== 'none' && cs.visibility !== 'hidden'){ var cp = /circle\(([\d.]+)%/.exec(cs.clipPath || ''), half = r.width / 2; moon = { x: r.left + half - sr.left, y: r.top + r.height / 2 - sr.top, half: half, r: half * (cp ? 2 * parseFloat(cp[1]) / 100 : 0.93) }; nMask(img); } }
+    var fl = null; try { fl = window._bwFlightInfo ? window._bwFlightInfo().night : (window._bwFlight || null); } catch(e){}
+    var passage = (mo >= 3 && mo <= 5) || (mo >= 8 && mo <= 11), tr = fl ? ({ 'BIG FLIGHT NIGHT': 0.9, 'GOOD MOVEMENT': 0.65, 'MODERATE': 0.45, 'SLOW': 0.25, 'POOR': 0.12, 'GROUNDED': 0, 'OFF SEASON': 0.06 })[fl.rate] : null; if (tr == null) tr = passage ? 0.3 : 0.06;
+    var dark = Math.max(0, Math.min(1, (-s.alt - 6) / 6)); if (st === 'partly') tr *= 0.6;
+    return { W: g.W, H: g.H, top: Math.round(g.band[0] * g.H), floor: Math.round(g.floor * g.H), moon: moon, lit: nLit, litPick: nPick, traffic: tr * dark, heading: fl && fl.heading != null && isFinite(fl.heading) ? +fl.heading : ((mo >= 7 || mo === 1) ? 200 : 20), geese: dark > 0.5 && (mo >= 10 || mo <= 3) && !(fl && fl.rate === 'GROUNDED') }; }
+  function nPlace(sb, hw, p){ if (N.cv.parentNode !== sb || N.cv.previousSibling !== hw) sb.insertBefore(N.cv, hw.nextSibling); if (N.mcv.parentNode !== sb) sb.appendChild(N.mcv);
+    var m = p.moon, d = m ? m.half * 2 * NM_PAD : 0, css = 'position:absolute;pointer-events:none;z-index:6;left:' + (m ? Math.round(m.x - d / 2) : 0) + 'px;top:' + (m ? Math.round(m.y - d / 2) : 0) + 'px;display:' + (m ? 'block' : 'none') + ';'; if (N.mcss !== css){ N.mcss = css; N.mcv.style.cssText = css + 'width:' + Math.round(d) + 'px;height:' + Math.round(d) + 'px;'; }
+    if (m){ m.x = Math.round(m.x - d / 2) + d / 2; m.y = Math.round(m.y - d / 2) + d / 2; } }   /* the canvas sits on whole pixels: keep the disc's centre in step with it */
+  function night(st, hw, sb){
+    var ok = !!sb && !window.BV_LITE && !reduced() && typeof window.bvNightMig === 'function' && (window._tlDayOffset || 0) === 0 && (st === 'clear-night' || st === 'partly') && sun().alt < -6;
+    if (!ok){ nOff(); N.st = st; return; }
+    if (document.getElementById('site-loading-screen') || !N.since || performance.now() - N.since < 2500 || N.st !== st){   /* as by day: the sky must hold 2.5 s (the observed clouds re-read it at launch) */
+      if (N.st !== st || !N.since){ N.since = performance.now(); N.st = st; } if (!N.f){ if (!N.wait) N.wait = setTimeout(function(){ N.wait = 0; var h = document.getElementById('hero-wx'); try { if (h) night(N.st, h, h.parentNode && h.parentNode.classList && h.parentNode.classList.contains('today-tl-sky-bar') ? h.parentNode : null); } catch(e){} }, 700); return; } }
+    var p = nParams(sb, hw, st); if (p.W < 40 || p.H < 60) return;
+    if (!N.cv){ N.cv = document.createElement('canvas'); N.cv.id = 'hero-nightbirds'; N.cv.style.cssText = 'position:absolute;left:0;top:0;z-index:0;pointer-events:none;'; N.mcv = document.createElement('canvas'); N.mcv.id = 'hero-nightbirds-moon'; N.mcss = ''; }
+    nPlace(sb, hw, p);
+    if (!N.f){ N.f = window.bvNightMig(N.cv, N.mcv, p);
+      N.tick = setInterval(function(){ if (document.hidden) return; var h = document.getElementById('hero-wx'); if (h) window._bvFlockSync(C.last != null ? C.last : N.st, h); }, 20000); }
+    else N.f.set(p);
+  }
+  window._bvNightBirds = function(){ return N.f; };
   window._bvFlockSync = function(st, hw){
     try {
       var sb = hw && hw.parentNode && hw.parentNode.classList && hw.parentNode.classList.contains('today-tl-sky-bar') ? hw.parentNode : null;
+      try { night(st, hw, sb); } catch(e){}
       /* THE BIRDS FLY UNDER CLOUD TOO (user 2026-11-23: "yeah add them to partly cloudy and overcast"): starlings murmurate under grey
          skies (the big winter displays often are); they fly far below the deck, so they are drawn over it. Daytime only -- partly and
          overcast are the same hero states by night -- and never in rain, snow, storms or fog (they shelter) */
@@ -1180,7 +1303,7 @@
       geese(sb, hw, g);
     } catch(e){}
   };
-  window.addEventListener('resize', function(){ var h = document.getElementById('hero-wx'); if (C.f && h) window._bvFlockSync(C.last, h); });
+  window.addEventListener('resize', function(){ var h = document.getElementById('hero-wx'); if ((C.f || N.f) && h) window._bvFlockSync(C.last != null ? C.last : N.st, h); });
   /* for checking from the console: the running flock (stats(), form()) or null */
   window._bvFlock = function(){ return C.f; };
 })();
