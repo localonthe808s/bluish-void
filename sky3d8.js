@@ -791,6 +791,12 @@ function bkName(){ return snapKey().slice(13).replace('+', '-'); }
 function snapBaked(key){ if (!S.sc || S.sc.hold || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; var im = new Image(); im.onload = function(){ if (!S.sc || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; snapImg.src = im.src; snapImg.style.opacity = '1'; SNAP.shown = true; }; im.src = BAKED.base + bkName() + '.webp'; }
 function snapShow(){ if (SNAP.shown) return; var key = snapKey(); if (!window.__bk || !window.caches){ snapBaked(key); return; } caches.open(SNAP.name).then(function(c){ return c.match(key); }).then(function(r){ return r && r.blob(); }).then(function(b){
     if (!b){ snapBaked(key); return; } if (!S.sc || SNAP.revealAt) return; snapImg.src = URL.createObjectURL(b); snapImg.style.opacity = '1'; SNAP.shown = true; }).catch(function(){ snapBaked(key); }); }
+/* THE BLENDED BOTTOM FROM THE FIRST FRAME (2026-12-02, user: "make the blended bottom occur sooner"): the haze and the band under the hero
+   waited for the live sky's reveal, about 2 s after the hero was up (4 s in the user's recording), so the hero launched with a hard bottom
+   edge. They now come up with the hero, in this sky's baked colour (clear nights: the photo night sky's own bottom colour), and take the
+   live colour when the engine has read it */
+var PRE_NIGHT = 'rgb(21, 34, 60)';
+function preBlend(){ var sc = S.sc; if (!sc || S.conv >= 12 || S.bk) return; var col = sc.hold ? PRE_NIGHT : BAKED.c[bkName()]; if (!col) return; S.pre = true; if (!S.glowReady) glow.style.backgroundColor = haze.style.backgroundColor = col; glow.style.opacity = '1'; haze.style.opacity = '1'; }
 /* the baked loop: the same sky, moving, where the engine is not drawing */
 var LOOP = { v: null, name: '', t: 0 };
 function dimCss(){ var sc = S.sc; if (!sc || !S.lt) return ''; var deck = sc.lay[0] && sc.lay[0][3] > 0.75, dim = (!S.lt.nt && deck) ? (sc.key === 'fog' ? 0.72 : 0.85) : 1; return dim < 1 ? 'filter:brightness(' + dim + ');' : ''; }
@@ -880,7 +886,7 @@ function frame(now){
       S.holdAt = 0; S.holdF = S.frame + 3; } }   /* a minute on: three frames, a fresh read, hold again */
   /* PERF 2 (11-24): calm, dry skies redraw at 15 Hz instead of 30 (rain, snow, lightning and fast winds stay at 30) */
   var wf = Math.hypot(WND.v[1][0], WND.v[1][1]);   /* the 850 hPa wind (~1.5 km): what the low clouds visibly move with; the high winds move far-off cloud slowly on screen */
-  RT.cad = (sc.wx || sc.cb || wf > 15) ? 33.333 : 66.667;
+  RT.cad = S.conv < 12 ? 16.667 : (sc.wx || sc.cb || wf > 15) ? 33.333 : 66.667;   /* the 12 settling frames before the reveal run at the screen's rate (2026-12-02: at 15 Hz they alone held the sky back 0.8 s) */
   if (S.nf && now < S.nf - 4) return; S.nf = (S.nf && now - S.nf < RT.cad * 1.8) ? S.nf + RT.cad : now + RT.cad;   /* the clouds on an even cadence (30 Hz, or 15 Hz when calm) */
   if (RT.last) RT.iv = RT.iv * 0.8 + (now - RT.last) * 0.2; RT.last = now;
   placeC(); var CW = Math.max(64, Math.round((cv.clientWidth || 1) * DPR)), CH = Math.max(24, Math.round((cv.clientHeight || 1) * DPR)); if (cv.width !== CW || cv.height !== CH){ cv.width = CW; cv.height = CH; }
@@ -913,7 +919,7 @@ function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
   if (haze.parentNode !== cv.parentNode || haze.previousSibling !== cv) cv.parentNode.insertBefore(haze, cv.nextSibling); hazePlace(); rectHide(!!sc.inside);
   if (par){ var gt = host.offsetTop + host.offsetHeight - 2,   /* 2 px into the hero: its fractional bottom row showed the box's dark background */
     m = 'linear-gradient(to bottom,#000 0,rgba(0,0,0,.97) 12%,rgba(0,0,0,.86) 28%,rgba(0,0,0,.62) 46%,rgba(0,0,0,.36) 64%,rgba(0,0,0,.14) 82%,transparent 100%)', gb = glow.style.backgroundColor;
-    glow.style.cssText = 'position:absolute;left:0;top:' + gt + 'px;width:100%;height:' + EXT + 'px;pointer-events:none;z-index:0;opacity:' + ((S.conv >= 12 && S.glowReady) || S.bk ? 1 : 0) + ';-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (gb ? 'background-color:' + gb + ';' : '');   /* NO fade (user 11-24: "i dont want an intial animated fade, i just want the end result"): it appears once, already its colour */
+    glow.style.cssText = 'position:absolute;left:0;top:' + gt + 'px;width:100%;height:' + EXT + 'px;pointer-events:none;z-index:0;opacity:' + ((S.conv >= 12 && S.glowReady) || S.bk || S.pre ? 1 : 0) + ';-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (gb ? 'background-color:' + gb + ';' : '');   /* NO fade (user 11-24: "i dont want an intial animated fade, i just want the end result"): it appears once, already its colour */
     if (glow.parentNode !== par || glow.previousSibling !== host) par.insertBefore(glow, host.nextSibling);
     if (px.parentNode !== par || px.previousSibling !== glow) par.insertBefore(px, glow.nextSibling); if (lxc.parentNode !== par || lxc.previousSibling !== px) par.insertBefore(lxc, px.nextSibling); S.pt = null; place(); }
 }
@@ -921,7 +927,7 @@ function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
    bottom edge. Hidden while v8 draws an inside sky, restored otherwise */
 function rectHide(on){ var sv = S.host && S.host.querySelector(':scope > svg'); if (sv) Array.prototype.forEach.call(sv.querySelectorAll(':scope > rect'), function(r){ if (on && /^url\(/.test(r.getAttribute('fill') || '')){ if (r.style.display !== 'none'){ r.style.display = 'none'; r.setAttribute('data-s3d-hid', '1'); } } else if (!on && r.hasAttribute('data-s3d-hid')){ r.style.display = ''; r.removeAttribute('data-s3d-hid'); } }); }
 function hazePlace(){ var host = S.host; if (!host) return; var h = host.offsetHeight, f = Math.min(HZ, Math.round(h * 0.34)), top = (haze.parentNode === host ? 0 : host.offsetTop) + h - f, bg = haze.style.backgroundColor, m = 'linear-gradient(to bottom,transparent 0,rgba(0,0,0,.03) 12%,rgba(0,0,0,.12) 25%,rgba(0,0,0,.3) 40%,rgba(0,0,0,.55) 55%,rgba(0,0,0,.78) 70%,rgba(0,0,0,.93) 84%,#000 100%)';   /* smoothstep: flat at both ends, so no kink where it meets the glow */
-  haze.style.cssText = 'position:absolute;left:0;top:' + top + 'px;width:100%;height:' + f + 'px;pointer-events:none;z-index:0;opacity:' + (S.conv >= 12 || S.bk ? 1 : 0) + ';transition:opacity .6s ease;-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (bg ? 'background-color:' + bg + ';' : ''); }
+  haze.style.cssText = 'position:absolute;left:0;top:' + top + 'px;width:100%;height:' + f + 'px;pointer-events:none;z-index:0;opacity:' + (S.conv >= 12 || S.bk || S.pre ? 1 : 0) + ';transition:opacity .6s ease;-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (bg ? 'background-color:' + bg + ';' : ''); }
 function placeC(){ var host = S.host; if (!host) return; var t = host.offsetTop, h = host.offsetHeight;
   var inS = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0;';
   if (S.sc && S.sc.inside){ var ci = inS + 'object-fit:cover;transition:opacity .6s ease;' + dimCss() + 'opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';'; if (SNAP.css !== ci || snapImg.style.position !== 'absolute'){ SNAP.css = ci; snapImg.style.cssText = ci; loopPlace(); }   /* written only when it changes: this ran every frame for the skies inside the hero box, a style pass per frame (CPU 2026-12-02) */ return; }
@@ -932,7 +938,7 @@ function placeC(){ var host = S.host; if (!host) return; var t = host.offsetTop,
 function place(){ var host = S.host; if (!host) return; var t = host.offsetTop, h = host.offsetHeight; if (S.pt === t && S.ph === h) return; S.pt = t; S.ph = h;
   var m = 'linear-gradient(to bottom,#000 0,#000 ' + h + 'px,transparent ' + (h + EXT) + 'px)', css = 'position:absolute;left:0;right:0;top:' + t + 'px;height:' + (h + EXT) + 'px;width:100%;pointer-events:none;z-index:0;-webkit-mask-image:' + m + ';mask-image:' + m + ';';
   px.style.cssText = css; lxc.style.cssText = css; if (LX && LXS){ LXS.W = px.clientWidth || LXS.W; LXS.H = px.clientHeight || LXS.H; LX.scene(LXS); } }
-function stop(){ S.dsc = null; loopDrop(true); holdDrop(true); S.glowReady = false; MOON.on = false; moonShow(true); moonWait(false); clearTimeout(S.holdT); S.holdAt = 0; S.shown = false; rectHide(false); if (glow.parentNode) glow.parentNode.removeChild(glow); if (haze.parentNode) haze.parentNode.removeChild(haze); S.sc = null; S.key = ''; [cv, px, lxc, snapImg].forEach(function(c){ if (c.parentNode) c.parentNode.removeChild(c); }); if (raf){ cancelAnimationFrame(raf); raf = 0; } lxLive(false); LX = null; LXS = null; }
+function stop(){ S.dsc = null; S.pre = false; loopDrop(true); holdDrop(true); S.glowReady = false; MOON.on = false; moonShow(true); moonWait(false); clearTimeout(S.holdT); S.holdAt = 0; S.shown = false; rectHide(false); if (glow.parentNode) glow.parentNode.removeChild(glow); if (haze.parentNode) haze.parentNode.removeChild(haze); S.sc = null; S.key = ''; [cv, px, lxc, snapImg].forEach(function(c){ if (c.parentNode) c.parentNode.removeChild(c); }); if (raf){ cancelAnimationFrame(raf); raf = 0; } lxLive(false); LX = null; LXS = null; }
 
 /* ---------------- the page's API ---------------- */
 function sync(host, o){
@@ -945,10 +951,10 @@ function sync(host, o){
   var key = sc.key + '|' + (o.night ? 1 : 0);
   var _newSky = S.key !== key;
   if (S.key !== key && S.shown && S.sc && !!S.sc.inside === !!sc.inside){ S.key = key; JET.J = null; }   /* ONE CLEAN LAUNCH (user 11-24: the fade bar "bounces around a lot" on launch): once the sky has appeared it never fades out again -- a new scene (the cloud reading arriving, the weather changing) morphs in through the frame history instead of a fade to empty and back */
-  else if (S.key !== key){ var wasUp = S.shown && S.sc && !S.sc.hold && S.conv >= 12; if (wasUp) holdOld(host); S.key = key; RT.cal = 1; RT.fill = 4; S.conv = 0; if (!wasUp){ S.glowReady = false; glow.style.opacity = '0'; }   /* the band keeps its old colour while the held sky is up */ if (!(SNAP.shown && !S.sc)) SNAP.shown = false; SNAP.revealAt = 0; cv.style.opacity = '0'; JET.J = null; if (LOOP.v) loopDrop(true); }   /* an early snapshot stays up through the first sync */
+  else if (S.key !== key){ var wasUp = S.shown && S.sc && !S.sc.hold && S.conv >= 12; if (wasUp) holdOld(host); S.key = key; RT.cal = 1; RT.fill = 4; S.conv = 0; if (!wasUp){ S.glowReady = false; S.pre = false; glow.style.opacity = '0'; }   /* the band keeps its old colour while the held sky is up */ if (!(SNAP.shown && !S.sc)) SNAP.shown = false; SNAP.revealAt = 0; cv.style.opacity = '0'; JET.J = null; if (LOOP.v) loopDrop(true); }   /* an early snapshot stays up through the first sync */
   if (_newSky || !S.sc || !S.sc.hold){ S.holdF = null; S.holdAt = 0; }   /* a new sky (or a new hold): settle and read again before holding */
   S.sc = sc; S.host = host; S.sunAlt = +o.sunAlt; S.eve = !!o.eve; S.night = o.night ? 1 : 0; S.pal = o.pal || null; S.lt = light();
-  windFetch(); starLoad(); attach(); try { moonSync(); } catch(e){}   /* the moon hands over the moment a new sky arrives */ if (!READY || S.conv < 12) snapShow(); lxSync(sc);
+  windFetch(); starLoad(); preBlend(); attach(); try { moonSync(); } catch(e){}   /* the moon hands over the moment a new sky arrives */ if (!READY || S.conv < 12) snapShow(); lxSync(sc);
   startSoon(); if (!READY && (_newSky || !LOOP.v) && !LOOP.t) loopArm(); if (LOOP.v) loopPlace();
   kick(); return true; }
 /* ---------------- STILLS for other views (11-24, user: "i dont think golden hour is useing the new clouds yet") ----------------
