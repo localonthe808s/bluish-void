@@ -50,7 +50,16 @@ def grid(day):
     os.makedirs(os.path.dirname(GRID), exist_ok=True)
     tmp = GRID + '.nc'
     if not os.path.exists(tmp):
-        with http(S3 + 'rtofs.%s/rtofs_glo_2ds_f000_diag.nc' % day) as r, open(tmp, 'wb') as f:
+        # the grid file lands hours after the day's first currents (two bakes ended on its 404, 2026-12-02 and 12-03); the grid
+        # never changes, so an earlier day's copy is the same one
+        import datetime as _dt
+        r = None
+        for back in range(4):
+            d = (_dt.datetime.strptime(day, '%Y%m%d') - _dt.timedelta(days=back)).strftime('%Y%m%d')
+            try: r = http(S3 + 'rtofs.%s/rtofs_glo_2ds_f000_diag.nc' % d); break
+            except SystemExit as e: print('  grid file not up for', d); last = e
+        if r is None: raise last
+        with r, open(tmp, 'wb') as f:
             while True:
                 b = r.read(1 << 22)
                 if not b: break
