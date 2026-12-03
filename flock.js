@@ -1077,7 +1077,7 @@
     /* 2: the drift */
     function newDrift(any){ var z = Math.pow(Math.random(), 1.7), b = { z: z, x: rnd(-0.05, 1.05) * o.W, y: rnd(o.top, o.floor - 20), jit: rnd(-12, 12), ph: rnd(0, 6.28), fl: rnd(9, 14), burst: rnd(0.35, 0.6), per: rnd(0.9, 1.6), life: any ? 9 : 0 };
       if (!any){ var d = dir(o.heading + b.jit); if (Math.random() < 0.8) b.x = d.x > 0 ? -8 : o.W + 8; else b.y = d.y > 0 ? o.top + rnd(0, 20) : o.floor - 24; } return b; }
-    function wantDrift(){ return o.traffic <= 0 ? 0 : Math.round((2 + o.traffic * 16) * (o.W < 700 ? 0.6 : 1)); }
+    function wantDrift(){ return o.traffic <= 0 ? 0 : Math.round((2.5 + o.traffic * 18) * (o.W < 700 ? 0.6 : 1)); }
     function stepDrift(dt){ var want = wantDrift(); while (drift.length < want) drift.push(newDrift(T < 1 || drift.length < want - 1)); if (drift.length > want) drift.length = want;
       for (var i = 0; i < drift.length; i++){ var b = drift[i], d = dir(o.heading + b.jit), v = (5 + 26 * b.z) * S(); b.x += d.x * v * dt; b.y += d.y * v * dt; b.life += dt; b.ph += dt;
         if (b.x < -14 || b.x > o.W + 14 || b.y < o.top - 30 || b.y > o.floor) drift[i] = newDrift(false); } }
@@ -1085,13 +1085,13 @@
     function newCross(){ var m = o.moon, pk = o.litPick ? o.litPick() : [0.5, 0.5]; if (!m || !pk) return null;
       var d = dir(o.heading + rnd(-18, 18)), n = Math.hypot(d.x, d.y), ux = d.x / n, uy = d.y / n, run = m.half * NM_PAD, lx = m.x + (pk[0] - 0.5) * 2 * m.half, ly = m.y + (pk[1] - 0.5) * 2 * m.half;
       return { x: lx - ux * run, y: ly - uy * run, ux: ux, uy: uy, v: (2 * m.r) / rnd(2.4, 3.6), span: rnd(6.5, 10) * (m.r / 70) * (m.r > 80 ? 0.85 : 1), ph: rnd(0, 6), fl: rnd(8, 11), burst: rnd(0.6, 0.75), per: rnd(0.6, 0.9), left: run * 2 }; }
-    function stepCross(dt){ if (o.moon && o.traffic > 0){ nextCross -= dt; if (nextCross <= 0){ var c = newCross(); if (c){ cross.push(c); st.cross++; } nextCross = rnd(0.6, 1.4) * (15 - 11 * o.traffic) * (o.traffic < 0.1 ? 3 : 1); } }
+    function stepCross(dt){ if (o.moon && o.traffic > 0){ nextCross -= dt; if (nextCross <= 0){ var c = newCross(); if (c){ cross.push(c); st.cross++; } nextCross = rnd(0.6, 1.4) * (13 - 9.5 * o.traffic) * (o.traffic <= 0.1 ? 2 : 1); } }
       for (var i = cross.length - 1; i >= 0; i--){ var k = cross[i], s = k.v * dt; k.x += k.ux * s; k.y += k.uy * s; k.left -= s; k.ph += dt; if (k.left < 0){ cross.splice(i, 1); moonDirty = true; } } }
     /* 3: the goose line: an uneven V, slow beats, the line flexing along its length */
     function newSkein(){ var d = dir(o.heading + rnd(-10, 10)), n = Math.hypot(d.x, d.y), ux = d.x / n, uy = d.y / n, count = Math.round(rnd(9, 23)), lead = Math.round(count * rnd(0.25, 0.5)), sp = rnd(7, 9.5) * S(), birds = [];
       for (var i = 0; i < count; i++){ var arm = i < lead ? -1 : 1, k = Math.abs(i - lead); birds.push({ back: k * sp * rnd(0.85, 1.15), side: arm * k * sp * rnd(0.5, 0.72), ph: rnd(0, 6.28), fl: rnd(3.0, 3.8), wob: rnd(0, 6.28) }); }
       var span = o.floor - o.top; return { x: ux >= 0 ? -40 : o.W + 40, y: o.top + (uy > 0 ? rnd(0.04, 0.3) : rnd(0.3, 0.6)) * span, ux: ux, uy: uy, v: rnd(26, 34) * S(), birds: birds, span: rnd(5.2, 6.6) * S(), t: 0 }; }
-    function stepSkein(dt){ if (o.geese){ nextSkein -= dt; if (nextSkein <= 0){ skeins.push(newSkein()); st.skein++; nextSkein = rnd(170, 330); } }
+    function stepSkein(dt){ if (o.geese){ nextSkein -= dt; if (nextSkein <= 0){ skeins.push(newSkein()); st.skein++; nextSkein = rnd(120, 240); } }
       for (var i = skeins.length - 1; i >= 0; i--){ var s = skeins[i]; s.x += s.ux * s.v * dt; s.y += s.uy * s.v * dt; s.t += dt; if ((s.ux > 0 ? s.x > o.W + 400 : s.x < -400) || s.y > o.floor + 200 || s.y < o.top - 260 || s.t > 240) skeins.splice(i, 1); } }
     function skeinBird(s, b){ var wave = Math.sin(s.t * 0.55 + b.back * 0.035 + b.wob * 0.15) * (2 + b.back * 0.05);
       return { x: s.x - s.ux * b.back + (-s.uy) * (b.side + wave), y: s.y - s.uy * b.back + s.ux * (b.side + wave), f: 0.5 + 0.5 * Math.sin(s.t * b.fl * 6.283 + b.ph) }; }
@@ -1227,7 +1227,7 @@
   function nParams(sb, hw, st){ var g = geom(sb, hw), sr = sb.getBoundingClientRect(), s = sun(), mo = (function(){ try { return (window.locNowNaive ? window.locNowNaive() : new Date()).getMonth() + 1; } catch(e){ return 10; } })();
     var img = document.getElementById('moon-mini-img'), moon = null; if (img){ var r = img.getBoundingClientRect(), cs = getComputedStyle(img); if (r.width > 20 && cs.display !== 'none' && cs.visibility !== 'hidden'){ var cp = /circle\(([\d.]+)%/.exec(cs.clipPath || ''), half = r.width / 2; moon = { x: r.left + half - sr.left, y: r.top + r.height / 2 - sr.top, half: half, r: half * (cp ? 2 * parseFloat(cp[1]) / 100 : 0.93) }; nMask(img); } }
     var fl = null; try { fl = window._bwFlightInfo ? window._bwFlightInfo().night : (window._bwFlight || null); } catch(e){}
-    var passage = (mo >= 3 && mo <= 5) || (mo >= 8 && mo <= 11), tr = fl ? ({ 'BIG FLIGHT NIGHT': 0.9, 'GOOD MOVEMENT': 0.65, 'MODERATE': 0.45, 'SLOW': 0.25, 'POOR': 0.12, 'GROUNDED': 0, 'OFF SEASON': 0.06 })[fl.rate] : null; if (tr == null) tr = passage ? 0.3 : 0.06;
+    var passage = (mo >= 3 && mo <= 5) || (mo >= 8 && mo <= 11), tr = fl ? ({ 'BIG FLIGHT NIGHT': 0.9, 'GOOD MOVEMENT': 0.65, 'MODERATE': 0.5, 'SLOW': 0.3, 'POOR': 0.16, 'GROUNDED': 0, 'OFF SEASON': 0.1 })[fl.rate] : null; if (tr == null) tr = passage ? 0.35 : 0.1;
     var dark = Math.max(0, Math.min(1, (-s.alt - 6) / 6)); if (st === 'partly') tr *= 0.6;
     return { W: g.W, H: g.H, top: Math.round(g.band[0] * g.H), floor: Math.round(g.floor * g.H), moon: moon, lit: nLit, litPick: nPick, traffic: tr * dark, heading: fl && fl.heading != null && isFinite(fl.heading) ? +fl.heading : ((mo >= 7 || mo === 1) ? 200 : 20), geese: dark > 0.5 && (mo >= 10 || mo <= 3) && !(fl && fl.rate === 'GROUNDED') }; }
   function nPlace(sb, hw, p){ if (N.cv.parentNode !== sb || N.cv.previousSibling !== hw) sb.insertBefore(N.cv, hw.nextSibling); if (N.mcv.parentNode !== sb) sb.appendChild(N.mcv);
