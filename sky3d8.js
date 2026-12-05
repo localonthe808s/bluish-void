@@ -653,7 +653,7 @@ function contrail(rh, tC){ if (rh == null || !isFinite(rh)) return null; var rhi
   var forms = tC == null || !isFinite(tC) || tC <= -40, f = Math.min(1, Math.max(0, rhi) / 90);
   return { forms: forms, rhi: rhi, persistent: forms && rhi >= 90, life: 4 + 26 * f * f * f }; }
 try { window._bvContrail = function(){ return contrail(WND.rh, WND.t250); }; } catch(e){}
-function jetU(t, sc, nt){ if (nt || !sc) return null;
+function jetU(t, sc, nt){ if (nt || !sc || ALT) return null;   /* (not in the second view: golden hour draws its own aircraft, sharp; the engine's is marched at a fraction of the resolution and came out as a pixelated streak, user 2026-12-05) */
   if (!JET.J && t > JET.next){ var hs = [75, 95, 265, 285, 20, 200], hd = (hs[Math.floor(Math.random() * hs.length)] + (Math.random() - 0.5) * 24) * Math.PI / 180, L = sc.lay || [];
     /* THE CONTRAIL, BY THE PHYSICS (user 2026-12-05, of the lengths: "do 1 2 3"). contrail() answers from the air at cruise height: whether one forms at all, and if it does
        whether the air is saturated over ice, in which case it persists and spreads across the sky, or not, in which case it is gone in seconds. The engine's jet flies 0.6 km/s
