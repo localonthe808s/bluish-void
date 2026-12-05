@@ -994,7 +994,7 @@ function stillNext(){ var it = STILLQ.shift(); if (!it){ STILLBUSY = false; retu
   var asp = w / h, tH = 0.7, tV = tH / asp, f = Math.max(0.02, Math.min(0.9, o.hzF == null ? 0.27 : o.hzF));
   sc.tilt = -Math.atan(tV) - Math.atan((f - 0.5) * 2 * tV);   /* the bottom ray's elevation that puts the horizon at row f */
   var sa = o.sa == null ? 3 : +o.sa, Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.lat : 40.7, doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5), sea = 0.5 + 0.5 * Math.cos(2 * Math.PI * (doy - 172) / 365) * (lat < 0 ? -1 : 1);
-  var az = o.az == null ? 285 : o.az, LT = sa > -7 ? { L: azElVec(az, Math.max(sa, -6)), el: sa, nt: 0, sea: sea } : { L: azElVec((az + 180) % 360, Math.max(-sa * 0.6, 4)), el: 4, nt: 1, sea: sea };
+  var lonx = isFinite(+Lc.lon) ? +Lc.lon : -74.0, az = o.az != null ? o.az : o.t ? sunAt(lat, lonx, new Date(o.t)).az : 285, LT = sa > -7 ?   /* (o.t: the moment the view shows -- the sun's real bearing then. It was always 285, the west, so a sunrise was lit as a sunset: user 2026-12-05, "it looks like the sun is in the west") */ { L: azElVec(az, Math.max(sa, -6)), el: sa, nt: 0, sea: sea } : { L: azElVec((az + 180) % 360, Math.max(-sa * 0.6, 4)), el: 4, nt: 1, sea: sea };
   var tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   var fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1053,7 +1053,7 @@ function altFrame(now){ altRaf = 0; var A = ALT; if (!A) return; if (!A.host.isC
   A.fr = (A.fr || 0) + 1; if (now - (A.f0 || 0) > 1000){ A.fps = A.fr; A.fr = 0; A.f0 = now; } }
 function altView(host, o){ if (!host || !o || !READY || !gl) return false;
   var sa = o.sa == null ? 3 : +o.sa, Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.lat : 40.7, doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5), sea = 0.5 + 0.5 * Math.cos(2 * Math.PI * (doy - 172) / 365) * (lat < 0 ? -1 : 1);
-  var az = o.az == null ? 285 : o.az, LT = sa > -7 ? { L: azElVec(az, Math.max(sa, -6)), el: sa, nt: 0, sea: sea } : { L: azElVec((az + 180) % 360, Math.max(-sa * 0.6, 4)), el: 4, nt: 1, sea: sea };   /* the light a still of this view has */
+  var lonx = isFinite(+Lc.lon) ? +Lc.lon : -74.0, az = o.az != null ? o.az : o.t ? sunAt(lat, lonx, new Date(o.t)).az : 285, LT = sa > -7 ?   /* (o.t: the moment the view shows -- the sun's real bearing then. It was always 285, the west, so a sunrise was lit as a sunset: user 2026-12-05, "it looks like the sun is in the west") */ { L: azElVec(az, Math.max(sa, -6)), el: sa, nt: 0, sea: sea } : { L: azElVec((az + 180) % 360, Math.max(-sa * 0.6, 4)), el: 4, nt: 1, sea: sea };   /* the light a still of this view has */
   var sc = { lay: layersFromTypes(o.types || []), wx: 0, cb: 0, tilt: 0 }, was = ALT;
   if (was && was.host === host){ was.sc = sc; was.LT = LT; was.hzF = +o.hzF || 0.27; was.onShow = o.onShow || was.onShow; if (vkey(was.sc0 || sc) !== vkey(sc)){ RT.fill = 4; } was.sc0 = sc; return true; }   /* the same view with a new sky or sun: no restart */
   if (was) altStop(true);
