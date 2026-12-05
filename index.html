@@ -89932,8 +89932,12 @@ function initNowMicroTabs(){
     var img = function(u){ return new Promise(function(res, rej){ var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function(){ res(im); }; im.onerror = rej; im.src = 'https://proxy.bluishvoid.com/?url=' + encodeURIComponent(u); }); };
     SMW.p = R.ready().then(function(){ var q = function(layer, rng, elev){ return img(R.base() + '?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=CRS:84&BBOX=' + [SMW.W, SMW.S, SMW.E, SMW.N].join(',') + '&WIDTH=' + SMW.w + '&HEIGHT=' + SMW.h
           + '&FORMAT=image/png&TRANSPARENT=false&NUMCOLORBANDS=250&STYLES=default-scalar/seq-Greys&BELOWMINCOLOR=extend&ABOVEMAXCOLOR=extend&COLORSCALERANGE=' + (-rng) + ',' + rng + '&LAYERS=' + layer + '&ELEVATION=' + elev + '&TIME=' + R.iso()).then(function(im){ return grey(im, -rng, rng); }); };
-        return Promise.all([q('u-component_of_wind_height_above_ground', 45, 10), q('v-component_of_wind_height_above_ground', 45, 10), q('u-component_of_wind_isobaric', 90, 70000), q('v-component_of_wind_isobaric', 90, 70000)]); })
-      .then(function(a){ if (a[0].w !== a[3].w || a[0].h !== a[3].h) throw 0; SMW.G = { su: a[0].d, sv: a[1].d, uu: a[2].d, uv: a[3].d, w: a[0].w, h: a[0].h }; SMW.at = Date.now(); SMW.p = null; try { renderSmokeTransport(); } catch(e){} })
+        /* the sky over each fire as well (2026-12-04, "correct the rest"): total cloud cover and humidity at 6 ft, for the fire's own stability class and haze; either may fail without losing the wind */
+        var sc = function(layer, elev){ return img(R.base() + '?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=CRS:84&BBOX=' + [SMW.W, SMW.S, SMW.E, SMW.N].join(',') + '&WIDTH=' + SMW.w + '&HEIGHT=' + SMW.h
+          + '&FORMAT=image/png&TRANSPARENT=false&NUMCOLORBANDS=250&STYLES=default-scalar/seq-Greys&BELOWMINCOLOR=extend&ABOVEMAXCOLOR=extend&COLORSCALERANGE=0,100&LAYERS=' + layer + (elev ? '&ELEVATION=' + elev : '') + '&TIME=' + R.iso()).then(function(im){ return grey(im, 0, 100); }).catch(function(){ return null; }); };
+        return Promise.all([q('u-component_of_wind_height_above_ground', 45, 10), q('v-component_of_wind_height_above_ground', 45, 10), q('u-component_of_wind_isobaric', 90, 70000), q('v-component_of_wind_isobaric', 90, 70000), sc('Total_cloud_cover_entire_atmosphere'), sc('Relative_humidity_height_above_ground', 2)]); })
+      .then(function(a){ if (a[0].w !== a[3].w || a[0].h !== a[3].h) throw 0; var same = function(x){ return x && x.w === a[0].w && x.h === a[0].h ? x.d : null; };
+        SMW.G = { su: a[0].d, sv: a[1].d, uu: a[2].d, uv: a[3].d, cc: same(a[4]), rh: same(a[5]), w: a[0].w, h: a[0].h }; SMW.at = Date.now(); SMW.p = null; try { renderSmokeTransport(); } catch(e){} })
       .catch(function(){ SMW.p = null; SMW.bad = Date.now(); }); };
   /* the wind at a point: direction it blows FROM (degrees) and speed (mph), at the surface and aloft; null outside the read or before it lands */
   SMW.wind = function(lat, lon){ var G = SMW.G; if (!G) return null; var fx = (lon - SMW.W) / (SMW.E - SMW.W) * G.w - .5, fy = (SMW.N - lat) / (SMW.N - SMW.S) * G.h - .5;
@@ -89941,7 +89945,21 @@ function initNowMicroTabs(){
     var x0 = Math.min(G.w - 2, Math.floor(fx)), y0 = Math.min(G.h - 2, Math.floor(fy)), tx = fx - x0, ty = fy - y0, a = y0 * G.w + x0, b = a + 1, c = a + G.w, d = c + 1;
     var at = function(A){ return (A[a] * (1 - tx) + A[b] * tx) * (1 - ty) + (A[c] * (1 - tx) + A[d] * tx) * ty; }, su = at(G.su), sv = at(G.sv), uu = at(G.uu), uv = at(G.uv), K = 2.23694;
     var from = function(u, v){ return (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360; };
-    return { sd: from(su, sv), ss: Math.sqrt(su * su + sv * sv) * K, ud: from(uu, uv), us: Math.sqrt(uu * uu + uv * uv) * K }; };
+    return { sd: from(su, sv), ss: Math.sqrt(su * su + sv * sv) * K, ud: from(uu, uv), us: Math.sqrt(uu * uu + uv * uv) * K, cc: G.cc ? at(G.cc) : null, rh: G.rh ? at(G.rh) : null }; };
+  /* the sun's height over a point, degrees (NOAA's short form; within a fraction of a degree, plenty for day / night and how strong the sun is) */
+  SMW.sun = function(t, lat, lon){ var d = (t - Date.UTC(2000, 0, 1, 12)) / 864e5, D = Math.PI / 180, g = ((357.529 + 0.98560028 * d) % 360) * D, q = (280.459 + 0.98564736 * d) % 360;
+    var L = ((q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) % 360) * D, e = (23.439 - 0.00000036 * d) * D, ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+    var gmst = (18.697374558 + 24.06570982441908 * d) % 24, ha = ((gmst * 15 + lon) % 360) * D - ra, la = lat * D;
+    return Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha)) / D; };
+  /* THE AIR OVER ONE FIRE: the same Pasquill table the place's own class uses (wind in mph), fed with the fire's wind, sun and cloud. The sun's
+     strength is the clear-sky figure for its height, dimmed by cloud (Kasten and Czeplak); within the hour of sunrise and sunset the class is
+     neutral, as the table has it. mix = how deep the day's stirring is there, on the fire's own sun time. */
+  SMW.air = function(fw, lat, lon){ var now = Date.now(), alt = SMW.sun(now, lat, lon), c = fw.cc == null ? .5 : Math.max(0, Math.min(1, fw.cc / 100)), w = fw.ss, pg = 'D';
+    if (alt < -6){ pg = w < 4.5 ? (c >= .5 ? 'E' : 'F') : w < 7 ? (c >= .5 ? 'D' : 'E') : 'D'; }
+    else if (alt > 8){ var ghi = 1100 * Math.pow(Math.sin(alt * Math.PI / 180), 1.2) * (1 - .75 * Math.pow(c, 3.4)), ins = ghi > 700 ? 2 : ghi > 350 ? 1 : 0;
+      pg = w < 4.5 ? (ins ? 'A' : 'B') : w < 7 ? (ins === 2 ? 'A' : ins ? 'B' : 'C') : w < 11 ? (ins ? 'B' : 'C') : w < 13.5 ? (ins === 2 ? 'C' : 'D') : 'D'; }
+    var h = (((now / 36e5) % 24) + lon / 15 + 48) % 24, sf = alt <= 0 ? 0 : h >= 6 && h < 10 ? (h - 6) / 4 * .6 : h >= 10 && h < 16 ? .6 + .4 * Math.sin((h - 10) / 6 * Math.PI) : h >= 16 && h < 20 ? .6 * (1 - (h - 16) / 4) : 0;
+    return { pg: pg, solar: sf, rh: fw.rh == null ? 50 : fw.rh }; };
   window._bvFireWind = SMW;   /* harness handle */
   window._renderSmokeTransport = function(){ try { renderSmokeTransport(); } catch(e){} };
   window._clearSmokeTransport = function(){ var m = window._bzPlume && window._bzPlume.map && window._bzPlume.map(); if (_smokeTransportLayer && m && m.hasLayer(_smokeTransportLayer)) m.removeLayer(_smokeTransportLayer); };
@@ -89961,12 +89979,25 @@ function initNowMicroTabs(){
     _smokeTransportLayer = null;
 
     var intel = window._smokeIntel;
-    if(!intel || !FM) return;
+    /* EVERY WORTHY FIRE, WHEREVER THE READER LIVES (user 2026-12-04: "all worthy fires should have a plume"). The list used to be the fires
+       within 1,500 miles of the place, the 60 biggest: from New York the West had none. On WILDFIRES NOW it is now the map's own list
+       (window._bzPlume.fires): 100 acres or more, not fully contained, and (United States) reported on in the last week; Canada's are already
+       the ones with a hotspot this week. The 150 biggest by what is still burning. */
+    var bzAll = null;
+    if (!(fireMap && hazardActiveTab === 'fire') && window._bzPlume && window._bzPlume.fires){ var bzF = window._bzPlume.fires();
+      if (bzF){ var wk = Date.now() - 7 * 864e5, hLa = +LOCATION.lat, hLo = +LOCATION.lon;
+        bzAll = bzF.filter(function(x){ return x.ac >= 100 && !(+x.pct >= 100) && (x.ca || !x.mod || +x.mod >= wk); }).map(function(x){
+          var dLa = x.lat - hLa, dLo = x.lon - hLo, br = Math.atan2(dLo, dLa) * 180 / Math.PI; if (br < 0) br += 360;
+          return { name: x.name, acres: x.ac, contained: +x.pct || 0, fLat: x.lat, fLon: x.lon, dist: Math.max(1, Math.round(Math.sqrt(dLa * dLa + dLo * dLo) * 69)), bearing: Math.round(br) }; });
+        var eff = function(f){ return f.acres * (f.contained ? Math.max(.15, 1 - f.contained / 100 * .7) : 1); };
+        bzAll.sort(function(a, b){ return eff(b) - eff(a); }); bzAll = bzAll.slice(0, 150); } }
+    if((!intel && !bzAll) || !FM) return;
+    intel = intel || {};
 
-    var fires = (intel.upwindFires || []).concat(intel.crosswindFires || []).concat(intel.downwindFires || []);
+    var fires = bzAll || (intel.upwindFires || []).concat(intel.crosswindFires || []).concat(intel.downwindFires || []);
 
     // Performance guard: cap at 60 fires for rendering, prioritize by size
-    if(fires.length > 60){
+    if(!bzAll && fires.length > 60){
       fires.sort(function(a, b){
         var sA = (a.acres || 0) * (a.isUpwind ? 3 : a.alignment === 'cross' ? 2 : 1);
         var sB = (b.acres || 0) * (b.isUpwind ? 3 : b.alignment === 'cross' ? 2 : 1);
@@ -90021,6 +90052,9 @@ function initNowMicroTabs(){
       var sfcDir, sfcSpd, uprDir, uprSpd;
 
       var fw = SMW.wind(fLat, fLon);   // the model's wind at this fire; the stand-ins below only until it lands or if it fails
+      // the air over THIS fire (its own stability class, sun and humidity), not the reader's place
+      var air = fw ? SMW.air(fw, fLat, fLon) : null, fPg = air ? air.pg : intel.stabilityClass;
+      var stabilityMult = pgSpreadFactor[fPg] || 0.16, stOpac = stabilityOpacityMult[fPg] || 1.0;
       if(fw){ sfcDir = fw.sd; sfcSpd = fw.ss; uprDir = fw.ud; uprSpd = fw.us; }
       else if(f.dist < 80){
         // Close fires: local wind is reasonable
@@ -90063,9 +90097,10 @@ function initNowMicroTabs(){
       else if(hour >= 10 && hour < 16) solarFactor = 0.6 + 0.4 * Math.sin((hour - 10) / 6 * Math.PI); // afternoon peak
       else if(hour >= 16 && hour < 20) solarFactor = 0.6 * (1 - (hour - 16) / 4); // evening decline
       else solarFactor = 0; // nighttime
+      if(air) solarFactor = air.solar;   // the fire's own sun time, not the reader's clock
       // Stability class modulation: unstable conditions allow deeper mixing
       var stabDepth = {A:1.0, B:0.9, C:0.7, D:0.5, E:0.3, F:0.15};
-      var mixingDepth = Math.max(0.1, (stabDepth[intel.stabilityClass] || 0.5) * solarFactor);
+      var mixingDepth = Math.max(0.1, (stabDepth[fPg] || 0.5) * solarFactor);
       // mixingDepth: 0=fully trapped at surface, 1=deep mixed layer
 
       // ── Generate DUAL plumes: surface pool + elevated transport ──
@@ -90078,9 +90113,10 @@ function initNowMicroTabs(){
 
       // Prescribed burns (<500 acres) produce short, wide haze — not long transport plumes
       var isSmallFire = effectiveAcres < 500;
+      // with the fire's own wind (fw) the length is the fire's size and its wind alone: no cap or boost from how far the reader is
       var sfcPlumeLen = isSmallFire
-        ? Math.min(f.dist * 0.4, Math.max(12, Math.sqrt(effectiveAcres) * 0.8 + sfcSpd * 1.2))
-        : Math.min(f.dist * 0.6, Math.max(25, Math.sqrt(effectiveAcres) * 1.2 + sfcSpd * 2.5));
+        ? Math.min(fw ? 1e9 : f.dist * 0.4, Math.max(12, Math.sqrt(effectiveAcres) * 0.8 + sfcSpd * 1.2))
+        : Math.min(fw ? 1e9 : f.dist * 0.6, Math.max(25, Math.sqrt(effectiveAcres) * 1.2 + sfcSpd * 2.5));
       // Nighttime/stable: surface plume dominates; daytime: shrinks as smoke lofts
       var sfcWeight = 1.0 - mixingDepth * 0.6; // 1.0 at night, 0.4 at peak afternoon
       layerConfigs.push({
@@ -90098,14 +90134,14 @@ function initNowMicroTabs(){
       if(loftThreshold){
         // For distant fires (>400mi), upper-level transport carries smoke much farther
         // Canadian boreal smoke routinely travels 1000-2000mi at 700hPa (10,000-15,000ft)
-        var distCap = f.dist > 400 ? 0.98 : 0.9; // distant fires: plume can extend nearly to user
+        var distCap = fw ? 1e9 : f.dist > 400 ? 0.98 : 0.9; // distant fires: plume can extend nearly to user
         var uprBase = Math.sqrt(effectiveAcres) * 2.5 + uprSpd * 5;
         // Large distant fires get boosted length — major fires sustain smoke production for days
-        if(f.dist > 300 && effectiveAcres > 5000) uprBase += f.dist * 0.3;
+        if(!fw && f.dist > 300 && effectiveAcres > 5000) uprBase += f.dist * 0.3;
         var uprPlumeLen = Math.min(f.dist * distCap, Math.max(40, uprBase));
         var uprWeight = Math.max(0.3, mixingDepth * 0.8 + Math.min(0.3, (f.acres || 0) / 30000));
         // Distant plumes are more diffuse — opacity decreases with transport time
-        if(f.dist > 500) uprWeight *= Math.max(0.5, 1.0 - (f.dist - 500) / 2000);
+        if(!fw && f.dist > 500) uprWeight *= Math.max(0.5, 1.0 - (f.dist - 500) / 2000);
         layerConfigs.push({
           windDir: uprDir, windSpd: uprSpd,
           plumeLen: uprPlumeLen,
@@ -90124,7 +90160,7 @@ function initNowMicroTabs(){
 
         // Humidity-responsive opacity
         var rh = 50;
-        if(hourly && hourly.relative_humidity_2m && ni != null) rh = hourly.relative_humidity_2m[ni] || 50;
+        if(air) rh = air.rh; else if(hourly && hourly.relative_humidity_2m && ni != null) rh = hourly.relative_humidity_2m[ni] || 50;
         var humidityMult = 0.75 + 0.5 * (rh / 100);
         var peakOpac;
         if(effectiveAcres > 50000) peakOpac = 0.82 * stOpac * humidityMult;
@@ -90134,7 +90170,7 @@ function initNowMicroTabs(){
         else peakOpac = 0.20 * stOpac * humidityMult;
         peakOpac = Math.min(0.88, peakOpac * lc.opacMult);
         // Downwind fires: reduce opacity since smoke isn't heading toward user
-        if(f.alignment === 'downwind') peakOpac *= 0.6;
+        if(!fw && f.alignment === 'downwind') peakOpac *= 0.6;
 
         // ── Wind-shear curved plume path ──
         // The plume curves as it rises from surface wind into upper wind
@@ -90552,7 +90588,7 @@ function initNowMicroTabs(){
           Math.pow((pLon - lon) * Math.cos(lat * Math.PI/180) * 69, 2) +
           Math.pow((pLat - lat) * 69, 2)
         );
-        var distFactor = Math.min(1, pixDistFromViewer / 400);
+        var distFactor = bzAll ? 0 : Math.min(1, pixDistFromViewer / 400);   // a map is not seen from the reader's place: no blue-with-distance on WILDFIRES NOW
 
         // Smoke age: find closest fire source to estimate transport time
         var minSrcDist = 999;
@@ -105348,7 +105384,7 @@ function closeAlertModal(){
       get('model', BZ.sw.model, function(){ return Promise.resolve(BZ.modelLayer()); });
       get('sat', BZ.sw.sat, function(){ var bb = '-140,25,-50,75'; return Promise.all(['VIIRS_SNPP_NRT', 'VIIRS_NOAA20_NRT'].map(function(s){ return fetch(BZ.FIRMS + s + '/' + bb + '/2').then(function(r){ return r.ok ? r.text() : ''; }).catch(function(){ return ''; }); })).then(BZ.satLayer); });
       if (BZ.L.fires && M.hasLayer(BZ.L.fires)) try { BZ.L.fires.eachLayer(function(l){ if (l.bringToFront) l.bringToFront(); }); } catch(e){} };
-    window._bzPlume = { on: function(){ return BZ.lit && BZ.sw && BZ.sw.smoke; }, map: function(){ return M; } };
+    window._bzPlume = { on: function(){ return BZ.lit && BZ.sw && BZ.sw.smoke; }, map: function(){ return M; }, fires: function(){ return BZ.d ? BZ.d.F : null; } };
     BZ.enter = function(){ if (!M) return; BZ.lit = true; BZ.block(); setTimeout(function(){ if (window._renderSmokeTransport) window._renderSmokeTransport(); }, 400);
       M._bvNameCap = function(){ return 0; }; if (M._bvNameDeclutter) try { M._bvNameDeclutter(); } catch(e){}
       if (!BZ.prev){ BZ.prev = { c: M.getCenter(), z: M.getZoom(), loc: (window.LOCATION || {}).name }; try { M.invalidateSize(); M.fitBounds([[24.3, -125.0], [49.5, -66.8]], { padding: [6, 6], animate: false }); if (M.getZoom() < 2) M.setZoom(2); } catch(e){} }   /* the lower 48, as the hazards tab opened */
