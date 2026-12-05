@@ -130,7 +130,35 @@ def main():
         near = np.hypot(rr - dr, cc - dc) * kmpx < 150
         X = np.stack([cc[near] - dc, -(rr[near] - dr)], 1).astype(float); ev, evec = np.linalg.eigh(np.cov(X.T)); v = evec[:, ev.argmax()]
         ax = (math.degrees(math.atan2(v[0], v[1])) + 360) % 180
-        mbg = None
+        if k == 'japan':   # v2: the Japan and Izu-Ogasawara outlines are one trough cut by the box edge at 35 N, and the deepest cell sat on that cut;
+            # the Japan Trench's own deep is the deepest cell north of 36 N
+            Mj = M.copy(); rj, _ = G.rc(36.0, W); Mj[int(rj):, :] = False
+            if Mj.any(): dr, dc = np.unravel_index(np.where(Mj, G.a, 0).argmin(), G.a.shape); dla, dlo = G.ll(dr, dc); dm = float(G.a[dr, dc])
+        mbg = None; cov = None
+        if k not in ('mariana', 'aleutian'):
+            # v2 (2026-12-04, "give the other seventeen real numbers"): NOAA's multibeam mosaic over the trench's box at 15 arc-seconds. If ships
+            # have sounded at least 60% of the outline, the deep is looked for in the sonar (3 x 3 median), then re-read at 3 arc-seconds
+            # (5 x 5 median) in the half degree round it, as the Mariana Trench's is; otherwise the world grid's cell stands.
+            try:
+                r15 = 1 / 240.0; m15 = multibeam(work, S, W, Nn, E, r15); f15 = np.isfinite(m15)
+                rr0, cc0 = np.nonzero(M); la_o = np.array([G.ll(a, b)[0] for a, b in zip(rr0[::7], cc0[::7])]); lo_o = np.array([wrap(G.ll(a, b)[1]) for a, b in zip(rr0[::7], cc0[::7])])
+                ii = np.clip(((Nn - la_o) / r15).astype(int), 0, m15.shape[0] - 1); jj = np.clip(((lo_o - W) / r15).astype(int), 0, m15.shape[1] - 1); cov = float(f15[ii, jj].mean())
+                if cov >= 0.6:
+                    md = ndi.median_filter(np.where(f15, m15, 0), size=3); om = np.zeros(m15.shape, bool); om[ii, jj] = True; om = ndi.binary_dilation(om, iterations=12) & f15
+                    if k == 'japan': om[int((Nn - 36.0) / r15):, :] = False
+                    i0 = np.unravel_index(np.where(om, md, 0).argmin(), md.shape); la0, lo0 = Nn - (i0[0] + .5) * r15, W + (i0[1] + .5) * r15
+                    mS, mW, mN, mE = round(la0 - .25, 2), round(lo0 - .25, 2), round(la0 + .25, 2), round(lo0 + .25, 2); res = 1 / 1200.0
+                    hi = multibeam(work, mS, mW, mN, mE, res); fh = np.isfinite(hi); hi = ndi.median_filter(np.where(fh, hi, 0), size=5); hi[~fh] = np.nan
+                    if fh.mean() > 0.5:
+                        i = np.unravel_index(np.nanargmin(hi), hi.shape); sla, slo, sm = mN - (i[0] + .5) * res, mW + (i[1] + .5) * res, float(hi[i])
+                        # THE SONAR MUST AGREE WITH THE WORLD GRID (first run, 2026-12-04: Tonga came out at -10,820 m on Horizon Deep, where the surveys
+                        # put it, but the Puerto Rico Trench at -9,365 m, a patch of bad soundings ~1,000 m too deep that the medians do not remove,
+                        # and Izu-Ogasawara 550 km from the grid's deep). Kept only within 300 m and 60 km of the grid's own deepest cell.
+                        far = math.hypot((sla - dla) * 111.0, (slo - wrap(dlo)) * 111.0 * math.cos(math.radians(dla)))
+                        if abs(sm - dm) > 300 or far > 60: raise ValueError('sonar deep %.0f m, %.0f km from the grid deep %.0f m: not used' % (sm, far, dm))
+                        dla, dlo, dm, dsrc = sla, slo, sm, 'multibeam'
+                        mbg = np.where(f15, md, np.nan); mS, mW, mN, mE, res = S, W, Nn, E, r15      # the cross-section reads the 15" sonar where it has soundings
+            except Exception as ex: print('  sonar skipped for', k, ex)
         if k == 'mariana':
             mS, mW, mN, mE = 10.6, 141.0, 12.6, 145.5; mbg = multibeam(work, mS, mW, mN, mE); res = 1 / 600
             # single bad pings read up to 180 m too deep (the raw minimum was -11,096 m, 80 km west of Challenger Deep): a 5 x 5 median
@@ -150,11 +178,12 @@ def main():
         o = dict(k=k, n=name, pl=plates, deep=dict(n=dname, la=round(dla, 4), lo=round(wrap(dlo), 4), m=int(round(dm)), src=dsrc), ax=round(ax), o=rings,
                  prof=dict(km0=-200, step=2, m=prof, brg=round((ax + 90) % 360), a=[round(wa, 2), round(wrap(wo), 2)], b=[round(ea, 2), round(wrap(eo), 2)]))
         if mbg is not None: o['prof']['mb'] = src
+        if cov is not None: o['cov'] = round(cov, 2)
         OUT.append(o)
-        print('%-13s deep %6d m (%s) at %.2f, %.2f  axis %3d  rings %d pts %d' % (k, dm, dsrc, dla, wrap(dlo), ax, len(rings), sum(len(r) for r in rings)), flush=True)
-    doc = dict(v=1, made=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), thr=THR, T=OUT,
+        print('%-13s deep %6d m (%s) at %.2f, %.2f  axis %3d  rings %d  sonar cover %s' % (k, dm, dsrc, dla, wrap(dlo), ax, len(rings), cov if cov is None else round(cov, 2)), flush=True)
+    doc = dict(v=2, made=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), thr=THR, T=OUT,
                src='AWS Terrain Tiles (GEBCO / ETOPO1 ocean), z7; Mariana deep and cross-section: NOAA NCEI multibeam bathymetry mosaic')
-    p = os.path.join(work, 'trenches_v1.json'); json.dump(doc, open(p, 'w'), separators=(',', ':')); print(p, os.path.getsize(p), 'bytes')
+    p = os.path.join(work, 'trenches_v2.json'); json.dump(doc, open(p, 'w'), separators=(',', ':')); print(p, os.path.getsize(p), 'bytes')
 
 if __name__ == '__main__':
     main()
