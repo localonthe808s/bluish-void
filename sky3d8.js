@@ -369,9 +369,9 @@ var FS2 = [
 '    al = clamp(op * dens * brk * pow(re / R, 0.45) * pow(0.03 / re, 0.3), 0.0, 0.92);',
 '    vec3 nrm = normalize(-q + rd * 0.001); float lit = mix(1.0, 0.72 + 0.4 * max(dot(nrm, L), 0.0), res);',   /* the sunlit side of the cylinder brighter, the far side in its own shade */
 '    col = (Lc * (hg(mu, 0.7) * 1.6 + 0.15) * lit + amb * 0.85) * al; if (al > 0.01) zj = s; }',
-'  float th = P.y / rd.y; vec3 hp = rd * th - P; vec3 fw = normalize(uJV); float hf = dot(hp, fw) * 1000.0, hw = dot(hp, sd2) * 1000.0, pm = max(th * pxa * 900.0, 1.0), aw = abs(hw);',   /* THE PLANE: its planform (m) where this ray crosses the cruise height, as seen from below */
+'  float th = P.y / rd.y; vec3 hp = rd * th - P; vec3 fw = normalize(uJV); float hf = dot(hp, fw) * 400.0, hw = dot(hp, sd2) * 400.0, pm = max(th * pxa * 900.0, 1.0), aw = abs(hw);',   /* THE PLANE: its planform (m) where this ray crosses the cruise height, as seen from below */
 '  float sf = max(aw - 2.6, abs(hf) - 35.0), sw = max(aw - 30.0, abs(hf + 0.55 * aw - 3.0) - 4.0), st = max(aw - 9.5, abs(hf + 30.0 + 0.5 * aw) - 2.8), sdf = min(sf, min(sw, st));',   /* fuselage, swept wings, tailplane */
-'  float bd = smoothstep(pm, -pm, sdf) * min(1.0, 22.0 / pm);',
+'  float bd = smoothstep(pm, -pm, sdf) * min(1.0, 48.0 / pm);',
 '  if (bd > 0.002 && th > 0.0){ vec3 hv = normalize(L + normalize(-P)); float gl = (exp(-pow(dot(hv, fw), 2.0) / 0.0005) * 0.7 + exp(-pow(1.0 - abs(hv.y), 2.0) / 0.0004)) * smoothstep(0.0, 0.08, L.y);',   /* the glint: when sun, fuselage (or wing) and eye line up */
 '    vec3 pc = Lc * (0.2 + 3.0 * gl) + amb * 0.5; col = col * (1.0 - bd) + pc * bd; al = max(al, bd); zj = min(zj, length(P)); }',   /* the underside, in its own shadow: a grey silhouette */
 '  return vec4(col, 1.0 - al); }',
@@ -624,11 +624,11 @@ function light(){ var Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.
 /* ---------------- live winds at six heights (Open-Meteo), integrated drift ---------------- */
 var WND = { v: [[6, -10.4], [6, -10.4], [6, -10.4], [6, -10.4], [12, -20.8], [12, -20.8]], off: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]], tC: null, at: 0, key: '' }, ZK = [0.01, 1.5, 3.0, 5.6, 9.2, 10.4];
 function windFetch(){ var Lc = window.LOCATION || {}; if (!isFinite(+Lc.lat)) return; var key = (+Lc.lat).toFixed(2) + ',' + (+Lc.lon).toFixed(2); if (key === WND.key && Date.now() - WND.at < 30 * 60e3) return; WND.key = key; WND.at = Date.now();
-  var lv = ['10m', '850hPa', '700hPa', '500hPa', '300hPa', '250hPa'], q = []; lv.forEach(function(l){ q.push('wind_speed_' + l, 'wind_direction_' + l); }); q.push('temperature_2m', 'relative_humidity_250hPa');
+  var lv = ['10m', '850hPa', '700hPa', '500hPa', '300hPa', '250hPa'], q = []; lv.forEach(function(l){ q.push('wind_speed_' + l, 'wind_direction_' + l); }); q.push('temperature_2m', 'relative_humidity_250hPa', 'temperature_250hPa');
   fetch('https://api.open-meteo.com/v1/forecast?latitude=' + (+Lc.lat).toFixed(3) + '&longitude=' + (+Lc.lon).toFixed(3) + '&hourly=' + q.join(',') + '&wind_speed_unit=ms&timezone=UTC&forecast_days=2')
     .then(function(r){ return r.json(); }).then(function(j){ var H = j.hourly, key2 = new Date().toISOString().slice(0, 13), k = Math.max(0, H.time.findIndex(function(t){ return t.slice(0, 13) === key2; }));
       var v = lv.map(function(l){ var s = H['wind_speed_' + l][k], d = H['wind_direction_' + l][k]; if (s == null || d == null) return null; var b = (d + 180) * Math.PI / 180; return [s * Math.cos(b), -s * Math.sin(b)]; });
-      if (v.every(Boolean)) WND.v = v; WND.tC = H.temperature_2m ? H.temperature_2m[k] : null; WND.rh = H.relative_humidity_250hPa ? H.relative_humidity_250hPa[k] : null; try { window._bvRh250 = WND.rh; } catch(e){} }).catch(function(){ WND.at = 0; }); }
+      if (v.every(Boolean)) WND.v = v; WND.tC = H.temperature_2m ? H.temperature_2m[k] : null; WND.rh = H.relative_humidity_250hPa ? H.relative_humidity_250hPa[k] : null; WND.t250 = H.temperature_250hPa ? H.temperature_250hPa[k] : null; try { window._bvRh250 = WND.rh; window._bvT250 = WND.t250; } catch(e){} }).catch(function(){ WND.at = 0; }); }
 function wAt(h){ if (h <= ZK[0]) return WND.v[0]; for (var i = 1; i < 6; i++) if (h <= ZK[i]){ var f = (h - ZK[i - 1]) / (ZK[i] - ZK[i - 1]), a = WND.v[i - 1], b = WND.v[i]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; } return WND.v[5]; }
 function WA(){ var a = wAt(9.8), A = Math.atan2(-a[1], -a[0]), q = Math.PI / 2, m = ((A % q) + q) % q; if (m < 0.35) A += 0.35 - m; else if (m > q - 0.35) A -= m - (q - 0.35); return A; }
 function windTick(dt){ for (var i = 0; i < 6; i++){ WND.off[i][0] += WND.v[i][0] * 0.0025 * dt; WND.off[i][1] += WND.v[i][1] * 0.0025 * dt; } }
@@ -645,12 +645,23 @@ function starLoad(){ var m = new Date().getMonth() + 1; if (STAR.m === m || STAR
 
 /* ---------------- the jet (sun up only) ---------------- */
 var JET = { J: null, next: 6 }, JV = 0.6;
+/* does a contrail form, and does it last? rh: the model's relative humidity at 250 hPa (%), tC: the temperature there. Formation needs air colder than about -40 C (the
+   Schmidt-Appleman threshold at cruise pressure). Persistence needs saturation over ice; models run dry up there, so 90% is taken as saturated. Weather models report humidity
+   over ice once it is colder than about -23 C; warmer than that it is converted from over-water. Short of saturation the trail lives 4 to 30 s, longer the nearer it is. */
+function contrail(rh, tC){ if (rh == null || !isFinite(rh)) return null; var rhi = rh;
+  if (tC != null && isFinite(tC) && tC > -23) rhi = rh * Math.exp(17.62 * tC / (243.12 + tC)) / Math.exp(22.46 * tC / (272.62 + tC));
+  var forms = tC == null || !isFinite(tC) || tC <= -40, f = Math.min(1, Math.max(0, rhi) / 90);
+  return { forms: forms, rhi: rhi, persistent: forms && rhi >= 90, life: 4 + 26 * f * f * f }; }
+try { window._bvContrail = function(){ return contrail(WND.rh, WND.t250); }; } catch(e){}
 function jetU(t, sc, nt){ if (nt || !sc) return null;
   if (!JET.J && t > JET.next){ var hs = [75, 95, 265, 285, 20, 200], hd = (hs[Math.floor(Math.random() * hs.length)] + (Math.random() - 0.5) * 24) * Math.PI / 180, L = sc.lay || [];
-    var lf = L[2] ? { life: 240, spread: 0.004 } : (L[1] ? { life: 60, spread: 0.002 } : { life: 45, spread: 0.0012 });   /* (a clear sky's trail lasted 6 s: a speck nobody saw. 45 s is the floor now: user 2026-12-05) */
-    /* THE AIR UP THERE DECIDES (2026-12-05): how long a contrail lasts is set by the humidity at cruise height, which the wind read now brings with it (250 hPa). Moist air
-       aloft: a long trail that spreads, whatever the cloud below; middling: a minute and a half; dry: the short one. */
-    var rh = WND.rh; if (rh != null && isFinite(rh)){ if (rh >= 70) lf = { life: Math.max(lf.life, 240), spread: Math.max(lf.spread, 0.004) }; else if (rh >= 45) lf = { life: Math.max(lf.life, 90), spread: Math.max(lf.spread, 0.002) }; }
+    /* THE CONTRAIL, BY THE PHYSICS (user 2026-12-05, of the lengths: "do 1 2 3"). contrail() answers from the air at cruise height: whether one forms at all, and if it does
+       whether the air is saturated over ice, in which case it persists and spreads across the sky, or not, in which case it is gone in seconds. The engine's jet flies 0.6 km/s
+       where a real one flies 0.25, so a real lifetime is scaled by that ratio: the trail's LENGTH on screen is then the true one. With no upper-air read, the cloud layers stand
+       in as before (high cloud means moist air aloft). */
+    var ct = contrail(WND.rh, WND.t250), kv = 0.25 / JV, lf;
+    if (ct) lf = !ct.forms ? { life: 0.4, spread: 0.0003 } : ct.persistent ? { life: 600, spread: 0.006 } : { life: Math.max(1.2, ct.life * kv), spread: 0.0006 + 0.0008 * Math.min(1, ct.rhi / 90) };
+    else lf = L[2] ? { life: 240, spread: 0.004 } : (L[1] ? { life: 60 * kv, spread: 0.002 } : { life: 8 * kv, spread: 0.0006 });
     JET.J = { t0: t, T: 70 / JV, dir: [Math.cos(hd), 0, -Math.sin(hd)], C: [(Math.random() - 0.5) * 30, 10.4 + Math.random() * 1.4, 12 + Math.random() * 23], life: lf.life, spread: lf.spread }; }
   var J = JET.J; if (!J) return null; var age = t - J.t0, end = 2 * J.T;
   if (age > end + J.life * 3 || age < 0){ JET.J = null; JET.next = t + 25 + Math.random() * 20; return null; }
