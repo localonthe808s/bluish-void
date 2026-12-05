@@ -189,11 +189,11 @@ function light(){ var Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.
 /* ---------------- live winds at six heights (Open-Meteo), integrated drift ---------------- */
 var WND = { v: [[6, -10.4], [6, -10.4], [6, -10.4], [6, -10.4], [12, -20.8], [12, -20.8]], off: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]], tC: null, at: 0, key: '' }, ZK = [0.01, 1.5, 3.0, 5.6, 9.2, 10.4];
 function windFetch(){ var Lc = window.LOCATION || {}; if (!isFinite(+Lc.lat)) return; var key = (+Lc.lat).toFixed(2) + ',' + (+Lc.lon).toFixed(2); if (key === WND.key && Date.now() - WND.at < 30 * 60e3) return; WND.key = key; WND.at = Date.now();
-  var lv = ['10m', '850hPa', '700hPa', '500hPa', '300hPa', '250hPa'], q = []; lv.forEach(function(l){ q.push('wind_speed_' + l, 'wind_direction_' + l); }); q.push('temperature_2m');
+  var lv = ['10m', '850hPa', '700hPa', '500hPa', '300hPa', '250hPa'], q = []; lv.forEach(function(l){ q.push('wind_speed_' + l, 'wind_direction_' + l); }); q.push('temperature_2m', 'relative_humidity_250hPa');
   fetch('https://api.open-meteo.com/v1/forecast?latitude=' + (+Lc.lat).toFixed(3) + '&longitude=' + (+Lc.lon).toFixed(3) + '&hourly=' + q.join(',') + '&wind_speed_unit=ms&timezone=UTC&forecast_days=2')
     .then(function(r){ return r.json(); }).then(function(j){ var H = j.hourly, key2 = new Date().toISOString().slice(0, 13), k = Math.max(0, H.time.findIndex(function(t){ return t.slice(0, 13) === key2; }));
       var v = lv.map(function(l){ var s = H['wind_speed_' + l][k], d = H['wind_direction_' + l][k]; if (s == null || d == null) return null; var b = (d + 180) * Math.PI / 180; return [s * Math.cos(b), -s * Math.sin(b)]; });
-      if (v.every(Boolean)) WND.v = v; WND.tC = H.temperature_2m ? H.temperature_2m[k] : null; }).catch(function(){ WND.at = 0; }); }
+      if (v.every(Boolean)) WND.v = v; WND.tC = H.temperature_2m ? H.temperature_2m[k] : null; WND.rh = H.relative_humidity_250hPa ? H.relative_humidity_250hPa[k] : null; try { window._bvRh250 = WND.rh; } catch(e){} }).catch(function(){ WND.at = 0; }); }
 function wAt(h){ if (h <= ZK[0]) return WND.v[0]; for (var i = 1; i < 6; i++) if (h <= ZK[i]){ var f = (h - ZK[i - 1]) / (ZK[i] - ZK[i - 1]), a = WND.v[i - 1], b = WND.v[i]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; } return WND.v[5]; }
 function WA(){ var a = wAt(9.8), A = Math.atan2(-a[1], -a[0]), q = Math.PI / 2, m = ((A % q) + q) % q; if (m < 0.35) A += 0.35 - m; else if (m > q - 0.35) A -= m - (q - 0.35); return A; }
 function windTick(dt){ for (var i = 0; i < 6; i++){ WND.off[i][0] += WND.v[i][0] * 0.0025 * dt; WND.off[i][1] += WND.v[i][1] * 0.0025 * dt; } }
@@ -212,7 +212,10 @@ function starLoad(){ var m = new Date().getMonth() + 1; if (STAR.m === m || STAR
 var JET = { J: null, next: 6 }, JV = 0.6;
 function jetU(t, sc, nt){ if (nt || !sc) return null;
   if (!JET.J && t > JET.next){ var hs = [75, 95, 265, 285, 20, 200], hd = (hs[Math.floor(Math.random() * hs.length)] + (Math.random() - 0.5) * 24) * Math.PI / 180, L = sc.lay || [];
-    var lf = L[2] ? { life: 240, spread: 0.004 } : (L[1] ? { life: 60, spread: 0.002 } : { life: 6, spread: 0.0006 });
+    var lf = L[2] ? { life: 240, spread: 0.004 } : (L[1] ? { life: 60, spread: 0.002 } : { life: 45, spread: 0.0012 });   /* (a clear sky's trail lasted 6 s: a speck nobody saw. 45 s is the floor now: user 2026-12-05) */
+    /* THE AIR UP THERE DECIDES (2026-12-05): how long a contrail lasts is set by the humidity at cruise height, which the wind read now brings with it (250 hPa). Moist air
+       aloft: a long trail that spreads, whatever the cloud below; middling: a minute and a half; dry: the short one. */
+    var rh = WND.rh; if (rh != null && isFinite(rh)){ if (rh >= 70) lf = { life: Math.max(lf.life, 240), spread: Math.max(lf.spread, 0.004) }; else if (rh >= 45) lf = { life: Math.max(lf.life, 90), spread: Math.max(lf.spread, 0.002) }; }
     JET.J = { t0: t, T: 70 / JV, dir: [Math.cos(hd), 0, -Math.sin(hd)], C: [(Math.random() - 0.5) * 30, 10.4 + Math.random() * 1.4, 12 + Math.random() * 23], life: lf.life, spread: lf.spread }; }
   var J = JET.J; if (!J) return null; var age = t - J.t0, end = 2 * J.T;
   if (age > end + J.life * 3 || age < 0){ JET.J = null; JET.next = t + 25 + Math.random() * 20; return null; }
