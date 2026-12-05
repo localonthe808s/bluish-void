@@ -89921,6 +89921,28 @@ function initNowMicroTabs(){
      the per-fire plume raster drew only onto the hazards pane's map, which went with that pane on 11-03, so it has drawn nowhere
      since. It now draws on the lens map while WILDFIRES NOW is open with SMOKE on (window._bzPlume, set by BZ). */
   function _plumeMap(){ if (fireMap && hazardActiveTab === 'fire') return fireMap; var z = window._bzPlume; return z && z.on && z.on() ? z.map() : null; }
+  /* THE WIND AT EACH FIRE (user 2026-12-04: "drive each plume from the wind at its own fire"). Every plume used to take its direction from
+     the reader's own place: the local wind for a fire within 80 miles, "pointed at you" out to 300, the place's 700 hPa wind beyond.
+     Measured against the model wind at the fires, from New York: a median 68 degrees off, 34 of 91 plumes more than 90. Now one read of
+     NOAA's GFS over North America (the run WIND FLOW and the jet stream name, _bvGFSRUN; half a degree; u and v at 33 ft and at 700 hPa,
+     about 10,000 ft) gives each fire its own surface and lofted wind. Kept an hour; until it lands, or if it fails, the old stand-in draws. */
+  var SMW = { G: null, at: 0, p: null, bad: 0, W: -170, E: -50, S: 10, N: 75, w: 240, h: 130 };
+  SMW.load = function(){ if (SMW.p || (SMW.G && Date.now() - SMW.at < 36e5) || Date.now() - SMW.bad < 3e5) return;
+    var R = window._bvGFSRUN, grey = window._bvGFSgrey; if (!R || !grey) return;
+    var img = function(u){ return new Promise(function(res, rej){ var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function(){ res(im); }; im.onerror = rej; im.src = 'https://proxy.bluishvoid.com/?url=' + encodeURIComponent(u); }); };
+    SMW.p = R.ready().then(function(){ var q = function(layer, rng, elev){ return img(R.base() + '?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=CRS:84&BBOX=' + [SMW.W, SMW.S, SMW.E, SMW.N].join(',') + '&WIDTH=' + SMW.w + '&HEIGHT=' + SMW.h
+          + '&FORMAT=image/png&TRANSPARENT=false&NUMCOLORBANDS=250&STYLES=default-scalar/seq-Greys&BELOWMINCOLOR=extend&ABOVEMAXCOLOR=extend&COLORSCALERANGE=' + (-rng) + ',' + rng + '&LAYERS=' + layer + '&ELEVATION=' + elev + '&TIME=' + R.iso()).then(function(im){ return grey(im, -rng, rng); }); };
+        return Promise.all([q('u-component_of_wind_height_above_ground', 45, 10), q('v-component_of_wind_height_above_ground', 45, 10), q('u-component_of_wind_isobaric', 90, 70000), q('v-component_of_wind_isobaric', 90, 70000)]); })
+      .then(function(a){ if (a[0].w !== a[3].w || a[0].h !== a[3].h) throw 0; SMW.G = { su: a[0].d, sv: a[1].d, uu: a[2].d, uv: a[3].d, w: a[0].w, h: a[0].h }; SMW.at = Date.now(); SMW.p = null; try { renderSmokeTransport(); } catch(e){} })
+      .catch(function(){ SMW.p = null; SMW.bad = Date.now(); }); };
+  /* the wind at a point: direction it blows FROM (degrees) and speed (mph), at the surface and aloft; null outside the read or before it lands */
+  SMW.wind = function(lat, lon){ var G = SMW.G; if (!G) return null; var fx = (lon - SMW.W) / (SMW.E - SMW.W) * G.w - .5, fy = (SMW.N - lat) / (SMW.N - SMW.S) * G.h - .5;
+    if (!(fx >= 0 && fy >= 0 && fx <= G.w - 1 && fy <= G.h - 1)) return null;
+    var x0 = Math.min(G.w - 2, Math.floor(fx)), y0 = Math.min(G.h - 2, Math.floor(fy)), tx = fx - x0, ty = fy - y0, a = y0 * G.w + x0, b = a + 1, c = a + G.w, d = c + 1;
+    var at = function(A){ return (A[a] * (1 - tx) + A[b] * tx) * (1 - ty) + (A[c] * (1 - tx) + A[d] * tx) * ty; }, su = at(G.su), sv = at(G.sv), uu = at(G.uu), uv = at(G.uv), K = 2.23694;
+    var from = function(u, v){ return (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360; };
+    return { sd: from(su, sv), ss: Math.sqrt(su * su + sv * sv) * K, ud: from(uu, uv), us: Math.sqrt(uu * uu + uv * uv) * K }; };
+  window._bvFireWind = SMW;   /* harness handle */
   window._renderSmokeTransport = function(){ try { renderSmokeTransport(); } catch(e){} };
   window._clearSmokeTransport = function(){ var m = window._bzPlume && window._bzPlume.map && window._bzPlume.map(); if (_smokeTransportLayer && m && m.hasLayer(_smokeTransportLayer)) m.removeLayer(_smokeTransportLayer); };
   function renderSmokeTransport(){
@@ -89931,6 +89953,7 @@ function initNowMicroTabs(){
     // recurring cost profiling found on quake/flood/tornado/etc. Returning to
     // the fire tab re-renders via startSmokeAnimation (switchHazardTab).
     if (!FM) return;
+    SMW.load();
     // Remove old overlay
     if(_smokeTransportLayer && FM.hasLayer(_smokeTransportLayer)){
       FM.removeLayer(_smokeTransportLayer);
@@ -89997,7 +90020,9 @@ function initNowMicroTabs(){
       // For cross-wind fires, use user's local wind as rough estimate.
       var sfcDir, sfcSpd, uprDir, uprSpd;
 
-      if(f.dist < 80){
+      var fw = SMW.wind(fLat, fLon);   // the model's wind at this fire; the stand-ins below only until it lands or if it fails
+      if(fw){ sfcDir = fw.sd; sfcSpd = fw.ss; uprDir = fw.ud; uprSpd = fw.us; }
+      else if(f.dist < 80){
         // Close fires: local wind is reasonable
         sfcDir = hourly && hourly.wind_direction_10m ? hourly.wind_direction_10m[ni] : f.bearing;
         sfcSpd = hourly && hourly.windspeed_10m ? hourly.windspeed_10m[ni] : 10;
@@ -97608,6 +97633,7 @@ function closeAlertModal(){
       land: function(){ return A('USGS ANNUAL NLCD (LAND COVER, LOWER 48)', 'https://www.usgs.gov/centers/eros/science/annual-national-land-cover-database') + A('CEC NORTH AMERICAN LAND CHANGE MONITORING SYSTEM 2020 (CANADA, MEXICO, ALASKA)', 'https://www.cec.org/north-american-environmental-atlas/land-cover-30m-2020/')
         + A('US EPA TOXICS RELEASE INVENTORY', 'https://www.epa.gov/toxics-release-inventory-tri-program') + A('US EPA RISK-SCREENING ENVIRONMENTAL INDICATORS (RSEI), MODELED AIR', 'https://www.epa.gov/rsei') + A('US EPA SUPERFUND NATIONAL PRIORITIES LIST AND SITE BOUNDARIES', 'https://www.epa.gov/superfund') + A('US EPA ECHO (SIGNIFICANT NONCOMPLIANCE)', 'https://echo.epa.gov/') + A('US EPA CLEANUPS IN MY COMMUNITY (BROWNFIELDS)', 'https://www.epa.gov/cleanups/cleanups-my-community') + A('US EPA LANDFILL METHANE OUTREACH PROGRAM', 'https://www.epa.gov/lmop') + A('US EPA RISK MANAGEMENT PLAN FACILITIES (FACILITY REGISTRY SERVICE)', 'https://www.epa.gov/rmp') + A('USDA NASS CROPLAND DATA LAYER (VIA SOURCE COOPERATIVE)', 'https://www.nass.usda.gov/Research_and_Science/Cropland/SARS1a.php') + A('MONITORING TRENDS IN BURN SEVERITY (USGS / USFS)', 'https://www.mtbs.gov/') + A('NIFC WFIGS INTERAGENCY PERIMETERS, YEAR TO DATE', 'https://data-nifc.opendata.arcgis.com/')
         + A('NASA HARMONIZED LANDSAT AND SENTINEL-2 (HLS), VIA GIBS', 'https://www.earthdata.nasa.gov/data/projects/hls') + A('NASA VIIRS / MODIS 8-DAY SURFACE REFLECTANCE, VIA GIBS', 'https://www.earthdata.nasa.gov/data/instruments/viirs') + A('FIELDS OF THE WORLD, 2ND EDITION (TAYLOR GEOSPATIAL AND PARTNERS), CC BY 4.0, VIA SOURCE COOPERATIVE', 'https://source.coop/ftw/global-data-2e') + A('USDA NAIP AERIAL PHOTOGRAPHY, VIA USGS THE NATIONAL MAP', 'https://www.usgs.gov/programs/national-geospatial-program/national-map') + A('CONTAINS MODIFIED COPERNICUS SENTINEL DATA (SENTINEL-2 L2A, 10 M), VIA MICROSOFT PLANETARY COMPUTER', 'https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a') + A('NASA OPERA DIST-ALERT (PLANT LOSS), VIA GIBS', 'https://www.jpl.nasa.gov/go/opera/products/dist-product/')
+        + (typeof BZ !== 'undefined' && BZ.lit && BZ.sw.smoke ? A('NOAA GFS VIA UNIDATA THREDDS (THE WIND AT EACH FIRE, FOR THE DRAWN SMOKE PLUMES)', 'https://thredds.ucar.edu/thredds/catalog/grib/NCEP/GFS/Global_0p25deg/catalog.html') : '')
         + (typeof BZ !== 'undefined' && BZ.lit && BZ.sw.wind ? A('NOAA HRRR AND GFS VIA UNIDATA THREDDS (WIND FLOW)', 'https://thredds.ucar.edu/thredds/catalog/grib/NCEP/HRRR/CONUS_2p5km/catalog.html') : '')
         + A('OPENSTREETMAP', 'https://www.openstreetmap.org/copyright') + A('PROTOMAPS', 'https://protomaps.com'); },
       leaf: function(){ return A('NASA MODIS NDVI 8-DAY (GIBS)', 'https://gibs.earthdata.nasa.gov') + A('MODIS IGBP LAND COVER', 'https://lpdaac.usgs.gov/products/mcd12q1v061/') + A('USA NATIONAL PHENOLOGY NETWORK (SPRING INDEX, FALL REPORTS)', 'https://www.usanpn.org')
