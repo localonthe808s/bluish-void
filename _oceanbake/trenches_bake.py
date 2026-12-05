@@ -181,9 +181,9 @@ def main():
         if cov is not None: o['cov'] = round(cov, 2)
         OUT.append(o)
         print('%-13s deep %6d m (%s) at %.2f, %.2f  axis %3d  rings %d  sonar cover %s' % (k, dm, dsrc, dla, wrap(dlo), ax, len(rings), cov if cov is None else round(cov, 2)), flush=True)
-    doc = dict(v=2, made=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), thr=THR, T=OUT,
+    doc = dict(v=3, made=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), thr=THR, T=OUT,
                src='AWS Terrain Tiles (GEBCO / ETOPO1 ocean), z7; Mariana deep and cross-section: NOAA NCEI multibeam bathymetry mosaic')
-    p = os.path.join(work, 'trenches_v2.json'); json.dump(doc, open(p, 'w'), separators=(',', ':')); print(p, os.path.getsize(p), 'bytes')
+    p = os.path.join(work, 'trenches_v3.json'); json.dump(doc, open(p, 'w'), separators=(',', ':')); print(p, os.path.getsize(p), 'bytes')
 
 if __name__ == '__main__':
     main()
