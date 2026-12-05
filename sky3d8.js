@@ -886,7 +886,7 @@ function frame(now){
   raf = requestAnimationFrame(frame);
   if (!READY){ if (!OK && !capable()){ cancelAnimationFrame(raf); raf = 0; return; }   /* baked only: nothing to draw */ tryReady(); return; }
   var dtk = Math.min(100, now - (S.tick || now)); S.tick = now;
-  if (!REDUCED){ S.t += dtk / 1000; windTick(dtk / 1000); }
+  if (!REDUCED){ S.t += dtk / 1000; windTick(dtk / 1000); } S.liveAt = performance.now();
   var want = S.sc, wk = vkey(want); if (S.vk !== wk){ S.vk = wk; S.vkAt = now; }   /* a sky is built once it has held for half a second: at launch the cloud reading replaces the first guess within a moment, and each build costs a stall */
   var wv = VAR[wk] || (now - S.vkAt >= 400 ? vget(want) : null); if (wv && vdone(wv)) S.dsc = want; else if (BROKEN || !S.dsc || S.conv < 12 || !!S.dsc.inside !== !!want.inside) return;   /* this sky's program is still building: the old sky (or the still) stays up */
   var sc = S.dsc;
@@ -983,7 +983,10 @@ var STILLQ = [], STILLBUSY = false, CPY = null;   /* PERF 4: frames are averaged
 function cpyProg(){ if (CPY) return CPY; var o = program(gl, '#version 300 es\nprecision highp float; in vec2 vUV; out vec4 o; uniform sampler2D uT; void main(){ o = vec4(texture(uT, vUV).rgb, 1.0); }'); CPY = linked(o); return CPY; }
 function still(o, cb){ if (!READY || !gl){ cb(null); return false; } STILLQ.push([o, cb]); if (!STILLBUSY) stillNext(); return true; }
 function stillNext(){ var it = STILLQ.shift(); if (!it){ STILLBUSY = false; return; } STILLBUSY = true; var o = it[0], cb = it[1];
-  var w = Math.max(32, Math.round(o.w)), h = Math.max(32, Math.round(o.h)), N = 10, acc = new Float32Array(w * h * 3), px8 = new Uint8Array(w * h * 4), k = 0, F = RT.f16;
+  /* A STILL THAT IS ONE FRAME OF A MOVING SKY (2026-12-05, golden hour in motion): o.live asks for the sky as it is NOW in the engine's own clock. When the hero is drawing, that
+     clock and the winds are already running. When it is not (golden hour stands in the hero's place), nothing moved them, so the time since the last live still is added here. */
+  if (o.live){ var nS = performance.now() / 1000, dT = S.stT ? Math.min(8, nS - S.stT) : 0; S.stT = nS; if (dT > 0 && !REDUCED && (!S.liveAt || performance.now() - S.liveAt > 700)){ S.t += dT; windTick(dT); } }
+  var w = Math.max(32, Math.round(o.w)), h = Math.max(32, Math.round(o.h)), N = Math.max(2, Math.min(10, o.n || 10)), acc = new Float32Array(w * h * 3), px8 = new Uint8Array(w * h * 4), k = 0, F = RT.f16;
   var at = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, at); gl.texImage2D(gl.TEXTURE_2D, 0, F ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, F ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   var afb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, afb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, at, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   var L = layersFromTypes(o.types || []), sc = { lay: L, wx: 0, cb: 0, tilt: 0 };
