@@ -855,7 +855,7 @@ function snapEarly(){ snapPurge(); return;   /* nothing is shown before the weat
 var S = { sc: null, host: null, t: 40, frame: 0, sunAlt: 35, night: 0, pal: null, seen: true, fps: 0, key: '', lt: null, tick: 0, nf: 0 }, raf = 0, fr = 0, f0 = 0;
 try { new IntersectionObserver(function(es){ S.seen = es[es.length - 1].isIntersecting; if (S.seen) kick(); }).observe(cv); } catch(e){}   /* the cloud canvas: the rain canvas is display:none in dry skies, which read as scrolled away and stalled the loop */
 document.addEventListener('visibilitychange', function(){ if (!document.hidden) kick(); });
-function kick(){ if (!raf && S.sc) raf = requestAnimationFrame(frame); }
+function kick(){ if (ALT) return; if (!raf && S.sc) raf = requestAnimationFrame(frame); }
 /* PERF 3 (11-24): the colour under the hero is read back ASYNC: a small readPixels of the hero's bottom band from the history target
    into a pixel-pack buffer, fenced; collected a frame or more later when the GPU says it is done. It used to drawImage() the whole
    WebGL canvas into a 2D canvas every 10 frames, which made the CPU wait for the GPU each time */
@@ -881,6 +881,7 @@ function glowTop(){ if (glow.parentNode && S.host){ var gt2 = (S.host.offsetTop 
 
 function frame(now){
   raf = 0; if (!S.sc) return;
+  if (ALT) return;   /* the other view has the canvas (see THE SECOND VIEW): the hero does not draw */
   if (!cv.isConnected || (!S.sc.inside && cv.nextSibling !== S.host && !(cv.nextSibling === haze && haze.nextSibling === S.host)) || !px.isConnected){   /* the haze sits between the canvas and the hero box: without allowing for it this was true on EVERY frame of every cloudy, rainy or foggy sky, and attach() re-inserted and restyled all six layers each time (CPU 2026-12-02: 157 DOM insertions and ~180 style writes a second) */ var h2 = (S.host && S.host.isConnected) ? S.host : document.getElementById('hero-wx'); if (!h2) return; S.host = h2; attach(); }
   if (document.hidden || !S.seen) return;
   raf = requestAnimationFrame(frame);
@@ -1022,7 +1023,52 @@ function stillNext(){ var it = STILLQ.shift(); if (!it){ STILLBUSY = false; retu
     } catch(e){ fin(false); } }
   requestAnimationFrame(step); }
 
-window.bvSky3D8 = { ok: function(){ return true; }   /* every machine: the engine, or the engine's baked skies */, capable: capable, baked: function(){ return { loop: !!LOOP.v, name: LOOP.name, still: SNAP.shown, bk: !!S.bk, started: OK }; }, ready: function(){ return READY; }, sync: sync, stop: stop, still: still,
+/* ---------------- THE SECOND VIEW: GOLDEN HOUR, LIVE (2026-12-05) ----------------
+   user: "lets do the 2nd camera, make it so the site is optimized and both arent running at the same time because they technically never should".
+   The engine has one canvas and one camera. view(host, o) re-aims them: the canvas is moved into `host` (golden hour's sky layer) and a loop of its own draws that framing
+   every frame through the SAME pipeline the hero uses -- the layered march, the temporal resolve and its history, the present pass, the size calibration -- with the scene and
+   the light a still of that view would have (o.types, o.sa, the horizon at o.hzF of the height). So golden hour moves exactly as the hero does, at the hero's sharpness.
+   ONE AT A TIME, by construction: while ALT is set the hero's frame() and kick() return at once (it cannot draw: its canvas is elsewhere), and viewStop() hands the canvas
+   back, clears the history (it holds the other view's sky) and restarts the hero. The clock and the winds are the one pair both share. */
+var ALT = null, altRaf = 0;
+function altFrame(now){ altRaf = 0; var A = ALT; if (!A) return; if (!A.host.isConnected){ altStop(); return; }
+  altRaf = requestAnimationFrame(altFrame); if (document.hidden || !READY || !gl) return;
+  var dtk = Math.min(100, now - (A.tick || now)); A.tick = now; if (!REDUCED){ S.t += dtk / 1000; windTick(dtk / 1000); } S.liveAt = performance.now();
+  var sc = A.sc, vv; try { vv = vget(sc); if (!vdone(vv)) return; } catch(e){ return; }   /* this sky's program is still building */
+  var wf = Math.hypot(WND.v[1][0], WND.v[1][1]), cad = (A.n || 0) < 12 ? 16.667 : wf > 15 ? 33.333 : 66.667;   /* the hero's own cadence rule: 30 Hz in a fast wind, 15 Hz in a calm one */
+  RT.cad = cad; if (A.nf && now < A.nf - 4) return; A.nf = (A.nf && now - A.nf < cad * 1.8) ? A.nf + cad : now + cad;
+  if (RT.last) RT.iv = RT.iv * 0.8 + (now - RT.last) * 0.2; RT.last = now;
+  if (cv.parentNode !== A.host){ A.host.appendChild(cv); cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none;opacity:0;transition:opacity .6s ease;'; }
+  var dpr = Math.min(DPR, 1.5), CW = Math.max(64, Math.round((cv.clientWidth || 1) * dpr)), CH = Math.max(24, Math.round((cv.clientHeight || 1) * dpr)); if (cv.width !== CW || cv.height !== CH){ cv.width = CW; cv.height = CH; }
+  var asp = CW / CH, tH = 0.7, tV = tH / asp, f = A.hzF; sc.tilt = -Math.atan(tV) - Math.atan((f - 0.5) * 2 * tV);   /* the bottom ray's elevation that puts the horizon at row f (as a still's) */
+  S.frame++; var mo = MOON.off, nm = RT.noMoon, pal = S.pal, ssc = S.sc; MOON.off = true; RT.noMoon = true; S.pal = null; S.sc = sc;   /* this view has no page moon and no hero palette */
+  try {
+    if (A.cal || A.cw !== CW){ A.cw = CW; calibrate(CW, CH, sc, A.LT); A.cal = 0; }
+    var iw = Math.max(48, Math.round(CW * RT.q)), ih = Math.max(20, Math.round(CH * RT.q)); rtSize(iw, ih);
+    RT.ph = (RT.ph + 1) % 4; var J = SEQ[RT.ph]; JIT = [(J[0] + 0.5) / 2 - 0.5, (J[1] + 0.5) / 2 - 0.5];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, RT.L.fb); drawLay(sc, iw, ih, A.LT); JIT = [0, 0]; resolve(); present(CW, CH); adapt();
+  } catch(e){} finally { MOON.off = mo; RT.noMoon = nm; S.pal = pal; S.sc = ssc; JIT = [0, 0]; }
+  if (cv.style.filter) cv.style.filter = '';
+  A.n = (A.n || 0) + 1; if (A.n === 12){ cv.style.opacity = '1'; if (A.onShow) try { A.onShow(); } catch(e){} }
+  A.fr = (A.fr || 0) + 1; if (now - (A.f0 || 0) > 1000){ A.fps = A.fr; A.fr = 0; A.f0 = now; } }
+function altView(host, o){ if (!host || !o || !READY || !gl) return false;
+  var sa = o.sa == null ? 3 : +o.sa, Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.lat : 40.7, doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5), sea = 0.5 + 0.5 * Math.cos(2 * Math.PI * (doy - 172) / 365) * (lat < 0 ? -1 : 1);
+  var az = o.az == null ? 285 : o.az, LT = sa > -7 ? { L: azElVec(az, Math.max(sa, -6)), el: sa, nt: 0, sea: sea } : { L: azElVec((az + 180) % 360, Math.max(-sa * 0.6, 4)), el: 4, nt: 1, sea: sea };   /* the light a still of this view has */
+  var sc = { lay: layersFromTypes(o.types || []), wx: 0, cb: 0, tilt: 0 }, was = ALT;
+  if (was && was.host === host){ was.sc = sc; was.LT = LT; was.hzF = +o.hzF || 0.27; was.onShow = o.onShow || was.onShow; if (vkey(was.sc0 || sc) !== vkey(sc)){ RT.fill = 4; } was.sc0 = sc; return true; }   /* the same view with a new sky or sun: no restart */
+  if (was) altStop(true);
+  if (raf){ cancelAnimationFrame(raf); raf = 0; } clearTimeout(S.holdT);   /* the hero stops here */
+  ALT = { host: host, sc: sc, sc0: sc, LT: LT, hzF: +o.hzF || 0.27, cal: 1, n: 0, onShow: o.onShow || null }; RT.fill = 4; RT.slow = 0; RT.good = 0;
+  if (!altRaf) altRaf = requestAnimationFrame(altFrame); return true; }
+function altStop(keep){ if (!ALT) return; ALT = null; if (altRaf){ cancelAnimationFrame(altRaf); altRaf = 0; }
+  if (keep === true) return;
+  /* the canvas goes home: out of the other view, its style and the hero's placement memory cleared so attach() and placeC() write them afresh, the history refilled, the
+     hero's twelve settling frames run again before it is shown */
+  try { if (cv.parentNode) cv.parentNode.removeChild(cv); } catch(e){}
+  cv.style.cssText = ''; S.ct = null; S.ch = null; SNAP.css = ''; RT.fill = 4; RT.cal = 1; S.tick = 0; S.nf = 0; S.conv = 0; S.holdF = null; S.holdAt = 0; S.vk = '';
+  try { if (S.sc && S.host && S.host.isConnected){ attach(); raf = raf || requestAnimationFrame(frame); } } catch(e){} }
+
+window.bvSky3D8 = { view: altView, viewStop: function(){ altStop(); }, viewing: function(){ return ALT ? { fps: ALT.fps || 0, frames: ALT.n || 0, q: RT.q } : null; }, ok: function(){ return true; }   /* every machine: the engine, or the engine's baked skies */, capable: capable, baked: function(){ return { loop: !!LOOP.v, name: LOOP.name, still: SNAP.shown, bk: !!S.bk, started: OK }; }, ready: function(){ return READY; }, sync: sync, stop: stop, still: still,
   early: function(){ var e = moonEl(); if (!(e && e.complete && e.naturalWidth > 0)) moonWait(true); return snapEarly(); },   /* only while the page's moon is not on screen yet: hiding one already shown was a blink */
   stats: function(){ return { moon: { on: MOON.on, tex: !!MOON.tex, src: (MOON.src || '').slice(-28), loading: (MOON.loading || '').slice(-28), off: MOON.off, x: +MOON.x.toFixed(3), y: +MOON.y.toFixed(3) }, hold: !!(S.sc && S.sc.hold), cad: RT.cad, glowDone: GLOW.done, wind: WND.v.map(function(v){ return Math.round(Math.hypot(v[0], v[1])); }), fps: S.fps, w: cv.width, h: cv.height, shaded: RT.L ? RT.L.w + 'x' + RT.L.h : '', q: RT.q, ms: RT.ms, scene: S.key, ready: READY, snap: SNAP.shown, lightning: LX ? LX.stats() : null }; } };
 /* nothing starts until the page switches v8 on (below): visitors on v7 pay only the download */
