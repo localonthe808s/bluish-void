@@ -23,7 +23,9 @@ W = ('https://planetarymaps.usgs.gov/cgi-bin/mapserv?service=WMS&request=GetMap&
 UA = {'User-Agent': 'Mozilla/5.0 (bluishvoid.com planet globes)'}
 
 MAPF = {'mars': 'mars/mars', 'venus': 'venus/venus', 'mercury': 'mercury/mercury', 'moon': 'earth/moon', 'io': 'jupiter/io', 'europa': 'jupiter/europa',
-        'ganymede': 'jupiter/ganymede', 'callisto': 'jupiter/callisto', 'titan': 'saturn/titan'}
+        'ganymede': 'jupiter/ganymede', 'callisto': 'jupiter/callisto', 'titan': 'saturn/titan',
+        'enceladus': 'saturn/enceladus', 'mimas': 'saturn/mimas', 'dione': 'saturn/dione', 'rhea': 'saturn/rhea', 'tethys': 'saturn/tethys', 'iapetus': 'saturn/iapetus',
+        'jupiter': 'jupiter/jupiter', 'saturn': 'saturn/saturn', 'pluto': 'pluto/pluto', 'charon': 'pluto/charon', 'ceres': 'asteroid_belt/ceres', 'vesta': 'asteroid_belt/vesta'}
 
 def get(p, l):
     b = urllib.request.urlopen(urllib.request.Request(W.format(m=MAPF[p], l=l), headers=UA), timeout=300).read()
@@ -118,10 +120,21 @@ def main(out, up):
     # MERCURY, THE MOON, THE BIG MOONS (2026-11-08, "yes do mercury and the moon, then the big moons")
     MORE = [('mercury_gray', 'mercury', 'MESSENGER', 1), ('mercury_color', 'mercury', 'MESSENGER_Color', 0), ('moon_wac', 'moon', 'LROC_WAC', 1), ('moon_elev', 'moon', 'LOLA_color', 0),
             ('io_color', 'io', 'SSI_color', 0), ('europa', 'europa', 'GALILEO_VOYAGER', 1), ('ganymede', 'ganymede', 'GALILEO_VOYAGER', 1), ('callisto', 'callisto', 'GALILEO_VOYAGER', 1),
-            ('titan', 'titan', 'CASSINI', 1)]
+            ('titan', 'titan', 'CASSINI', 1),
+            # SATURN'S ICY MOONS, THE TWO GIANTS, PLUTO AND CHARON, CERES AND VESTA (2026-12-05, "do 1 2 3"): Cassini, New Horizons and Dawn mosaics
+            ('enceladus', 'enceladus', 'CASSINI', 1), ('mimas', 'mimas', 'CASSINI_MIMAS_MOSAIC', 1), ('dione', 'dione', 'CASSINI_VOYAGER', 1), ('rhea', 'rhea', 'CASSINI_VOYAGER', 1),
+            ('tethys', 'tethys', 'CASSINI', 1), ('iapetus', 'iapetus', 'CASSINI_VOYAGER', 1), ('jupiter', 'jupiter', 'CASSINI', 0), ('saturn', 'saturn', 'CASSINI', 0),
+            ('pluto', 'pluto', 'NEWHORIZONS_PLUTO_MOSAIC', 1), ('charon', 'charon', 'NEWHORIZONS_CHARON_MOSAIC', 1), ('ceres', 'ceres', 'Ceres_FC_global', 1), ('vesta', 'vesta', 'Dawn_HAMO_global', 1)]
     for k, body, layer, st in MORE:
         if ONLY and body not in ONLY: continue
-        a = seams(fill(get(body, layer))); a = stretch(a) if st else a
+        a = get(body, layer)
+        if body in ('pluto', 'charon'):   # New Horizons saw one side: the unimaged south comes as white. It is shown as unseen (a dark neutral, edge softened), never invented
+            import cv2
+            un = (a.min(2) >= 245).astype(np.uint8); un = cv2.morphologyEx(un, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)); seen = 1 - un
+            g = a.astype(np.float32); g[un > 0] = 0; a2 = stretch(g.astype(np.uint8)) if st else g.astype(np.uint8)
+            m = cv2.GaussianBlur(seen.astype(np.float32), (0, 0), 6)[..., None]; dark = np.array([34, 34, 40], np.float32)
+            maps[k] = (a2.astype(np.float32) * m + dark * (1 - m)).clip(0, 255).astype(np.uint8); continue
+        a = seams(fill(a)); a = stretch(a) if st else a
         if k == 'moon_wac':   # LRO laser-altimeter (LOLA) grayscale hillshade, whole Moon, poles included
             a = relief(a, get('moon', 'LOLA_bw').mean(2), 0.55)
         elif k in ('mercury_gray', 'mercury_color'):   # MESSENGER stereo DEM hillshade (USGS, 665 m), from NASA Trek

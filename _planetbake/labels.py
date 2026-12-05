@@ -17,6 +17,17 @@ RULES = {   # body: (how many of the biggest, names always in, types also allowe
     'GANYMEDE': (9, ['Galileo Regio', 'Osiris', 'Tros', 'Uruk Sulcus'], set()),
     'CALLISTO': (9, ['Valhalla', 'Asgard', 'Bran', 'Heimdall'], set()),
     'TITAN': (8, ['Kraken Mare', 'Ligeia Mare', 'Punga Mare', 'Xanadu', 'Shangri-La', 'Selk', 'Menrva', 'Ontario Lacus'], {'Albedo Feature'}),
+    # SATURN'S ICY MOONS, PLUTO AND CHARON, CERES AND VESTA (2026-12-05, "do 1 2 3")
+    'ENCELADUS': (6, ['Baghdad Sulcus', 'Cairo Sulcus', 'Damascus Sulcus', 'Alexandria Sulcus', 'Samarkand Sulci', 'Sarandib Planitia'], set()),
+    'MIMAS': (6, ['Herschel', 'Arthur', 'Camelot Chasma'], set()),
+    'DIONE': (7, ['Evander', 'Aeneas', 'Padua Chasmata', 'Eurotas Chasmata'], set()),
+    'RHEA': (7, ['Tirawa', 'Inktomi', 'Mamaldi', 'Galunlati Chasmata'], set()),
+    'TETHYS': (6, ['Odysseus', 'Ithaca Chasma', 'Penelope'], set()),
+    'IAPETUS': (7, ['Cassini Regio', 'Roncevaux Terra', 'Toledo Montes', 'Turgis', 'Engelier'], {'Albedo Feature'}),
+    'PLUTO': (8, ['Sputnik Planitia', 'Tombaugh Regio', 'Wright Mons', 'Piccard Mons', 'Belton Regio', 'Al-Idrisi Montes', 'Burney'], {'Albedo Feature'}),
+    'CHARON': (6, ['Mordor Macula', 'Vulcan Planitia', 'Serenity Chasma', 'Mandjet Chasma', 'Dorothy'], {'Albedo Feature'}),
+    'CERES': (7, ['Occator', 'Ahuna Mons', 'Kerwan', 'Yalode', 'Urvara', 'Dantu', 'Haulani'], set()),
+    'VESTA': (6, ['Rheasilvia', 'Veneneia', 'Divalia Fossae', 'Marcia', 'Cornelia'], set()),
 }
 def lab(r):
     lon = float(r['center_lon']); lon = lon - 360 if lon > 180 else lon; d = float(r['diameter'] or 0)
