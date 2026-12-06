@@ -147,9 +147,13 @@ def box(mi, w, h, st=None, mt=None):
     if gz: mt, st = gz
     if forced: mt = forced[1:] if False else mt
     fac(c - w / 2, c + w / 2, h, st or pick(w, h), mt or 'M')
-def crown(mi, w, h0, h1, mt, st='v'):
-    """a part of a building in a different material from the shaft under it (the Chrysler's steel crown): a box from h0 to h1 whose facade is forced to `mt`"""
-    c = X(mi); w *= WF(mi); put(c - w / 2, c + w / 2, lambda x: h1); crowns[D].append((c - w / 2, c + w / 2, h0, h1, st, mt))   # kept apart from the facades: a crown covers only its own height (as a facade it took the whole column, and the Chrysler was steel to the ground)
+def crown(mi, w, h0, h1, mt, st='v', arch=0.0):
+    """a part of a building in a different material from the shaft under it (the Chrysler's steel crown): a box from h0 to h1 whose facade is forced to `mt`.
+    arch > 0 rounds the top: its shoulders drop by that share of the height along an ellipse (the Chrysler's sunburst tiers, 2026-12-05)"""
+    c = X(mi); w *= WF(mi)
+    if arch: put(c - w / 2, c + w / 2, lambda x: h1 - (h1 - h0) * arch * (1 - math.sqrt(max(0.0, 1 - ((x - c) / (w / 2)) ** 2))))
+    else: put(c - w / 2, c + w / 2, lambda x: h1)
+    crowns[D].append((c - w / 2, c + w / 2, h0, h1, st, mt))   # kept apart from the facades: a crown covers only its own height (as a facade it took the whole column, and the Chrysler was steel to the ground)
 def stack(mi, tiers, st=None, mt=None):
     st = st or pick(tiers[0][0], tiers[-1][1])
     for w, h in tiers: box(mi, w, h, st, mt)
@@ -291,9 +295,9 @@ box(3.03, 0.8, 618)                                   # One Madison
 stack(3.07, [(1.4, 500)]); taper(3.07, 1.4, 500, 0.3, 660, mt='MB'); spire(3.07, 660, 700, 0.18)            # the Met Life clock tower
 box(3.12, 0.9, 777)                                   # Madison Square Park Tower
 stack(3.22, [(1.6, 480)]); taper(3.22, 1.6, 480, 0.2, 615, mt='GD')                                         # New York Life's gold pyramid
-stack(3.62, [(4.0, 90), (3.3, 300), (2.6, 380), (2.15, 930), (1.8, 1010), (1.4, 1050)]); [crown(3.62, w_, 1050, h_, 'AL') for w_, h_ in ((0.62, 1120), (0.48, 1200), (0.3, 1250))]; spire(3.62, 1250, 1454, 0.36, sides=0.62)   # the Empire State Building
+stack(3.62, [(4.0, 90), (3.3, 300), (2.6, 380), (2.15, 930), (1.8, 1010), (1.4, 1050)]); [crown(3.62, w_, 1050, h_, 'AL') for w_, h_ in ((0.95, 1056), (0.64, 1090), (0.58, 1130), (0.5, 1170), (0.42, 1205), (0.34, 1232), (0.4, 1246))]   # the 86th-floor deck, the mooring mast tapering smoothly, and its round lantern cap at the top (the photos); spire(3.62, 1250, 1454, 0.36, sides=0.62)   # the Empire State Building
 taper(3.95, 2.8, 0, 1.2, 1300, lean=0.4); spire(3.95, 1300, 1401, 0.3, sides=0.4)                             # One Vanderbilt
-stack(4.01, [(1.6, 780)]); [crown(4.01, w_, 780, h_, 'NI') for w_, h_ in ((1.4, 830), (1.2, 870), (1.0, 900), (0.75, 925), (0.5, 945))]; spire(4.01, 945, 1046, 0.3, sides=0.3)   # the Chrysler Building
+stack(4.01, [(1.6, 780)]); [crown(4.01, w_, h0_, h_, 'NI', arch=0.85) for w_, h0_, h_ in ((1.4, 780, 836), (1.2, 812, 874), (1.0, 850, 904), (0.75, 884, 928), (0.5, 912, 948))]   # each tier an arch (the photos); spire(4.01, 945, 1046, 0.3, sides=0.3)   # the Chrysler Building
 box(4.07, 2.0, 808)                                   # the MetLife Building: its long faces look north and south, so from the east it is seen end on
 stack(4.30, [(2.6, 900), (2.0, 1100), (1.5, 1250), (1.0, 1388)])                                   # 270 Park Avenue (2025)
 slant(4.53, 2.2, 800, 915)                            # the Citigroup Center's slanted roof
@@ -739,8 +743,8 @@ def lights(shift):
             bar('1', 3.62, wa, ha, hb, W, round(a0 + (a1 - a0) * (k_ + 0.5) / n, 2), 2, wb)
     glow('1', 3.62, 1040, 1.7, 4.6, W, 0.34, 2)
     tier(2.15, 790, 926, 0.12, 0.78, 6); bar('1', 3.62, 2.15, 926, 931, W, 0.95, 2)      # the shaft's top floors floodlit too, fading down into the office floors (the user's dusk photos), and the lit edge of the first setback
-    tier(1.8, 936, 990, 0.3, 0.86, 4); bar('1', 3.62, 1.8, 990, 995, W, 1.0, 2)          # the next tier, brightening up to its edge
-    tier(1.4, 1003, 1042, 0.4, 0.9, 3); bar('1', 3.62, 1.4, 1042, 1047, W, 1.0, 2)       # the top tier under the deck
+    tier(1.8, 934, 1003, 0.3, 0.86, 4); bar('1', 3.62, 1.8, 1003, 1008, W, 1.0, 2)          # the next tier, brightening up to its edge
+    tier(1.4, 1012, 1044, 0.4, 0.9, 3); bar('1', 3.62, 1.4, 1044, 1049, W, 1.0, 2)       # the top tier under the deck
     bar('1', 3.62, 0.95, 1050, 1056, W, 0.95, 2)                                          # the 86th-floor deck band
     bar('1', 3.62, 0.52, 1058, 1236, W, 0.34, 2, 0.16)                                    # the mooring mast's faces
     for dx_ in (-0.15, 0.0, 0.15): bar('1', 3.62, 0.05, 1060, 1232, W, 0.82, 2, 0.03, dx_ * (1 - 0.0))   # its three lit ribs
@@ -753,11 +757,11 @@ def lights(shift):
     CHW = '255,226,178'
     glow('1', 4.01, 880, 1.4, 3.2, CHW, 0.32)
     bar('1', 4.01, 1.6, 768, 779, CHW, 0.42)
-    for w_, a_, b_, n_ in ((1.4, 780, 830, 7), (1.2, 830, 870, 6), (1.0, 870, 900, 5), (0.75, 900, 925, 4), (0.5, 925, 945, 3)):
-        hh = b_ - a_; th = hh * 0.36
+    for w_, a_, b_, n_ in ((1.4, 780, 836, 7), (1.2, 812, 874, 6), (1.0, 850, 904, 5), (0.75, 884, 928, 4), (0.5, 912, 948, 3)):   # the crown's tiers (see the structure): triangles just under each arch
+        hh = b_ - a_; th = 15 if w_ > 0.6 else 12
         for t_ in range(n_):
-            ang = math.pi * (0.12 + 0.76 * (t_ + 0.5) / n_); dx_ = -math.cos(ang) * w_ * 0.4; base = a_ + hh * 0.12 + math.sin(ang) * hh * 0.34
-            bar('1', 4.01, min(0.12, w_ * 0.11), base, base + th, CHW, 0.95, None, 0.006, dx_)
+            u = -0.8 + 1.6 * (t_ + 0.5) / n_; top = b_ - hh * 0.85 * (1 - math.sqrt(max(0.0, 1 - u * u))) - 4
+            bar('1', 4.01, min(0.12, w_ * 0.11), top - th, top, CHW, 0.95, None, 0.006, u * w_ / 2)
     for h_, pr in ((952, 2), (970, 2), (988, 1), (1004, 1)):
         for t_ in range(pr): bar('1', 4.01, 0.06, h_, h_ + 10, CHW, 0.85, None, 0.004, (t_ - (pr - 1) / 2) * 0.12)
     bar('1', 4.01, 0.05, 1012, 1040, CHW, 0.35, None, 0.01)
