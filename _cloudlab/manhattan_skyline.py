@@ -294,7 +294,8 @@ box(1.05, 1.8, 433)                                   # Confucius Plaza
 box(3.03, 0.8, 618)                                   # One Madison
 stack(3.07, [(1.4, 500)]); taper(3.07, 1.4, 500, 0.3, 660, mt='MB'); spire(3.07, 660, 700, 0.18)            # the Met Life clock tower
 box(3.12, 0.9, 777)                                   # Madison Square Park Tower
-stack(3.22, [(1.6, 480)]); taper(3.22, 1.6, 480, 0.2, 615, mt='GD')                                         # New York Life's gold pyramid
+stack(3.22, [(2.6, 330), (1.6, 488)]); taper(3.22, 1.42, 488, 0.32, 572, mt='GD'); box(3.22, 0.3, 590); taper(3.22, 0.28, 590, 0.03, 615, mt='GD')   # New York Life (user 2026-12-05 photos): the wide lower block, the tower, its gold pyramid, the Gothic lantern and its gilded spirelet
+for u_ in (-0.68, 0.0, 0.68): taper(3.22 + u_ / 39.0, 0.2, 488, 0.02, 512, mt='GD')                                # the gilded pinnacles at its corners and the middle of the face
 stack(3.62, [(4.0, 90), (3.3, 300), (2.6, 380), (2.15, 930), (1.8, 1010), (1.4, 1050)]); [crown(3.62, w_, 1050, h_, 'AL') for w_, h_ in ((0.95, 1056), (0.64, 1090), (0.58, 1130), (0.5, 1170), (0.42, 1205), (0.34, 1232), (0.4, 1246))]   # the 86th-floor deck, the mooring mast tapering smoothly, and its round lantern cap at the top (the photos); spire(3.62, 1250, 1454, 0.36, sides=0.62)   # the Empire State Building
 taper(3.95, 2.8, 0, 1.2, 1300, lean=0.4); spire(3.95, 1300, 1401, 0.3, sides=0.4)                             # One Vanderbilt
 stack(4.01, [(1.6, 780)]); [crown(4.01, w_, h0_, h_, 'NI', arch=0.85) for w_, h0_, h_ in ((1.4, 780, 836), (1.2, 812, 874), (1.0, 850, 904), (0.75, 884, 928), (0.5, 912, 948))]   # each tier an arch (the photos); spire(4.01, 945, 1046, 0.3, sides=0.3)   # the Chrysler Building
@@ -739,10 +740,18 @@ def lights(shift):
         y0, y1 = Y(h0), Y(h1); dx, dy = x1 - x0, y1 - y0; L = math.hypot(dx, dy) or 1; nx, ny = -dy / L * t / 2, dx / L * t / 2
         pts = [(x0 + nx, y0 + ny), (x1 + nx, y1 + ny), (x1 - nx, y1 - ny), (x0 - nx, y0 - ny)]
         out.append('<polygon data-nl="%s,%s" points="%s" fill="none"/>' % (col, a, ' '.join('%s,%s' % (f(x + shift), f(y)) for x, y in pts)))
-    seg('0', 3.55, -1.25, 1266, 1.25, 1150, 0.09, W, 0.95)      # the slanted roof edge
-    seg('0', 3.55, -1.21, 1266, -1.21, 1150, 0.08, W, 0.85)     # the tall corner
-    seg('0', 3.55, -1.25, 1152, 1.25, 1152, 0.08, W, 0.8)       # the foot of the slope: the triangle closes
-    seg('0', 3.55, -1.25, 1101, -1.9, 1101, 0.07, W, 0.75)      # the Edge deck's glass rim, out from the side
+    # (12-05, "improve this triangle further, it looks cheap": an even white outline is a drawing, not a building. The crown is a glass frame: the slanted edge is a fine bright
+    #  line, the corner and foot fainter; inside it the frame's fins catch a little light; the glass holds a faint glow, stronger toward the lit top edge; the Edge's rim fine)
+    for k_ in range(5):   # the glass's faint glow, thickest just under the slanted edge
+        ua = -1.21 + 2.42 * k_ / 5; ub = -1.21 + 2.42 * (k_ + 1) / 5; ha = 1266 - (1266 - 1152) * (ua + 1.25) / 2.5; hb = 1266 - (1266 - 1152) * (ub + 1.25) / 2.5
+        bar('0', 3.55, 2.42 / 5, 1153, min(ha, hb) - 2, CW, 0.07, None, None, (ua + ub) / 2)
+    for k_ in range(1, 6):   # the frame's fins
+        u = -1.21 + 2.42 * k_ / 6; top = 1266 - (1266 - 1152) * (u + 1.25) / 2.5
+        if top > 1158: seg('0', 3.55, u, 1153, u, top - 1, 0.025, CW, 0.22)
+    seg('0', 3.55, -1.25, 1266, 1.25, 1150, 0.045, '255,250,240', 1.0)   # the slanted edge
+    seg('0', 3.55, -1.22, 1266, -1.22, 1152, 0.035, CW, 0.55)            # the tall corner
+    seg('0', 3.55, -1.25, 1152, 1.25, 1152, 0.035, CW, 0.45)             # the foot of the slope
+    seg('0', 3.55, -1.25, 1101, -1.8, 1101, 0.03, CW, 0.55)              # the Edge's glass rim
     # One World Trade Center: the spire lit white-blue its whole height, a white beacon turning at the tip, red obstruction lights on the rings, the parapet a line of light
     OWB = '84,146,255'   # (user 2026-12-05: "the WTC buildings tower should be blue") the spire, its glow and the parapet in blue; the beacon at the tip a small white point
     glow('0', 0.58, 1540, 1.0, 4.2, OWB, 0.3); bar('0', 0.58, 0.16, 1434, 1550, OWB, 0.6); bar('0', 0.58, 0.13, 1550, 1660, OWB, 0.42); bar('0', 0.58, 0.1, 1660, 1776, OWB, 0.28); bar('0', 0.58, 2.9, 1362, 1370, OWB, 0.5); dot('0', 0.58, 1410, RED, 0.08, -0.3); dot('0', 0.58, 1410, RED, 0.08, 0.3); dot('0', 0.58, 1778, '255,255,255', 0.12)
@@ -797,7 +806,18 @@ def lights(shift):
     # One Worldwide Plaza: the glass point of its pyramid glowing
     glow('0', 4.36, 765, 0.8, 1.4, W, 0.6); bar('0', 4.36, 0.5, 740, 778, W, 0.8, None, 0.12)
     # New York Life and the Helmsley Building: gilded tops lit gold
-    glow('1', 3.22, 550, 1.5, 2.6, GOLD, 0.5); bar('1', 3.22, 1.6, 480, 615, GOLD, 0.8, None, 0.2)
+    # New York Life at night (user's photos): the pyramid floodlit gold, one face brighter than the other and brightest at its foot; the top floors' arcade of arched windows a
+    #  band of gold light under it; the corner pinnacles and the lantern lit; the spirelet a thin gold line
+    NYG, NYG2 = '255,196,92', '255,214,140'
+    glow('1', 3.22, 520, 1.4, 2.2, GOLD, 0.45)
+    for k_ in range(4):
+        h_a, h_b = 488 + 84 * k_ / 4, 488 + 84 * (k_ + 1) / 4; wa_, wb_ = 1.42 + (0.32 - 1.42) * k_ / 4, 1.42 + (0.32 - 1.42) * (k_ + 1) / 4
+        bar('1', 3.22, wa_ / 2, h_a, h_b, NYG, round(0.92 - 0.12 * k_, 2), None, wb_ / 2, -wa_ / 4 + (wa_ - wb_) / 4 * 0)   # the lit face (left half)
+        bar('1', 3.22, wa_ / 2, h_a, h_b, NYG, round(0.62 - 0.1 * k_, 2), None, wb_ / 2, wa_ / 4)                           # the face turned from the light
+    bar('1', 3.22, 1.5, 470, 486, NYG2, 0.9)                                                     # the arcade band under the pyramid
+    for u_ in (-0.5, -0.25, 0.0, 0.25, 0.5): bar('1', 3.22, 0.12, 452, 466, NYG2, 0.7, None, 0.12, u_)   # the tall arched windows of the floors below it
+    for u_ in (-0.68, 0.0, 0.68): bar('1', 3.22, 0.18, 488, 510, NYG, 0.85, None, 0.02, u_)       # the pinnacles
+    bar('1', 3.22, 0.3, 574, 590, NYG2, 0.85); bar('1', 3.22, 0.05, 590, 614, NYG, 0.8, None, 0.01)   # the lantern and the spirelet
     glow('1', 4.17, 525, 1.0, 1.8, GOLD, 0.45); bar('1', 4.17, 0.9, 480, 565, GOLD, 0.75, None, 0.2)
     # the Met Life clock tower: the top in white, the cupola gold, the clock face
     bar('1', 3.07, 1.4, 500, 660, W, 0.5, None, 0.3); bar('1', 3.07, 0.2, 660, 700, W, 0.95); dot('1', 3.07, 445, W, 0.3)
