@@ -577,7 +577,7 @@ def bridges(shift):
         for cx, b, S in ((fx, fb, 1.0), (nx, nb, NS)):
             steel, stone, br, H, dk = tower(kind, cx, b, S); tw.append((H, dk))
             for q in steel: P['f'] += ' ' + poly(q, shift)
-            G['f'] += ' ' + ' '.join(poly(q, shift) for q in stone) if stone else ''
+            Gs = acc('XS') if kind == 'B' else G; Gs['f'] += ' ' + ' '.join(poly(q, shift) for q in stone) if stone else ''   # the Brooklyn's towers are granite (XS); the others' piers stone
             for x1, y1, x2, y2 in br: (G if kind == 'B' else P)['m' if kind != 'B' else 't'] += ' M%s %s L%s %s' % (f(x1 + shift), f(y1), f(x2 + shift), f(y2))
         (Hf, df), (Hn, dn) = tw
         fy, ny = fb - Hf, nb - Hn; dfy, dny = fb - df, nb - dn; mxp, myp = (fx + nx) / 2, (dfy + dny) / 2 - 0.25; cyc = 2 * myp - (fy + ny) / 2
@@ -672,7 +672,7 @@ def bridges(shift):
     out = ''
     cabg = A.pop('RG')['f'].strip()
     out += '<g class="gh-mv" style="--dx:%s;--dy:%s;--dur:70s;--st:70">%s</g>' % (f((t1[0] - t0[0]) * 0.8), f((t1[1] - t0[1]) * 0.8), elm('RG', cabg))   # the cabin rides its cable, there and back
-    for key in ('GR', 'XQ', 'XB', 'XM', 'XW'):
+    for key in ('GR', 'XS', 'XQ', 'XB', 'XM', 'XW'):
         if key in A: out += elm(key, A[key]['f'].strip()) + ell(key, A[key]['l'].strip(), 0.36) + ell(key, A[key]['m'].strip(), 0.2) + ell(key, A[key]['t'].strip(), 0.12)
     return out
 
