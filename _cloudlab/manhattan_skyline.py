@@ -1,3 +1,4 @@
+import math
 #!/usr/bin/env python3
 """MANHATTAN FROM THE EAST (user 2026-12-05: "improve the city skyline to accurately resemble the manhattan skyline looking at it from the east";
 then "improve the shaping further, we're going to work on structure and sizing/positioning of the skyline first").
@@ -698,7 +699,7 @@ def extras(shift):
         y = BASE - wr.uniform(0.5, hu - 0.9)
         out.append('<rect x="%s" y="%s" width="%s" height="0.5" fill="none"/>' % (f(x + shift), f(y), f(wr.choice([0.45, 0.5, 0.6, 0.8]))))
     for mi, tip in ((0.58, 1776), (3.62, 1454), (3.95, 1401), (4.01, 1046), (4.045, 1200), (4.84, 1550), (4.70, 1396), (4.30, 1388), (3.93, 1046), (3.985, 1118)):
-        out.append('<circle cx="%s" cy="%s" r="0.38" fill="none"/>' % (f(X(mi) + shift), f(BASE - tip / FPU - 0.25)))
+        out.append('<circle cx="%s" cy="%s" r="0.14" fill="none"/>' % (f(X(mi) + shift), f(BASE - tip / FPU - 0.25)))
     return ''.join(out)
 def lights(shift):
     """THE TOWERS' OWN NIGHT LIGHTING (user 2026-12-05: "lets improve the skyscrapers antennas and colored lights, a lot of these have unique details and colors, i want them to be
@@ -724,7 +725,7 @@ def lights(shift):
         if occ(d, c) > h: return
         out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (col, f(c + shift), f(Y(h)), f(r), f(r)))
     # One World Trade Center: the spire lit white-blue its whole height, a white beacon turning at the tip, red obstruction lights on the rings, the parapet a line of light
-    glow('0', 0.58, 1540, 1.0, 4.2, CW, 0.3); bar('0', 0.58, 0.16, 1434, 1550, CW, 0.6); bar('0', 0.58, 0.13, 1550, 1660, CW, 0.42); bar('0', 0.58, 0.1, 1660, 1776, CW, 0.28); bar('0', 0.58, 2.9, 1362, 1370, CW, 0.5); dot('0', 0.58, 1410, RED, 0.16, -0.3); dot('0', 0.58, 1410, RED, 0.16, 0.3); dot('0', 0.58, 1778, '255,255,255', 0.34)
+    glow('0', 0.58, 1540, 1.0, 4.2, CW, 0.3); bar('0', 0.58, 0.16, 1434, 1550, CW, 0.6); bar('0', 0.58, 0.13, 1550, 1660, CW, 0.42); bar('0', 0.58, 0.1, 1660, 1776, CW, 0.28); bar('0', 0.58, 2.9, 1362, 1370, CW, 0.5); dot('0', 0.58, 1410, RED, 0.08, -0.3); dot('0', 0.58, 1410, RED, 0.08, 0.3); dot('0', 0.58, 1778, '255,255,255', 0.34)
     # the Empire State Building: the top thirty floors floodlit in its signature white, brighter up each setback, the mast lit; off at 2 AM
     # (as photographed from the east at night, user 2026-12-05: the light is the upper setbacks, in two bright blocks with a dark band between, and the tapered mooring mast
     #  above them glowing on its ribs; the antenna over the mast is a thin dark line with a few small lights, not a lit column -- "we use too much white in the antenna")
@@ -746,18 +747,27 @@ def lights(shift):
     bar('1', 3.62, 0.24, 1234, 1244, W, 1.0, 2)                                           # the ring at the mast's top
     bar('1', 3.62, 0.05, 1246, 1320, W, 0.4, 2, 0.03)                                     # the antenna's foot, lit; above it dark
     for h_ in (1300, 1360, 1420): dot('1', 3.62, h_, W, 0.07)          # the antenna: three small lights on a thin line
-    # the Chrysler Building: the crown's rows of triangular windows, cool white, one arch inside the next, and the needle
-    glow('1', 4.01, 880, 1.5, 3.4, W, 0.4)
-    for w_, a_, b_ in ((1.4, 780, 830), (1.2, 830, 870), (1.0, 870, 900), (0.75, 900, 925), (0.5, 925, 945)):
-        for sx in (-1, 1): bar('1', 4.01, 0.16, a_ + 6, b_ - 4, W, 0.95, None, 0.1, sx * w_ * 0.3)
-    bar('1', 4.01, 0.12, 945, 1040, W, 0.6)
+    # the Chrysler Building (user 2026-12-05, two night photos: "its very specific"): the crown is seven stacked sunburst arches, each a row of TRIANGULAR windows lit warm
+    #  from inside, the triangles set along the curve of the arch (higher at its middle) and pointing up; fewer per row going up (7, 6, 5, 4, 3), then pairs and single lights up
+    #  the needle; a floodlit band on the setback under the crown. Warm, not cool white.
+    CHW = '255,226,178'
+    glow('1', 4.01, 880, 1.4, 3.2, CHW, 0.32)
+    bar('1', 4.01, 1.6, 768, 779, CHW, 0.42)
+    for w_, a_, b_, n_ in ((1.4, 780, 830, 7), (1.2, 830, 870, 6), (1.0, 870, 900, 5), (0.75, 900, 925, 4), (0.5, 925, 945, 3)):
+        hh = b_ - a_; th = hh * 0.36
+        for t_ in range(n_):
+            ang = math.pi * (0.12 + 0.76 * (t_ + 0.5) / n_); dx_ = -math.cos(ang) * w_ * 0.4; base = a_ + hh * 0.12 + math.sin(ang) * hh * 0.34
+            bar('1', 4.01, min(0.12, w_ * 0.11), base, base + th, CHW, 0.95, None, 0.006, dx_)
+    for h_, pr in ((952, 2), (970, 2), (988, 1), (1004, 1)):
+        for t_ in range(pr): bar('1', 4.01, 0.06, h_, h_ + 10, CHW, 0.85, None, 0.004, (t_ - (pr - 1) / 2) * 0.12)
+    bar('1', 4.01, 0.05, 1012, 1040, CHW, 0.35, None, 0.01)
     # One Vanderbilt: the crown and spire in white
     glow('1', 3.95, 1300, 1.3, 3.6, W, 0.5); bar('1', 3.95, 0.14, 1300, 1401, W, 0.9)
     # the Bank of America Tower: the faceted spire, lit white
     glow('0', 4.045, 1080, 0.9, 3.4, CW, 0.45); bar('0', 4.045, 0.14, 950, 1200, CW, 0.9)
     # 4 Times Square and the Times Building: working masts, unlit, red obstruction lights up them
-    for h_ in (880, 960, 1040): dot('0', 3.985, h_, RED, 0.15)
-    for h_ in (850, 950): dot('0', 3.93, h_, RED, 0.13)
+    for h_ in (880, 960, 1040): dot('0', 3.985, h_, RED, 0.08)
+    for h_ in (850, 950): dot('0', 3.93, h_, RED, 0.08)
     # 432 Park Avenue: the open mechanical floors, a band of white every twelve stories
     for h_ in (310, 480, 650, 820, 990, 1160, 1330): bar('1', 4.70, 1.3, h_, h_ + 14, W, 0.75)
     # Central Park Tower and 111 West 57th: a lit top and a lit feathered crown
@@ -786,7 +796,7 @@ def lights(shift):
     for x, y, kd, col, sz in sorted(BL, key=lambda b: 0 if b[2] == 'f' else 1):          # the floodlight glows first, the lamps over them
         if not (0 <= x <= 220): continue
         if kd == 'f': out.append('<ellipse data-nlg="%s,%s" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (col, sz[2], f(x + shift), f(y), f(sz[0]), f(sz[1])))
-        elif kd == 'r': out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (RED, f(x + shift), f(y), f(sz), f(sz)))
+        elif kd == 'r': out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (RED, f(x + shift), f(y), f(min(sz, 0.1)), f(min(sz, 0.1))))
         else: out.append('<ellipse data-nl="%s,%s" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (col, {'n': 0.95, 'n2': 0.6, 'd': 0.8}[kd], f(x + shift), f(y), f(sz), f(sz)))
     return ''.join(out)
 def trains(shift):
