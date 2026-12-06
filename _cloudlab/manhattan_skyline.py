@@ -810,10 +810,14 @@ def lights(shift):
     #  band of gold light under it; the corner pinnacles and the lantern lit; the spirelet a thin gold line
     NYG, NYG2 = '255,196,92', '255,214,140'
     glow('1', 3.22, 520, 1.4, 2.2, GOLD, 0.45)
-    for k_ in range(4):
-        h_a, h_b = 488 + 84 * k_ / 4, 488 + 84 * (k_ + 1) / 4; wa_, wb_ = 1.42 + (0.32 - 1.42) * k_ / 4, 1.42 + (0.32 - 1.42) * (k_ + 1) / 4
-        bar('1', 3.22, wa_ / 2, h_a, h_b, NYG, round(0.92 - 0.12 * k_, 2), None, wb_ / 2, -wa_ / 4 + (wa_ - wb_) / 4 * 0)   # the lit face (left half)
-        bar('1', 3.22, wa_ / 2, h_a, h_b, NYG, round(0.62 - 0.1 * k_, 2), None, wb_ / 2, wa_ / 4)                           # the face turned from the light
+    def quad(d, mi, pts, col, a):   # a lit surface given as (u, h) corners: u in width units from the building's center
+        k = WF(mi); c = X(mi)
+        if min(h for _, h in pts) < max(occ(d, c + u * k) for u, _ in pts) + 4: return
+        out.append('<polygon data-nl="%s,%s" points="%s" fill="none"/>' % (col, a, ' '.join('%s,%s' % (f(c + u * k + shift), f(Y(h))) for u, h in pts)))
+    for k_ in range(4):   # the two faces of the pyramid we see, each in four bands: brightest at the foot where the floodlights stand
+        ta, tb = k_ / 4, (k_ + 1) / 4; ha, hb = 488 + 84 * ta, 488 + 84 * tb; wa, wb = 0.71 + (0.16 - 0.71) * ta, 0.71 + (0.16 - 0.71) * tb
+        quad('1', 3.22, [(-wa, ha), (0, ha), (0, hb), (-wb, hb)], NYG, round(0.92 - 0.1 * k_, 2))   # the face toward the light
+        quad('1', 3.22, [(0, ha), (wa, ha), (wb, hb), (0, hb)], NYG, round(0.6 - 0.08 * k_, 2))     # the face turned from it
     bar('1', 3.22, 1.5, 470, 486, NYG2, 0.9)                                                     # the arcade band under the pyramid
     for u_ in (-0.5, -0.25, 0.0, 0.25, 0.5): bar('1', 3.22, 0.12, 452, 466, NYG2, 0.7, None, 0.12, u_)   # the tall arched windows of the floors below it
     for u_ in (-0.68, 0.0, 0.68): bar('1', 3.22, 0.18, 488, 510, NYG, 0.85, None, 0.02, u_)       # the pinnacles
