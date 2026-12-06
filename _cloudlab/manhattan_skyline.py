@@ -751,7 +751,7 @@ def lights(shift):
         if lo >= h1: return
         wa, wb = w * k, (w if w1 is None else w1) * k; wa = wa + (wb - wa) * (lo - h0) / (h1 - h0)
         pts = [(c - wa / 2, Y(lo)), (c - wb / 2, Y(h1)), (c + wb / 2, Y(h1)), (c + wa / 2, Y(lo))]
-        out.append('<polygon data-nl="%s,%s"%s%s points="%s" fill="none"/>' % (col, a, ' data-off="%s"' % off if off else '', ' data-esb="%d"' % (0 if h0 < 1000 else 1 if h0 < 1050 else 2) if abs(mi - 3.62) < 0.001 else '', ' '.join('%s,%s' % (f(x + shift), f(y)) for x, y in pts)))
+        out.append('<polygon data-nl="%s,%s"%s%s points="%s" fill="none"/>' % (col, a, ' data-off="%s"' % off if off else '', ' data-esb="%d"' % (0 if h0 < 1000 else 1 if h0 < 1050 else 2) if abs(mi - 3.62) < 0.001 else ' data-owt="%d"' % (0 if h0 < 1550 else 1 if h0 < 1660 else 2) if abs(mi - 0.58) < 0.001 else '', ' '.join('%s,%s' % (f(x + shift), f(y)) for x, y in pts)))
     def glow(d, mi, h, rx, ry, col, a, off=None):
         # (user 2026-12-05: "improve the oval lighting at the top of buildings") the glows were tall ovals hanging in the sky; light spilling off a lit top is a low, tight
         # halo that sits ON the building: narrower, no taller than about twice its width, centered a little below the lit part, and fainter
@@ -789,7 +789,7 @@ def lights(shift):
     seg('0', 3.55, P3[0], P3[1], P2[0], P2[1], 0.1, BLU, 0.95)     # the right arm, blue
     seg('0', 3.55, -1.25, 1101, -1.8, 1101, 0.03, CW, 0.55)              # the Edge's glass rim
     # One World Trade Center: the spire lit white-blue its whole height, a white beacon turning at the tip, red obstruction lights on the rings, the parapet a line of light
-    OWB = '84,146,255'   # (user 2026-12-05: "the WTC buildings tower should be blue") the spire, its glow and the parapet in blue; the beacon at the tip a small white point
+    OWB = CW   # its usual white (user 2026-12-05: "keep wtc white normally"); on the state's announced landmark nights the page paints the spire's parts (data-owt) in that night's colors
     glow('0', 0.58, 1540, 1.0, 4.2, OWB, 0.3); bar('0', 0.58, 0.16, 1434, 1550, OWB, 0.6); bar('0', 0.58, 0.13, 1550, 1660, OWB, 0.42); bar('0', 0.58, 0.1, 1660, 1776, OWB, 0.28); bar('0', 0.58, 2.9, 1362, 1370, OWB, 0.5); dot('0', 0.58, 1410, RED, 0.08, -0.3); dot('0', 0.58, 1410, RED, 0.08, 0.3); dot('0', 0.58, 1778, '255,255,255', 0.12)
     # the Empire State Building: the top thirty floors floodlit in its signature white, brighter up each setback, the mast lit; off at 2 AM
     # (as photographed from the east at night, user 2026-12-05: the light is the upper setbacks, in two bright blocks with a dark band between, and the tapered mooring mast
