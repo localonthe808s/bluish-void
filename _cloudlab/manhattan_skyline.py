@@ -731,6 +731,18 @@ def lights(shift):
         c = X(mi) + dx
         if occ(d, c) > h: return
         out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (col, f(c + shift), f(Y(h)), f(r), f(r)))
+    # 30 Hudson Yards (user 2026-12-05, a rendering of Hudson Yards at night: "this is this one"): its slanted crown is an open frame lit white, a triangle -- the slanted roof
+    #  edge, the tall corner, and the line across the foot of the slope -- and the Edge deck juts from its side with its glass rim lit
+    def seg(d, mi, u0, h0, u1, h1, t, col, a):
+        k = WF(mi); c = X(mi); x0, x1 = c + u0 * k, c + u1 * k
+        if min(h0, h1) < max(occ(d, x0), occ(d, x1)) + 4: return
+        y0, y1 = Y(h0), Y(h1); dx, dy = x1 - x0, y1 - y0; L = math.hypot(dx, dy) or 1; nx, ny = -dy / L * t / 2, dx / L * t / 2
+        pts = [(x0 + nx, y0 + ny), (x1 + nx, y1 + ny), (x1 - nx, y1 - ny), (x0 - nx, y0 - ny)]
+        out.append('<polygon data-nl="%s,%s" points="%s" fill="none"/>' % (col, a, ' '.join('%s,%s' % (f(x + shift), f(y)) for x, y in pts)))
+    seg('0', 3.55, -1.25, 1266, 1.25, 1150, 0.09, W, 0.95)      # the slanted roof edge
+    seg('0', 3.55, -1.21, 1266, -1.21, 1150, 0.08, W, 0.85)     # the tall corner
+    seg('0', 3.55, -1.25, 1152, 1.25, 1152, 0.08, W, 0.8)       # the foot of the slope: the triangle closes
+    seg('0', 3.55, -1.25, 1101, -1.9, 1101, 0.07, W, 0.75)      # the Edge deck's glass rim, out from the side
     # One World Trade Center: the spire lit white-blue its whole height, a white beacon turning at the tip, red obstruction lights on the rings, the parapet a line of light
     OWB = '84,146,255'   # (user 2026-12-05: "the WTC buildings tower should be blue") the spire, its glow and the parapet in blue; the beacon at the tip a small white point
     glow('0', 0.58, 1540, 1.0, 4.2, OWB, 0.3); bar('0', 0.58, 0.16, 1434, 1550, OWB, 0.6); bar('0', 0.58, 0.13, 1550, 1660, OWB, 0.42); bar('0', 0.58, 0.1, 1660, 1776, OWB, 0.28); bar('0', 0.58, 2.9, 1362, 1370, OWB, 0.5); dot('0', 0.58, 1410, RED, 0.08, -0.3); dot('0', 0.58, 1410, RED, 0.08, 0.3); dot('0', 0.58, 1778, '255,255,255', 0.12)
