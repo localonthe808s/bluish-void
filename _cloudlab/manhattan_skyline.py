@@ -326,6 +326,13 @@ D = '2'
 fill(-0.03, 0.70, 180, 420, mats=(('RB', 0.3), ('G', 0.26), ('BB', 0.2), ('GR', 0.14), ('LS', 0.1)))   # South Street, the Seaport's blocks
 fill(0.70, 2.55, 120, 215, 1.4, 2.6, mats=(('RB', 0.62), ('BR', 0.26), ('BB', 0.12)))   # the river-front housing: Smith, LaGuardia, Baruch, Wald, Riis, slab after slab
 fill(2.55, 3.00, 120, 135, 1.6, 2.2, mats=(('RB', 1.0),))  # Stuyvesant Town and Peter Cooper Village: one height, block after block
+# THE EAST RIVER GENERATING STATION (user 2026-12-05, a photo from the river: "same here"): Con Edison's plant on the FDR at 14th Street: brick halls and a pale turbine
+#  house, and four tan concrete stacks with sooty dark tops, the two to the north the tallest. (Heights read off the photo against the ~150-ft halls; approximate.)
+for mi_, w_, h_, m_ in ((2.40, 2.6, 110, 'RB'), (2.44, 2.2, 150, 'RB'), (2.48, 1.6, 120, 'SG'), (2.52, 2.4, 140, 'RB')): box(mi_, w_, h_, 'p', m_)
+ER_STACKS = ((2.425, 300), (2.45, 310), (2.485, 350), (2.51, 360))
+for mi_, h_ in ER_STACKS:
+    c_ = X(mi_); w_ = 0.42 * WF(mi_); put(c_ - w_ / 2, c_ + w_ / 2, lambda q, h_=h_: h_)
+    crown(mi_, 0.42, 120, h_ - 22, 'ST', 'n'); crown(mi_, 0.42, h_ - 22, h_, 'SK', 'n')
 fill(3.00, 3.90, 170, 330, mats=(('RB', 0.3), ('WB', 0.26), ('BB', 0.22), ('BR', 0.12), ('G', 0.1)))   # Kips Bay, the First Avenue hospitals' low wings
 fill(3.90, 4.20, 200, 330)             # Tudor City and the UN's lawn (kept low, so the Secretariat stands clear)
 fill(4.20, 4.95, 260, 480, mats=(('BB', 0.3), ('WB', 0.26), ('RB', 0.2), ('LS', 0.14), ('G', 0.1)))   # Beekman and Sutton Place
@@ -694,6 +701,18 @@ stack(5.19, [(0.7 * RS, 40 * RS)], 'p'); spire(5.19, 40 * RS, 95 * RS, 0.16)    
 rbox(5.25, 3.4, 110, 'h'); rbox(5.32, 1.6, 190, 'p'); rbox(5.40, 3.0, 120, 'h'); rbox(5.48, 1.4, 180, 'p')  # Eastwood, Westview, Island House, Rivercross
 rbox(5.60, 2.6, 60, 'h')                               # Motorgate
 stack(5.74, [(2.4 * RS, 60 * RS), (0.9 * RS, 95 * RS)], 'p'); taper(5.74, 0.9 * RS, 95 * RS, 0.2 * RS, 125 * RS)   # the Octagon and its dome
+# RAVENSWOOD (user 2026-12-05: "i think theres a building here that should be the electric plant"): the Ravenswood Generating Station on the Queens shore just north of the
+#  Queensboro, nearer than Roosevelt Island, so drawn larger. Gray boiler houses and turbine halls, and its stacks: three tall ones banded red and white at the top, the fourth
+#  shorter; red obstruction lights on each at night. (Heights from photos against the 150-ft boiler house; approximate.)
+RV = RS * 1.2
+for mi_, w_, h_ in ((5.13, 3.0, 120), (5.19, 2.4, 165), (5.25, 2.2, 150), (5.31, 2.6, 135), (5.37, 1.8, 95)): box(mi_, w_ * RV, h_ * RV, 'h', 'SG')
+RV_STACKS = ((5.16, 330), (5.215, 420), (5.27, 455), (5.325, 490))
+for mi_, h_ in RV_STACKS:
+    c_ = X(mi_); w_ = 0.26 * RV * WF(mi_); put(c_ - w_ / 2, c_ + w_ / 2, lambda q, h_=h_: h_ * RV)
+    bands = 5 if h_ > 400 else 3; bh = h_ * 0.075
+    for b_ in range(bands):   # the bands from the top down: red, white, red ...
+        h1_ = h_ - b_ * bh; crown(mi_, 0.26 * RV, (h1_ - bh) * RV, h1_ * RV, 'SR' if b_ % 2 == 0 else 'SW', 'n')
+    crown(mi_, 0.26 * RV, 150 * RV, (h_ - bands * bh) * RV, 'SW', 'n')
 
 # ---- the lit windows and the red beacons (shown by the page only when the sun is down: window._ghCleanSky lights the skyline) ----
 def extras(shift):
@@ -835,6 +854,9 @@ def lights(shift):
     glow('1', 0.33, 850, 1.3, 2.2, GREEN, 0.45); bar('1', 0.33, 1.6, 800, 900, GREEN, 0.6, None, 0.2); bar('1', 0.33, 0.1, 900, 927, W, 0.8)
     bar('1', 0.38, 0.8, 850, 880, W, 0.75); bar('1', 0.38, 0.1, 880, 952, W, 0.8)
     # the Citigroup Center: the edge of its slanted roof; the MetLife Building's sign; the Bloomberg Tower's band
+    for mi_, h_ in ER_STACKS: out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="0.08" ry="0.08" fill="none"/>' % (RED, f(X(mi_) + shift), f(BASE + sh(X(mi_)) - (h_ - 4) / FPU)))   # the East River station's stacks: a red light at each top
+    for mi_, h_ in RV_STACKS:   # Ravenswood's stacks: a red light at the top and one two-thirds up
+        for hh_ in (h_, h_ * 0.66): out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="0.09" ry="0.09" fill="none"/>' % (RED, f(X(mi_) + shift), f(RI_BASE - hh_ * RV / FPU - 0.05)))
     # the Citigroup Center at night (photos): the whole slanted crown floodlit white, brightest along its top edge, the solid band under it lit too; the ribbon floors below glow
     quad('1', 4.53, [(-1.1, 764), (1.1, 764), (1.1, 905), (-1.1, 795)], '236,242,250', 0.5)
     quad('1', 4.53, [(-1.1, 795), (1.1, 905), (1.1, 915), (-1.1, 800)], '250,252,255', 0.95)   # the lit top edge of the slope
