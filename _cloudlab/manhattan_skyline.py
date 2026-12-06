@@ -712,6 +712,9 @@ stack(5.19, [(0.7 * RS, 40 * RS)], 'p'); spire(5.19, 40 * RS, 95 * RS, 0.16)    
 rbox(5.25, 3.4, 110, 'h'); rbox(5.32, 1.6, 190, 'p'); rbox(5.40, 3.0, 120, 'h'); rbox(5.48, 1.4, 180, 'p')  # Eastwood, Westview, Island House, Rivercross
 rbox(5.60, 2.6, 60, 'h')                               # Motorgate
 stack(5.74, [(2.4 * RS, 60 * RS), (0.9 * RS, 95 * RS)], 'p'); taper(5.74, 0.9 * RS, 95 * RS, 0.2 * RS, 125 * RS)   # the Octagon and its dome
+# THE ROOSEVELT ISLAND LIGHTHOUSE (2026-12-06): the 50-ft gray stone tower at the island's north tip, one of the State's landmarks; on nights the Governor lights
+#  the landmarks its lantern takes the colors (the page reads them from sky/tonight.json, key rilh). The tip is just past the panel's edge, so it is drawn at its last stretch.
+LH_MI = 5.795; put(X(LH_MI) - 0.16 * RS * WF(LH_MI), X(LH_MI) + 0.16 * RS * WF(LH_MI), lambda q: 42 * RS); taper(LH_MI, 0.22 * RS, 42 * RS, 0.12 * RS, 54 * RS)
 # RAVENSWOOD (user 2026-12-05: "i think theres a building here that should be the electric plant"): the Ravenswood Generating Station on the Queens shore just north of the
 #  Queensboro, nearer than Roosevelt Island, so drawn larger. Gray boiler houses and turbine halls, and its stacks: three tall ones banded red and white at the top, the fourth
 #  shorter; red obstruction lights on each at night. (Heights from photos against the 150-ft boiler house; approximate.)
@@ -878,6 +881,9 @@ def lights(shift):
     bar('1', 0.38, 0.8, 850, 880, W, 0.75); bar('1', 0.38, 0.1, 880, 952, W, 0.8)
     # the Citigroup Center: the edge of its slanted roof; the MetLife Building's sign; the Bloomberg Tower's band
     for mi_, h_ in ER_STACKS: out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="0.08" ry="0.08" fill="none"/>' % (RED, f(X(mi_) + shift), f(BASE + sh(X(mi_)) - (h_ - 4) / FPU)))   # the East River station's stacks: a red light at each top
+    # the lighthouse's lantern: warm white most nights, the State's colors on its landmark nights (data-lm, read by the page)
+    out.append('<ellipse data-nlg="255,226,170,0.8" data-lm="rilh" cx="%s" cy="%s" rx="0.9" ry="0.7" fill="none"/>' % (f(X(LH_MI) + shift), f(RI_BASE - 47 * RS / FPU)))
+    out.append('<ellipse data-nl="255,236,200,1" data-lm="rilh" cx="%s" cy="%s" rx="0.12" ry="0.1" fill="none"/>' % (f(X(LH_MI) + shift), f(RI_BASE - 47 * RS / FPU)))
     for mi_, h_ in RV_STACKS:   # Ravenswood's stacks: a red light at the top and one two-thirds up
         for hh_ in (h_, h_ * 0.66): out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="0.09" ry="0.09" fill="none"/>' % (RED, f(X(mi_) + shift), f(RI_BASE - hh_ * RV / FPU - 0.05)))
     # the Citigroup Center at night (photos): the whole slanted crown floodlit white, brightest along its top edge, the solid band under it lit too; the ribbon floors below glow
@@ -952,11 +958,25 @@ if '--svg' in sys.argv:
     svg = re.sub(r'<rect data-f="(.)" ([^>]*?) fill="none"/>', lambda m: '<rect ' + m.group(2) + ' fill="url(#w' + ('g' if m.group(1) == 'q' else m.group(1)) + ')"/>', svg)
     open(out + '.svg', 'w').write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 72 224 56" width="1792" height="448"><defs><pattern id="wg" patternUnits="userSpaceOnUse" width="0.5" height="0.46"><rect x="0.1" y="0.1" width="0.3" height="0.24" fill="rgba(20,28,48,.3)"/></pattern><pattern id="wv" patternUnits="userSpaceOnUse" width="0.36" height="3"><rect x="0.1" y="0" width="0.16" height="3" fill="rgba(20,28,48,.3)"/></pattern><pattern id="wh" patternUnits="userSpaceOnUse" width="3" height="0.5"><rect x="0" y="0.14" width="3" height="0.2" fill="rgba(20,28,48,.3)"/></pattern><pattern id="wp" patternUnits="userSpaceOnUse" width="0.7" height="0.62"><rect x="0.2" y="0.16" width="0.28" height="0.3" fill="rgba(20,28,48,.3)"/></pattern></defs><rect x="-10" y="60" width="240" height="70" fill="#c98a4a"/>' + svg + '</svg>')
 if '--write' in sys.argv:
-    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'index.html'); s = open(p, encoding='utf-8').read()
+    # THE SKYLINE LIVES ON THE CDN (2026-12-06, user: "lets do it all"): 876 KB of drawing in index.html went to every visitor, golden hour open or not.
+    # --write puts L and R in a file named by its own hash (sky/skyline_nyc.<hash>.json, cached for a year: a new drawing is a new name), uploads it with
+    # rclone, writes a same-named copy at the repo root for the localhost preview (gitignored: the CDN only answers bluishvoid.com), and puts only the
+    # file's name into index.html (GH_LANDSCAPES.city.src); the page fetches it when the city skyline is first shown.
+    import hashlib, json, subprocess, glob
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+    blob = json.dumps({'L': L, 'R': R}, separators=(',', ':')); hx = hashlib.sha1(blob.encode()).hexdigest()[:10]; name = 'skyline_nyc.%s.json' % hx
+    for old in glob.glob(os.path.join(root, 'skyline_nyc.*.json')): os.remove(old)
+    lp = os.path.join(root, name); open(lp, 'w', encoding='utf-8').write(blob)
+    if '--no-upload' not in sys.argv:
+        subprocess.run(['rclone', 'copyto', lp, 'r2:bluishvoid-bg/sky/' + name, '--s3-no-check-bucket', '--header-upload', 'Content-Type: application/json',
+                        '--header-upload', 'Cache-Control: public, max-age=31536000, immutable'], check=True)
+        print('uploaded sky/' + name)
+    p = os.path.join(root, 'index.html'); s = open(p, encoding='utf-8').read()
     a = s.index("    city: {\n"); b = s.index("\n    },", a)
     new = ("    city: {\n      // MANHATTAN FROM THE EAST (2026-12-05), south on the left: generated by _cloudlab/manhattan_skyline.py from each tower's place along the island and its height.\n"
-           "      // Do not edit the numbers by hand: change the script and run it with --write. Silhouettes back to front (data-depth j Jersey City, 0 west side, 1 mid-island, 2 the river's edge, w the East River, 3 Roosevelt Island),\n"
-           "      // then the window lights and beacons window._ghCleanSky turns on after dark.\n"
-           "      L: '" + L + "',\n      R: '" + R + "'")
+           "      // Do not edit by hand: change the script and run it with --write, which uploads the drawing (L and R) to the CDN as the file named here and fetched by\n"
+           "      // setGHLandscape when the city skyline is first shown. Silhouettes back to front (data-depth j, 0, 1, 2, w, 3), then the lights window._ghCleanSky turns on after dark.\n"
+           "      src: '" + name + "',\n"
+           "      L: GH_LANDSCAPES_PENDING_L,\n      R: GH_LANDSCAPES_PENDING_R")
     s = s[:a] + new + s[b:]; open(p, 'w', encoding='utf-8').write(s)
 print('L', len(L), 'R', len(R), 'tallest y', round(min(BASE - max(h) / FPU for h in zip(*profs.values())), 1), 'WTC x', round(X(0.58), 1), 'ESB x', round(X(3.62), 1), 'CPT x', round(X(4.84), 1))
