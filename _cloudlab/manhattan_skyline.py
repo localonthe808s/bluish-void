@@ -738,7 +738,7 @@ def lights(shift):
             wa = w if w1 is None else w + (w1 - w) * k_ / n; wb = w if w1 is None else w + (w1 - w) * (k_ + 1) / n
             bar('1', 3.62, wa, ha, hb, W, round(a0 + (a1 - a0) * (k_ + 0.5) / n, 2), 2, wb)
     glow('1', 3.62, 1040, 1.7, 4.6, W, 0.34, 2)
-    tier(2.15, 830, 926, 0.05, 0.42, 5); bar('1', 3.62, 2.15, 926, 931, W, 0.92, 2)      # the shaft's top, faint below, and the lit edge of the first setback
+    tier(2.15, 790, 926, 0.12, 0.78, 6); bar('1', 3.62, 2.15, 926, 931, W, 0.95, 2)      # the shaft's top floors floodlit too, fading down into the office floors (the user's dusk photos), and the lit edge of the first setback
     tier(1.8, 936, 990, 0.3, 0.86, 4); bar('1', 3.62, 1.8, 990, 995, W, 1.0, 2)          # the next tier, brightening up to its edge
     tier(1.4, 1003, 1042, 0.4, 0.9, 3); bar('1', 3.62, 1.4, 1042, 1047, W, 1.0, 2)       # the top tier under the deck
     bar('1', 3.62, 0.95, 1050, 1056, W, 0.95, 2)                                          # the 86th-floor deck band
