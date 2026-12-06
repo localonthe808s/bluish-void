@@ -773,15 +773,20 @@ def lights(shift):
         out.append('<polygon data-nl="%s,%s" points="%s" fill="none"/>' % (col, a, ' '.join('%s,%s' % (f(x + shift), f(y)) for x, y in pts)))
     # (12-05, "improve this triangle further, it looks cheap": an even white outline is a drawing, not a building. The crown is a glass frame: the slanted edge is a fine bright
     #  line, the corner and foot fainter; inside it the frame's fins catch a little light; the glass holds a faint glow, stronger toward the lit top edge; the Edge's rim fine)
-    for k_ in range(5):   # the glass's faint glow, thickest just under the slanted edge
-        ua = -1.21 + 2.42 * k_ / 5; ub = -1.21 + 2.42 * (k_ + 1) / 5; ha = 1266 - (1266 - 1152) * (ua + 1.25) / 2.5; hb = 1266 - (1266 - 1152) * (ub + 1.25) / 2.5
-        bar('0', 3.55, 2.42 / 5, 1153, min(ha, hb) - 2, CW, 0.07, None, None, (ua + ub) / 2)
-    for k_ in range(1, 6):   # the frame's fins
-        u = -1.21 + 2.42 * k_ / 6; top = 1266 - (1266 - 1152) * (u + 1.25) / 2.5
-        if top > 1158: seg('0', 3.55, u, 1153, u, top - 1, 0.025, CW, 0.22)
-    seg('0', 3.55, -1.25, 1266, 1.25, 1150, 0.045, '255,250,240', 1.0)   # the slanted edge
-    seg('0', 3.55, -1.22, 1266, -1.22, 1152, 0.035, CW, 0.55)            # the tall corner
-    seg('0', 3.55, -1.25, 1152, 1.25, 1152, 0.035, CW, 0.45)             # the foot of the slope
+    # (round 3, two night photos: "make it thicker ... it needs to look more like a V from our angle".) The crown frame is a triangle hung from the roof's slope with its point DOWN:
+    #  from here the two lower edges make a V under the slanted top. Its edges are thick bars of light, warm gold on the top and the left, blue down the right; inside, the
+    #  truss is a lattice of thin blue lines.
+    P1, P2, P3 = (-1.25, 1266), (1.25, 1150), (0.3, 1098)
+    GLD, BLU = '255,206,120', '96,150,255'
+    for t_ in (0.25, 0.5, 0.75):   # the truss lattice: lines across the triangle parallel to each edge
+        a_ = (P1[0] + (P3[0] - P1[0]) * t_, P1[1] + (P3[1] - P1[1]) * t_); b_ = (P2[0] + (P3[0] - P2[0]) * t_, P2[1] + (P3[1] - P2[1]) * t_)
+        seg('0', 3.55, a_[0], a_[1], b_[0], b_[1], 0.025, BLU, 0.4)
+        c_ = (P1[0] + (P2[0] - P1[0]) * t_, P1[1] + (P2[1] - P1[1]) * t_); seg('0', 3.55, c_[0], c_[1], P3[0] + (c_[0] - P3[0]) * 0.0, P3[1], 0.02, BLU, 0.0)
+        d_ = (P1[0] + (P2[0] - P1[0]) * t_, P1[1] + (P2[1] - P1[1]) * t_); e_ = (P1[0] + (P3[0] - P1[0]) * t_, P1[1] + (P3[1] - P1[1]) * t_); f_ = (P2[0] + (P3[0] - P2[0]) * (1 - t_), P2[1] + (P3[1] - P2[1]) * (1 - t_))
+        seg('0', 3.55, d_[0], d_[1], e_[0], e_[1], 0.02, BLU, 0.32); seg('0', 3.55, d_[0], d_[1], f_[0], f_[1], 0.02, BLU, 0.32)
+    seg('0', 3.55, P1[0], P1[1], P2[0], P2[1], 0.11, GLD, 1.0)     # the slanted top edge
+    seg('0', 3.55, P1[0], P1[1], P3[0], P3[1], 0.1, GLD, 0.95)     # the left arm of the V
+    seg('0', 3.55, P3[0], P3[1], P2[0], P2[1], 0.1, BLU, 0.95)     # the right arm, blue
     seg('0', 3.55, -1.25, 1101, -1.8, 1101, 0.03, CW, 0.55)              # the Edge's glass rim
     # One World Trade Center: the spire lit white-blue its whole height, a white beacon turning at the tip, red obstruction lights on the rings, the parapet a line of light
     OWB = '84,146,255'   # (user 2026-12-05: "the WTC buildings tower should be blue") the spire, its glow and the parapet in blue; the beacon at the tip a small white point
