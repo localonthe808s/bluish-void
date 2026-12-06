@@ -169,10 +169,10 @@ def taper(mi, w0, h0, w1, h1, lean=0.0, mt=None):    # a top narrowing from w0 a
             if -w / 2 + sh <= d <= w / 2 + sh: best = h0 + (h1 - h0) * t
         return best
     put(c - w0, c + w0, f)
-def slant(mi, w, hl, hr):
+def slant(mi, w, hl, hr, hb=0):   # hb: where its solid roof material starts (0 = the whole height; the Citigroup Center's crown, 2026-12-05)
     c = X(mi); w *= WF(mi); put(c - w / 2, c + w / 2, lambda x: hl + (hr - hl) * (x - (c - w / 2)) / w)
     gz = glassy(mi); nm = named(mi); mt = (gz[0] if gz else None) or real(mi) or (nm[1] if nm else None)
-    if mt and D != 'j': roofs[D].append(([(c - w / 2, 0), (c - w / 2, hl), (c + w / 2, hr), (c + w / 2, 0)], {'B': 'RB', 'C': 'CC', 'S': 'AL', 'K': 'CU', 'M': 'LS'}.get(mt, mt)))
+    if mt and D != 'j': roofs[D].append(([(c - w / 2, hb), (c - w / 2, hl), (c + w / 2, hr), (c + w / 2, hb)], {'B': 'RB', 'C': 'CC', 'S': 'AL', 'K': 'CU', 'M': 'LS'}.get(mt, mt)))
 def spire(mi, h0, h1, w=0.22, sides=None, collar=None):
     """a mast. Plain: one width to the tip. `sides` (0..1): only the middle column reaches the tip, the columns beside it stop that far up (a mast that thins: the Empire State's
     antenna, One World Trade's spire). `collar` (width, ft): a ring platform at the mast's foot (One World Trade's communications rings)."""
@@ -301,7 +301,8 @@ taper(3.95, 2.8, 0, 1.2, 1300, lean=0.4); spire(3.95, 1300, 1401, 0.3, sides=0.4
 stack(4.01, [(1.6, 780)]); [crown(4.01, w_, h0_, h_, 'NI', arch=0.85) for w_, h0_, h_ in ((1.4, 780, 836), (1.2, 812, 874), (1.0, 850, 904), (0.75, 884, 928), (0.5, 912, 948))]   # each tier an arch (the photos); spire(4.01, 945, 1046, 0.3, sides=0.3)   # the Chrysler Building
 box(4.07, 2.0, 808)                                   # the MetLife Building: its long faces look north and south, so from the east it is seen end on
 stack(4.30, [(2.6, 900), (2.0, 1100), (1.5, 1250), (1.0, 1388)])                                   # 270 Park Avenue (2025)
-slant(4.53, 2.2, 800, 915)                            # the Citigroup Center's slanted roof
+box(4.53, 2.2, 762); slant(4.53, 2.2, 800, 915, hb=762)   # the Citigroup Center (user 2026-12-05 photos): white aluminum bands of ribbon windows up to a solid crown, its roof cut on the slant
+if D != 'j': _c = X(4.53); _k = WF(4.53); roofs[D].append(([(_c + 0.25 * _k, 772), (_c + 0.25 * _k, 786), (_c + 0.85 * _k, 786), (_c + 0.85 * _k, 772)], 'D'))   # the dark slot in the crown's face
 box(4.60, 1.3, 628)                                   # the Lipstick Building's block
 box(4.70, 1.3, 1396)                                  # 432 Park Avenue, the square pencil
 box(4.88, 1.6, 806)                                   # the Bloomberg Tower
@@ -834,7 +835,9 @@ def lights(shift):
     glow('1', 0.33, 850, 1.3, 2.2, GREEN, 0.45); bar('1', 0.33, 1.6, 800, 900, GREEN, 0.6, None, 0.2); bar('1', 0.33, 0.1, 900, 927, W, 0.8)
     bar('1', 0.38, 0.8, 850, 880, W, 0.75); bar('1', 0.38, 0.1, 880, 952, W, 0.8)
     # the Citigroup Center: the edge of its slanted roof; the MetLife Building's sign; the Bloomberg Tower's band
-    k = WF(4.53); c = X(4.53); out.append('<polygon data-nl="%s,0.85" points="%s" fill="none"/>' % (W, ' '.join('%s,%s' % (f(x + shift), f(y)) for x, y in [(c - 1.1 * k, Y(800)), (c + 1.1 * k, Y(915)), (c + 1.1 * k, Y(903)), (c - 1.1 * k, Y(788))])))
+    # the Citigroup Center at night (photos): the whole slanted crown floodlit white, brightest along its top edge, the solid band under it lit too; the ribbon floors below glow
+    quad('1', 4.53, [(-1.1, 764), (1.1, 764), (1.1, 905), (-1.1, 795)], '236,242,250', 0.5)
+    quad('1', 4.53, [(-1.1, 795), (1.1, 905), (1.1, 915), (-1.1, 800)], '250,252,255', 0.95)   # the lit top edge of the slope
     bar('1', 4.88, 1.6, 780, 792, W, 0.5)   # (the MetLife sign is on the north and south faces: none faces east. The Bloomberg crown glows softly; its color is not published, so white)
     # the bridges: necklace lamps along the cables (and the Queensboro's upper chords), a red light on each tower
     for x, y, kd, col, sz in sorted(BL, key=lambda b: 0 if b[2] == 'f' else 1):          # the floodlight glows first, the lamps over them
