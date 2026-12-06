@@ -721,6 +721,9 @@ def lights(shift):
         pts = [(c - wa / 2, Y(lo)), (c - wb / 2, Y(h1)), (c + wb / 2, Y(h1)), (c + wa / 2, Y(lo))]
         out.append('<polygon data-nl="%s,%s"%s%s points="%s" fill="none"/>' % (col, a, ' data-off="%s"' % off if off else '', ' data-esb="%d"' % (0 if h0 < 1000 else 1 if h0 < 1050 else 2) if abs(mi - 3.62) < 0.001 else '', ' '.join('%s,%s' % (f(x + shift), f(y)) for x, y in pts)))
     def glow(d, mi, h, rx, ry, col, a, off=None):
+        # (user 2026-12-05: "improve the oval lighting at the top of buildings") the glows were tall ovals hanging in the sky; light spilling off a lit top is a low, tight
+        # halo that sits ON the building: narrower, no taller than about twice its width, centered a little below the lit part, and fainter
+        rx = rx * 0.75; ry = min(ry * 0.6, rx * 1.9); a = round(a * 0.6, 2); h = h - ry * FPU * 0.25
         c = X(mi)
         if occ(d, c) > h: return
         out.append('<ellipse data-nlg="%s,%s"%s cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (col, a, ' data-off="%s"' % off if off else '', f(c + shift), f(Y(h)), f(rx), f(ry)))
@@ -729,7 +732,8 @@ def lights(shift):
         if occ(d, c) > h: return
         out.append('<ellipse data-nl="%s,1" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (col, f(c + shift), f(Y(h)), f(r), f(r)))
     # One World Trade Center: the spire lit white-blue its whole height, a white beacon turning at the tip, red obstruction lights on the rings, the parapet a line of light
-    glow('0', 0.58, 1540, 1.0, 4.2, CW, 0.3); bar('0', 0.58, 0.16, 1434, 1550, CW, 0.6); bar('0', 0.58, 0.13, 1550, 1660, CW, 0.42); bar('0', 0.58, 0.1, 1660, 1776, CW, 0.28); bar('0', 0.58, 2.9, 1362, 1370, CW, 0.5); dot('0', 0.58, 1410, RED, 0.08, -0.3); dot('0', 0.58, 1410, RED, 0.08, 0.3); dot('0', 0.58, 1778, '255,255,255', 0.34)
+    OWB = '84,146,255'   # (user 2026-12-05: "the WTC buildings tower should be blue") the spire, its glow and the parapet in blue; the beacon at the tip a small white point
+    glow('0', 0.58, 1540, 1.0, 4.2, OWB, 0.3); bar('0', 0.58, 0.16, 1434, 1550, OWB, 0.6); bar('0', 0.58, 0.13, 1550, 1660, OWB, 0.42); bar('0', 0.58, 0.1, 1660, 1776, OWB, 0.28); bar('0', 0.58, 2.9, 1362, 1370, OWB, 0.5); dot('0', 0.58, 1410, RED, 0.08, -0.3); dot('0', 0.58, 1410, RED, 0.08, 0.3); dot('0', 0.58, 1778, '255,255,255', 0.12)
     # the Empire State Building: the top thirty floors floodlit in its signature white, brighter up each setback, the mast lit; off at 2 AM
     # (as photographed from the east at night, user 2026-12-05: the light is the upper setbacks, in two bright blocks with a dark band between, and the tapered mooring mast
     #  above them glowing on its ribs; the antenna over the mast is a thin dark line with a few small lights, not a lit column -- "we use too much white in the antenna")
@@ -775,7 +779,7 @@ def lights(shift):
     # 432 Park Avenue: the open mechanical floors, a band of white every twelve stories
     for h_ in (310, 480, 650, 820, 990, 1160, 1330): bar('1', 4.70, 1.3, h_, h_ + 14, W, 0.75)
     # Central Park Tower and 111 West 57th: a lit top and a lit feathered crown
-    bar('0', 4.84, 0.9, 1528, 1550, W, 0.6); glow('0', 4.76, 1400, 0.6, 1.8, W, 0.4)
+    bar('0', 4.84, 0.9, 1528, 1550, W, 0.6); glow('0', 4.70, 1380, 0.6, 1.8, W, 0.4)   # (was at 4.76, beside the tower: an oval floating in the sky)
     # 30 Rockefeller Plaza: the top floodlit white
     glow('0', 4.40, 830, 1.2, 2.2, W, 0.4); bar('0', 4.40, 1.45, 770, 850, W, 0.42)
     # One Worldwide Plaza: the glass point of its pyramid glowing
