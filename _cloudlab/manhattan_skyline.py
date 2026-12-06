@@ -302,7 +302,12 @@ stack(3.62, [(4.0, 90), (3.3, 300), (2.6, 380), (2.15, 930), (1.8, 1010), (1.4, 
 crown(3.95, 2.8, 0, 120, 'TC', 'p')                                                                         # the terracotta base along Vanderbilt Avenue
 for w0_, h0_, w1_, h1_ in ((2.8, 120, 2.55, 620), (2.4, 680, 2.1, 940), (1.95, 1000, 1.6, 1160)):
     box(3.95, w0_, h1_ if False else h0_); box(3.95, w1_, h1_)                                              # each shaft, a little narrower than the one under it
-taper(3.95, 2.55, 620, 2.4, 680, lean=0.4); taper(3.95, 2.1, 940, 1.95, 1000, lean=0.4); taper(3.95, 1.6, 1160, 1.15, 1300, lean=0.4)   # the sloped glass shoulders between them, and the crown
+def shoulder(mi, w0, w1, h0, h1):   # a sloped glass shoulder at a setback: only the two side slivers slope, the shaft above carries on in the middle
+    c = X(mi); k = WF(mi); a0, a1 = w0 * k / 2, w1 * k / 2
+    put(c - a0, c + a0, lambda x: h0 + (h1 - h0) * max(0.0, min(1.0, (a0 - abs(x - c)) / max(1e-6, a0 - a1))))
+    for sg in (-1, 1): roofs[D].append(([(c + sg * a0, h0), (c + sg * a1, h1), (c + sg * a1, h0)], 'GS'))
+shoulder(3.95, 2.55, 2.4, 620, 700); shoulder(3.95, 2.1, 1.95, 940, 1010)                                  # the sloped glass shoulders at the setbacks
+taper(3.95, 1.6, 1160, 1.15, 1300, lean=0.4)                                                                 # the tapered crown
 spire(3.95, 1300, 1401, 0.3, sides=0.4)
 stack(4.01, [(1.6, 780)]); [crown(4.01, w_, h0_, h_, 'NI', arch=0.85) for w_, h0_, h_ in ((1.4, 780, 836), (1.2, 812, 874), (1.0, 850, 904), (0.75, 884, 928), (0.5, 912, 948))]   # each tier an arch (the photos); spire(4.01, 945, 1046, 0.3, sides=0.3)   # the Chrysler Building
 box(4.07, 2.0, 808)                                   # the MetLife Building: its long faces look north and south, so from the east it is seen end on
