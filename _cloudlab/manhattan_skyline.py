@@ -792,18 +792,25 @@ def lights(shift):
     # (12-05, the user's close photo of a colored night: "the empire lacks the layering of colored lights". The floodlights stand on each setback and shine UP, so every tier
     #  is brightest at its top edge and fades down its face; the top of the shaft glows faintly above the dark office floors; a bright band at the 86th-floor deck; the mast
     #  lit on three vertical ribs with a bright ring at its top; the antenna lit only near its foot.) data-esb = which part takes which of the night's colors (0 low, 1 upper, 2 mast)
-    def tier(w, h0, h1, a0, a1, n, w1=None):
+    # (12-05, round 3 with five photos: "i need these layers to show". What the photos show, and what the earlier versions had wrong:
+    #  - the floodlights stand on each setback's roof and shine UP the wall above, so each lit block is brightest at its FOOT and fades up (it was drawn the other way);
+    #  - the lit wall is the stone piers, bright, with the window columns between them darker: vertical stripes, not a flat fill;
+    #  - the line between the dark office shaft and the lit crown is sharp: the top of the shaft is the biggest lit block, its foot a bright edge;
+    #  - each setback above is its own narrower block with the same bright foot, so the tiers read as layers; then the deck, then the mast on its ribs with a lit ring at the top)
+    def tier(w, h0, h1, a_foot, a_top, cols, n=4):
         for k_ in range(n):
-            ha, hb = h0 + (h1 - h0) * k_ / n, h0 + (h1 - h0) * (k_ + 1) / n
-            wa = w if w1 is None else w + (w1 - w) * k_ / n; wb = w if w1 is None else w + (w1 - w) * (k_ + 1) / n
-            bar('1', 3.62, wa, ha, hb, W, round(a0 + (a1 - a0) * (k_ + 0.5) / n, 2), 2, wb)
-    glow('1', 3.62, 1040, 1.7, 4.6, W, 0.34, 2)
-    tier(2.15, 790, 926, 0.12, 0.78, 6); bar('1', 3.62, 2.15, 926, 931, W, 0.95, 2)      # the shaft's top floors floodlit too, fading down into the office floors (the user's dusk photos), and the lit edge of the first setback
-    tier(1.8, 934, 1003, 0.3, 0.86, 4); bar('1', 3.62, 1.8, 1003, 1008, W, 1.0, 2)          # the next tier, brightening up to its edge
-    tier(1.4, 1012, 1044, 0.4, 0.9, 3); bar('1', 3.62, 1.4, 1044, 1049, W, 1.0, 2)       # the top tier under the deck
-    bar('1', 3.62, 0.95, 1050, 1056, W, 0.95, 2)                                          # the 86th-floor deck band
-    bar('1', 3.62, 0.52, 1058, 1236, W, 0.34, 2, 0.16)                                    # the mooring mast's faces
-    for dx_ in (-0.15, 0.0, 0.15): bar('1', 3.62, 0.05, 1060, 1232, W, 0.82, 2, 0.03, dx_ * (1 - 0.0))   # its three lit ribs
+            ha, hb = h0 + (h1 - h0) * k_ / n, h0 + (h1 - h0) * (k_ + 1) / n; a_ = a_foot + (a_top - a_foot) * (k_ + 0.5) / n
+            for q_ in range(cols):   # piers bright, window columns between them dimmer
+                cw = w / cols; u_ = -w / 2 + cw * (q_ + 0.5); pier = q_ % 2 == 0
+                bar('1', 3.62, cw, ha, hb, W, round(a_ * (1.0 if pier else 0.5), 2), 2, None, u_)
+        bar('1', 3.62, w, h0, h0 + 4, W, min(1.0, a_foot + 0.08), 2)                     # the bright foot where the floodlights stand
+    glow('1', 3.62, 960, 1.8, 4.2, W, 0.34, 2)
+    tier(2.15, 820, 930, 0.95, 0.5, 9, 5)                                               # the top of the shaft: the big lit block over the dark office floors
+    tier(1.8, 934, 1006, 0.95, 0.55, 7, 4)                                              # the first setback
+    tier(1.4, 1012, 1046, 0.95, 0.6, 5, 3)                                              # the second, up to the 86th-floor deck
+    bar('1', 3.62, 0.95, 1048, 1055, W, 1.0, 2)                                         # the deck's lit rim
+    bar('1', 3.62, 0.62, 1058, 1236, W, 0.3, 2, 0.2)                                    # the mooring mast's faces
+    for dx_ in (-0.2, -0.07, 0.07, 0.2): bar('1', 3.62, 0.04, 1060, 1232, W, 0.85, 2, 0.025, dx_ * (1.0))   # its lit ribs
     bar('1', 3.62, 0.24, 1234, 1244, W, 1.0, 2)                                           # the ring at the mast's top
     bar('1', 3.62, 0.05, 1246, 1320, W, 0.4, 2, 0.03)                                     # the antenna's foot, lit; above it dark
     for h_ in (1300, 1360, 1420): dot('1', 3.62, h_, W, 0.07)          # the antenna: three small lights on a thin line
