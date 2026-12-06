@@ -297,7 +297,13 @@ box(3.12, 0.9, 777)                                   # Madison Square Park Towe
 stack(3.22, [(2.6, 330), (1.6, 488)]); taper(3.22, 1.42, 488, 0.32, 572, mt='GD'); box(3.22, 0.3, 590); taper(3.22, 0.28, 590, 0.03, 615, mt='GD')   # New York Life (user 2026-12-05 photos): the wide lower block, the tower, its gold pyramid, the Gothic lantern and its gilded spirelet
 for u_ in (-0.68, 0.0, 0.68): taper(3.22 + u_ / 39.0, 0.2, 488, 0.02, 512, mt='GD')                                # the gilded pinnacles at its corners and the middle of the face
 stack(3.62, [(4.0, 90), (3.3, 300), (2.6, 380), (2.15, 930), (1.8, 1010), (1.4, 1050)]); [crown(3.62, w_, 1050, h_, 'AL') for w_, h_ in ((0.95, 1056), (0.64, 1090), (0.58, 1130), (0.5, 1170), (0.42, 1205), (0.34, 1232), (0.4, 1246))]   # the 86th-floor deck, the mooring mast tapering smoothly, and its round lantern cap at the top (the photos); spire(3.62, 1250, 1454, 0.36, sides=0.62)   # the Empire State Building
-taper(3.95, 2.8, 0, 1.2, 1300, lean=0.4); spire(3.95, 1300, 1401, 0.3, sides=0.4)                             # One Vanderbilt
+# One Vanderbilt (user 2026-12-05: "this building is still lacking detail"): it was one smooth wedge with no floors. It is four interlocking glass shafts that step back as they rise,
+#  each setback a sloped glass shoulder, on a terracotta base, ending in a tapered open crown and the spire; its floors show as light spandrel bands
+crown(3.95, 2.8, 0, 120, 'TC', 'p')                                                                         # the terracotta base along Vanderbilt Avenue
+for w0_, h0_, w1_, h1_ in ((2.8, 120, 2.55, 620), (2.4, 680, 2.1, 940), (1.95, 1000, 1.6, 1160)):
+    box(3.95, w0_, h1_ if False else h0_); box(3.95, w1_, h1_)                                              # each shaft, a little narrower than the one under it
+taper(3.95, 2.55, 620, 2.4, 680, lean=0.4); taper(3.95, 2.1, 940, 1.95, 1000, lean=0.4); taper(3.95, 1.6, 1160, 1.15, 1300, lean=0.4)   # the sloped glass shoulders between them, and the crown
+spire(3.95, 1300, 1401, 0.3, sides=0.4)
 stack(4.01, [(1.6, 780)]); [crown(4.01, w_, h0_, h_, 'NI', arch=0.85) for w_, h0_, h_ in ((1.4, 780, 836), (1.2, 812, 874), (1.0, 850, 904), (0.75, 884, 928), (0.5, 912, 948))]   # each tier an arch (the photos); spire(4.01, 945, 1046, 0.3, sides=0.3)   # the Chrysler Building
 box(4.07, 2.0, 808)                                   # the MetLife Building: its long faces look north and south, so from the east it is seen end on
 stack(4.30, [(2.6, 900), (2.0, 1100), (1.5, 1250), (1.0, 1388)])                                   # 270 Park Avenue (2025)
