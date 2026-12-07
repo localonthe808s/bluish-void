@@ -107908,7 +107908,7 @@ function closeAlertModal(){
           var T = TSU.travel(B, srcSea), coast = Infinity;
           for (var y = 1; y < B.NH - 1; y++) for (var x = 1; x < B.NW - 1; x++){ var i = y * B.NW + x; if (!isFinite(T[i]) || T[i] < 60) continue; if (B.el[i - 1] >= -2 || B.el[i + 1] >= -2 || B.el[i - B.NW] >= -2 || B.el[i + B.NW] >= -2){ if (T[i] < coast) coast = T[i]; } }
           G.tsu = { B: B, T: T, R: R, mv: mv, coast: coast, tmax: 0 }; var tm = 0; for (var k2 = 0; k2 < T.length; k2++) if (isFinite(T[k2]) && T[k2] > tm) tm = T[k2]; G.tsu.tmax = Math.min(tm, 4 * 3600);
-          TSU.draw(G); TSU.say(G, host); TSU.obs(G, f, host); }); }).catch(function(){}); };
+          TSU.draw(G); TSU.say(G, host); TSU.obs(G, f, host); TSU.oceanRun(G, f, host); }); }).catch(function(){}); };
     /* uplift (red) and drop (blue) under the slip surface, and the arrival lines */
     TSU.draw = function(G){ if (!RUP.lay || !G.tsu) return; var Z = G.tsu, pn = RUP.pane(), R = Z.R, mv = Z.mv;
       var lons = {}, lats = {}; R.forEach(function(a){ lons[a[0]] = 1; lats[a[1]] = 1; }); var LO = Object.keys(lons).map(Number).sort(function(a, b){ return a - b; }), LA = Object.keys(lats).map(Number).sort(function(a, b){ return b - a; });
@@ -107998,6 +107998,40 @@ function closeAlertModal(){
         var hrs = span / 60, stp = hrs > 8 ? 2 : 1; g.fillStyle = 'rgba(255,255,255,.8)'; g.font = '700 8.5px system-ui,sans-serif';
         for (var hh = stp; hh < hrs; hh += stp){ var xh = X(Math.round((t0 - T[0].w0) / 6e4 + hh * 60)); if (xh > W - 20) break; g.fillRect(xh, H - 12, 1, 4); g.fillText(hh + ' H', xh + 2, H - 2); } };
       paint(); if (window.ResizeObserver){ var ro = new ResizeObserver(function(){ if (!cv.isConnected){ ro.disconnect(); return; } paint(); }); ro.observe(cv); } };
+    /* THE WAVE ACROSS THE OCEAN for real quakes (user 2026-12-07: "could we do this for other faults?" -> "start with 3"): _tsubake/bake.py runs
+       the same validated long-wave model for every new undersea slip-model quake (GitHub Actions, every 6 h) and puts the run on the CDN at
+       tsunami/runs/<id>/; the card shows it when it exists: an ocean-wide view and PLAY to watch the wave spread. */
+    TSU.LUT = function(){ if (TSU._lut) return TSU._lut; var ramp = [[0, [125, 211, 252]], [.35, [250, 204, 21]], [.65, [249, 115, 22]], [1, [190, 18, 60]]], L2 = [];
+      for (var q = 0; q < 256; q++){ var v = q / 255, k = 1; while (k < ramp.length - 1 && ramp[k][0] < v) k++; var a = ramp[k - 1], b = ramp[k], u = (v - a[0]) / (b[0] - a[0]); L2.push([0, 1, 2].map(function(c){ return a[1][c] + (b[1][c] - a[1][c]) * u; })); } return (TSU._lut = L2); };
+    /* the general player: arrival minutes + strength (R,G,B) drawn up to time t on a canvas laid over bounds b */
+    TSU.oceanPlay = function(o){ var ok = o.alive; if (RUP.raf) cancelAnimationFrame(RUP.raf);
+      var go = function(D, w, h){ var cv = document.createElement('canvas'); cv.width = w; cv.height = h; var g = cv.getContext('2d'), im = g.createImageData(w, h), O = im.data, n = w * h, LUT = TSU.LUT();
+        var AR = new Uint16Array(n), ST = new Uint8Array(n); for (var i = 0; i < n; i++){ AR[i] = D[i * 4] * 256 + D[i * 4 + 1]; ST[i] = D[i * 4 + 2]; }
+        var lay = new (TSU.mkCanvasLayer())([[o.b[0], o.b[1]], [o.b[2], o.b[3]]], cv).addTo(RUP.lay); if (o.onStart) o.onStart();
+        var T1 = o.hours * 60, k2 = T1 / Math.max(8, Math.min(16, o.hours)), t0 = performance.now(), last = -1, FR = Math.max(6, T1 / 35);
+        var paint = function(t){ for (var i = 0; i < n; i++){ var ar = AR[i], q = i * 4; if (!ar || ar > t){ O[q + 3] = 0; continue; } var c = LUT[ST[i]], dt = t - ar, wv = dt < FR ? 1 - dt / FR : 0;
+            O[q] = c[0] + (255 - c[0]) * wv; O[q + 1] = c[1] + (255 - c[1]) * wv; O[q + 2] = c[2] + (255 - c[2]) * wv; O[q + 3] = Math.min(255, 50 + ST[i] * .75 + wv * 120); } g.putImageData(im, 0, 0); };
+        var step = function(now){ if (!ok()){ RUP.raf = 0; if (RUP.lay && RUP.lay.hasLayer(lay)) RUP.lay.removeLayer(lay); return; } var t = (now - t0) / 1000 * k2;
+          if (now - last > 50){ last = now; paint(Math.min(t, T1)); if (o.onTick) o.onTick(t);
+            if (o.clk) o.clk.textContent = (t < 60 ? Math.round(t) + ' MIN' : Math.floor(t / 60) + ' H ' + ('0' + Math.round(t % 60)).slice(-2) + ' MIN') + ' AFTER THE QUAKE \u00b7 SHOWN ' + Math.round(k2 * 60) + '\u00d7 FASTER'; }
+          if (t < T1) RUP.raf = requestAnimationFrame(step); else { RUP.raf = 0; paint(T1); if (o.onEnd) o.onEnd(); } };
+        RUP.raf = requestAnimationFrame(step); };
+      var c0 = document.createElement('img'); c0.crossOrigin = 'anonymous'; c0.onload = function(){ if (!ok()) return; var c2 = document.createElement('canvas'); c2.width = c0.naturalWidth; c2.height = c0.naturalHeight; var g2 = c2.getContext('2d', { willReadFrequently: true }); g2.drawImage(c0, 0, 0); go(g2.getImageData(0, 0, c2.width, c2.height).data, c2.width, c2.height); }; c0.src = o.anim; };
+    TSU.oceanRun = function(G, f, host){ var gen = RUP.gen, base = 'https://cdn.bluishvoid.com/tsunami/runs/' + encodeURIComponent(f.id) + '/';
+      fetch(base + 'run.json').then(function(r){ return r.ok ? r.json() : null; }).then(function(J){ if (!J || gen !== RUP.gen || !host.isConnected) return;
+        var el = document.createElement('div'); el.className = 'dt-rrun'; host.insertBefore(el, host.querySelector('.dt-vsub'));
+        var fmt = function(mn){ return mn < 15 ? 'within minutes' : mn < 90 ? Math.round(mn / 5) * 5 + ' min' : (Math.round(mn / 30) / 2).toFixed(1).replace(/\.0$/, '') + ' h'; };
+        var P = Object.keys(J.places || {}).sort(function(a, b){ return J.places[a] - J.places[b]; });
+        el.innerHTML = '<div class="dt-vlab" style="margin-top:6px;">THE WAVE ACROSS THE OCEAN \u00b7 OUR MODEL RUN</div><div class="dt-vsub" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><button type="button" class="dt-vback dt-orun">PLAY THE WAVE ACROSS THE OCEAN \u25b6</button><span class="dt-oclk" style="opacity:.9;"></span></div>'
+          + '<div class="dt-text">The open-ocean wave equations NOAA\u2019s model uses, run from this quake\u2019s sea-floor motion over the real sea floor for ' + J.hours + ' hours. Color is relative strength; lines mark the front. Checked on the 2011 Japan quake against NOAA\u2019s buoys: arrival times within ~2% (corrected), heights low by 10\u201360%.</div>'
+          + (P.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 16px;margin-top:4px;font:700 .5rem/1.5 system-ui,sans-serif;letter-spacing:.06em;">' + P.slice(0, 12).map(function(k){ return '<div style="display:flex;justify-content:space-between;gap:8px;"><span>' + esc(k) + '</span><b>' + fmt(J.places[k]) + '</b></div>'; }).join('') + '</div>' : '');
+        el.querySelector('.dt-orun').onclick = function(e){ e.stopPropagation(); if (!M) return; var g3 = RUP.gen, pn = RUP.pane();
+          if (C2.lines){ C2.lines.forEach(function(x){ RUP.lay.removeLayer(x[1]); }); } C2.lines = (J.lines || []).map(function(l){ return [l.h, L.polyline(l.c, { pane: pn, color: 'rgba(255,255,255,.75)', weight: 1, opacity: 0, interactive: false }).addTo(RUP.lay)]; });
+          if (G.img) G.img.setOpacity(.25);
+          RUP.fit(L.latLngBounds([[J.b[0], J.b[1]], [J.b[2], J.b[3]]]).pad(-0.12));
+          TSU.oceanPlay({ b: J.b, hours: J.hours, anim: base + 'anim.png', clk: el.querySelector('.dt-oclk'), alive: function(){ return g3 === RUP.gen && el.isConnected; },
+            onTick: function(t){ C2.lines.forEach(function(x){ x[1].setStyle({ opacity: x[0] * 60 <= t ? 1 : 0 }); }); } }); };
+        var C2 = {}; }).catch(function(){}); };
     /* CASCADIA: the scenario card */
     TSU.CAS_TR = [[-124.75, 40.35], [-124.95, 41.0], [-124.95, 42.0], [-125.05, 43.0], [-125.2, 44.0], [-125.3, 45.0], [-125.25, 46.0], [-125.4, 47.0], [-125.9, 47.8], [-126.6, 48.5], [-127.6, 49.3], [-128.4, 50.0]];
     TSU.CAS_DD = [[-124.05, 40.4], [-124.05, 41.0], [-124.15, 42.0], [-124.15, 43.0], [-124.0, 44.0], [-123.95, 45.0], [-123.85, 46.0], [-123.95, 47.0], [-124.2, 47.8], [-124.9, 48.4], [-125.7, 49.1], [-126.6, 49.9]];
