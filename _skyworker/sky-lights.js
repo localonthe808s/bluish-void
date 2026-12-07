@@ -38,6 +38,46 @@ async function writeR2(env, key, obj, cache) {
   await env.BG.put(key, JSON.stringify(obj), { httpMetadata: { contentType: 'application/json', cacheControl: cache } });
 }
 
+/* ------------------------------------------------ TSUNAMI MESSAGES (2026-12-07) ------------------------------------------------
+   The NWS tsunami warning centers' official messages, kept as they are issued: tsunami.gov's Atom feeds hold only each center's newest
+   message and its event folders cannot be listed, so every tick reads both feeds, parses any message not yet kept, and appends it to
+   tsunami/messages.json (newest 400). The GEOLOGY quake cards match a quake to its messages by place and time. */
+const TSU_FEEDS = [['PHEB', 'PACIFIC TSUNAMI WARNING CENTER'], ['PAAQ', 'NATIONAL TSUNAMI WARNING CENTER']];
+function tsuSections(txt) {
+  const out = {}, re = /\n([A-Z][A-Za-z0-9 \-\/,.()']{3,60})\n-{3,}\n/g; let m, last = null, lastEnd = 0;
+  while ((m = re.exec(txt))) { if (last) out[last] = txt.slice(lastEnd, m.index).trim(); last = m[1].trim().toUpperCase(); lastEnd = m.index + m[0].length; }
+  if (last) out[last] = txt.slice(lastEnd).trim();
+  return out;
+}
+function tsuParse(txt, center, url, issued) {
+  const T = txt.replace(/\r/g, ''), lines = T.split('\n').map((l) => l.trim());
+  const kindL = lines.find((l) => /^TSUNAMI [A-Z ]+?(NUMBER \d+)?$/i.test(l)) || '';
+  const head = lines.filter((l) => /^\.\.\..*\.\.\.$/.test(l)).map((l) => l.replace(/^\.+|\.+$/g, '').trim()).join(' / ');
+  const mag = (T.match(/MAGNITUDE\s+([\d.]+)/i) || [])[1];
+  const co = T.match(/COORDINATES\s+([\d.]+)\s+(NORTH|SOUTH)\s+([\d.]+)\s+(EAST|WEST)/i);
+  const sec = tsuSections('\n' + T + '\n'), clip = (s2, n) => (s2 ? s2.replace(/\n\s*\n/g, '\n').slice(0, n) : null);
+  const threat = Object.keys(sec).filter((k) => /THREAT FORECAST|POTENTIAL IMPACTS|EVALUATION/.test(k));
+  return { center, url, t: issued, kind: kindL.toUpperCase().replace(/\s+NUMBER\s+\d+$/, ''), num: +((kindL.match(/NUMBER\s+(\d+)/i) || [])[1] || 0), head,
+    mag: mag ? +mag : null, lat: co ? (+co[1]) * (/S/i.test(co[2]) ? -1 : 1) : null, lon: co ? (+co[3]) * (/W/i.test(co[4]) ? -1 : 1) : null,
+    loc: ((T.match(/LOCATION\s+(.+)/i) || [])[1] || '').trim().replace(/\s+/g, ' '),
+    sections: Object.fromEntries(threat.map((k) => [k, clip(sec[k], 1600)])), eta: clip(sec['ESTIMATED TIMES OF ARRIVAL'] || null, 2400),
+    text: T.slice(0, 5000) };   /* the opening, with the coasts each message names: the site's top alerts match the reader's place against it */
+}
+async function bakeTsunamiMsgs(env) {
+  const arch = (await readR2(env, 'tsunami/messages.json')) || { msgs: [] }, have = new Set(arch.msgs.map((m) => m.url)); let added = 0;
+  for (const [code, center] of TSU_FEEDS) {
+    const x = await get('https://www.tsunami.gov/events/xml/' + code + 'Atom.xml', 'text'); if (!x) continue;
+    for (const e of x.split('<entry>').slice(1)) {
+      const url = (e.match(/href="([^"]+\.txt)"/) || [])[1], upd = (e.match(/<updated>([^<]+)<\/updated>/) || [])[1];
+      if (!url || have.has(url)) continue;
+      const txt = await get(url, 'text'); if (!txt) continue;
+      arch.msgs.push(tsuParse(txt, center, url, upd || new Date().toISOString())); have.add(url); added++;
+    }
+  }
+  if (added || !arch.updated) { arch.msgs = arch.msgs.slice(-400); arch.updated = new Date().toISOString(); await writeR2(env, 'tsunami/messages.json', arch, 'public, max-age=120'); }
+  return added;
+}
+
 /* ------------------------------------------------ THE EMPIRE STATE (was _esbbake/bake.py) ------------------------------------------------ */
 async function bakeEsb(env) {
   const html = await get('https://www.esbnyc.com/about/tower-lights/calendar');
@@ -223,6 +263,7 @@ async function tick(env, when) {
   const nysEvery = utcH >= 14 || utcH <= 3 ? 50 : 300;   // hourly through the New York afternoon and evening, when lightings are announced
   if (ageMin(at.nys) > nysEvery) { try { nysDays = await bakeNys(env); at.nys = new Date().toISOString(); } catch (e) { errs.push(String(e.message || e)); } }
   if (ageMin(at.kastle) > 720 || !(kastle && 'asOf' in kastle)) { try { kastle = await bakeKastle(); at.kastle = new Date().toISOString(); } catch (e) { errs.push(String(e.message || e)); } }
+  try { at.tsunami = new Date().toISOString(); await bakeTsunamiMsgs(env); } catch (e) { errs.push('tsunami: ' + String(e.message || e)); }
   if (!esbDays) { const f = await readR2(env, 'sky/esb_lights.json'); esbDays = (f && f.days) || {}; }
   if (!nysDays) { const f = await readR2(env, 'sky/nys_landmarks.json'); nysDays = (f && f.days) || {}; }
   const today = ymd(new Date(when)), keys = [addDays(today, -1), today, addDays(today, 1)];
