@@ -101184,6 +101184,7 @@ function closeAlertModal(){
            tsunami worth the name. Mapped sections can be shorter than the fault that breaks, so this is a floor, said as such. */
     FQ.wm = function(lat, lon){ var I = FQ.wmI || (FQ.wmI = fetch('/watermask/index.json').then(function(r){ return r.json(); }).catch(function(){ return null; }));
       return I.then(function(idx){ if (!idx) return null; var lo = Math.floor(lon / 5) * 5, la = Math.floor(lat / 5) * 5, k = lo + '_' + la, v = idx[k];
+        if (v == null){ k = 'g' + k; v = idx[k]; }   /* outside the US tiles: the world at ~2 km (quake cards reach everywhere) */
         if (v === 'L' || v == null) return 'L'; if (v === 'W') return 'O';
         var T = FQ.wmT || (FQ.wmT = {}); if (!T[k]) T[k] = new Promise(function(res){ var im = new Image(); im.onload = function(){ try { var cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight; var g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); res({ d: g.getImageData(0, 0, cv.width, cv.height).data, w: cv.width }); } catch(e){ res(null); } }; im.onerror = function(){ res(null); }; im.src = '/watermask/' + k + '.png'; });
         return T[k].then(function(t){ if (!t) return 'L'; var x = Math.min(t.w - 1, Math.floor((lon - lo) / 5 * t.w)), y = Math.min(t.w - 1, Math.floor((la + 5 - lat) / 5 * t.w)), v2 = t.d[(y * t.w + x) * 4]; return v2 > 191 ? 'L' : v2 > 64 ? 'K' : 'O'; }); }); };
@@ -108005,6 +108006,41 @@ function closeAlertModal(){
         f._depAssigned = /assigned/i.test(op['depth-type'] || '');
         if (f._model){ el.textContent = 'ABOUT ' + Math.max(1, Math.round(f._model * 0.621)) + ' MI DEEP BY THE SLIP MODEL' + (f._depAssigned ? ' (USGS DEFAULT ' + mi + ' MI)' : ''); return; }
         el.textContent = f._depAssigned ? 'SHALLOW · DEPTH SET TO ' + mi + ' MI, NOT MEASURED' : (dep > 0 ? mi + ' MI DEEP' + (isFinite(ve) && ve > 0 ? ' \u00b1 ' + Math.max(1, Math.round(ve * 0.621)) : '') : 'AT THE SURFACE'); }); };
+    /* THE FAULT, CUT THROUGH, IN THE QUAKE CARD (user 2026-12-06: "add it to earthquake cards too"). The fault cards' animated diagram
+       (window._bvCwGeo.scene), drawn from this quake's own USGS moment tensor: dip-slip in the cut, strike-slip from above. The tensor gives two
+       possible planes; for a thrust the shallower is taken (the usual megathrust), otherwise the first, and the card says so. Under or beside water
+       (the fault cards' check, window._bvFaultCard.seaOf, on a line along the strike as long as the magnitude implies) the cut gets its sea and
+       the wave, sized by the quake's real magnitude; deeper than ~70 km it moves too little sea floor to draw one. No mechanism, no picture. */
+    QK.CP8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    QK.faultScene = function(f){
+      var host = INFO.el().querySelector('.dt-qflt'), G = window._bvCwGeo, FC = window._bvFaultCard; if (!host || !G || !G.scene) return;
+      var id = String(f.id), dep = Math.max(0, +f.geometry.coordinates[2] || 0), M = +f.properties.mag, lat = f.geometry.coordinates[1], lon = f.geometry.coordinates[0];
+      QK.detail(f).then(function(d){ var P = d && d.properties && d.properties.products, mt = P && (P['moment-tensor'] || P['focal-mechanism']), mp = mt && mt[0] && mt[0].properties;
+        if (!mp || host.getAttribute('data-q') !== id || !host.isConnected) return;
+        var pl = [1, 2].map(function(k){ return { s: +mp['nodal-plane-' + k + '-strike'], d: +mp['nodal-plane-' + k + '-dip'], r: +mp['nodal-plane-' + k + '-rake'] }; }).filter(function(q){ return isFinite(q.s) && isFinite(q.d) && isFinite(q.r); });
+        if (!pl.length) return;
+        var np = pl[0]; if (pl.length > 1 && pl[0].r > 30 && pl[0].r < 150 && pl[1].d < pl[0].d) np = pl[1];
+        /* a slip model settles which plane broke: the one nearest its strike (Myanmar: the tensor's first plane ran east-west, the Sagaing Fault north-south) */
+        var ffp = P['finite-fault'] && P['finite-fault'][0] && +P['finite-fault'][0].properties['model-strike'], byModel = false;
+        if (isFinite(ffp) && pl.length > 1){ var dd = function(a){ var x = Math.abs(((a - ffp) % 180 + 180) % 180); return Math.min(x, 180 - x); }; np = dd(pl[0].s) <= dd(pl[1].s) ? pl[0] : pl[1]; byModel = true; }
+        var r = np.r, ss = Math.abs(r) <= 30 || Math.abs(r) >= 150, cp = function(b){ return QK.CP8[Math.round(((b % 360) + 360) % 360 / 45) % 8]; };
+        var seed = 0; for (var i = 0; i < id.length; i++) seed = (seed * 31 + id.charCodeAt(i)) % 9973;
+        var sc = ss ? { key: 'qk|' + id, seed: seed, mode: 'above', lat: Math.abs(r) >= 150 ? 1 : -1, az: np.s, tag: Math.abs(r) >= 150 ? 'FAR SIDE GOES RIGHT' : 'FAR SIDE GOES LEFT' }
+          : { key: 'qk|' + id, seed: seed, mode: 'cut', dipSlip: r > 0 ? 'reverse' : 'normal', thrust: r > 0 && np.d < 35, ends: [cp(np.s + 270), cp(np.s + 90)],
+              tag: r < 0 ? 'PULLED APART: ONE SIDE DROPS' : np.d < 35 ? 'SHOVED UP AND OVER' : 'SQUEEZED: ONE SIDE RIDES UP' };
+        var kindW = ss ? 'slid sideways along a fault striking ' + Math.round(np.s) + '\u00b0' : r > 0 ? (np.d < 35 ? 'a thrust: one side shoved up and over the other on a fault dipping ' + Math.round(np.d) + '\u00b0' : 'reverse: one side rode up on a fault dipping ' + Math.round(np.d) + '\u00b0') : 'normal: one side dropped as the crust pulled apart, on a fault dipping ' + Math.round(np.d) + '\u00b0';
+        host.innerHTML = '<div class="dt-vlab">THE FAULT, CUT THROUGH</div><div style="overflow:hidden;"><canvas class="dt-qflt-cv" style="float:left;margin:2px 12px 4px 0;border-radius:7px;box-shadow:0 0 0 1px rgba(255,255,255,.3);"></canvas>'
+          + '<div class="dt-text">How this fault moved, from the USGS moment tensor: ' + kindW + (byModel ? ' (the plane the USGS slip model confirms).' : ' (one of the two planes the solution allows).') + ' The drawing loops the way faults move: stuck, straining, then the snap.</div><div class="dt-text dt-qflt-w" style="opacity:.92;"></div></div>';
+        var cv = host.querySelector('canvas'); if (G.scene.stop) G.scene.stop(); G.scene(cv, Object.assign(sc, { sc: innerWidth < 520 ? 1.4 : 1.75 }));
+        if (ss || !FC || !FC.seaOf) return;
+        /* the water: a line along the strike as long as this magnitude breaks (Wells & Coppersmith 1994), the fault cards' check */
+        var Lk = Math.max(8, Math.min(700, Math.pow(10, r > 0 ? (M - 5.0) / 1.22 : (M - 4.86) / 1.32))), sr = np.s * Math.PI / 180, kx = 111.3 * Math.cos(lat * Math.PI / 180), h = Lk / 2;
+        var geom = { type: 'LineString', coordinates: [-1, -.5, 0, .5, 1].map(function(t){ return [lon + Math.sin(sr) * h * t / kx, lat + Math.cos(sr) * h * t / 110.6]; }) };
+        FC.seaOf(geom, sc).then(function(sea){ var w = host.querySelector('.dt-qflt-w'); if (!sea || !w || !cv.isConnected) return;
+          if (dep > 70){ w.textContent = 'It broke under the ' + (sea.lake ? 'lake' : 'sea') + ', but about ' + Math.round(dep * 0.621) + ' miles down: too deep to lift the sea floor enough for a tsunami.'; return; }
+          sea.mw = M; sc.sea = sea; G.scene(cv, sc);
+          w.textContent = (sea.side === 'both' ? 'It broke under the ' : 'It broke beside the ') + (sea.lake ? 'lake' : 'sea') + ', so the cut shows the water too: '
+            + (M < 6.5 ? 'at M' + M.toFixed(1) + ' the bed moves too little for a tsunami, only a ripple.' : 'the snap lifts or drops the water above it, and the wave runs out to sea and in to shore. Real tsunami heights depend on the coast; follow the warning centers for those.'); }); }); };
     QK.pick = function(f){ if (!f) return; QK.sel = f; var p = f.properties, c = f.geometry.coordinates, lat = c[1], lon = c[0], dep = c[2], m = +p.mag, col = QK.col(m), z = QK.zone(lat, lon, dep, m);
       var mi = Math.round(+p.mmi || 0), ROM = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'], MMI = ['', 'NOT FELT', 'WEAK', 'WEAK', 'LIGHT', 'MODERATE', 'STRONG', 'VERY STRONG', 'SEVERE', 'VIOLENT', 'EXTREME', 'EXTREME', 'EXTREME'];
       var H = window.LOCATION || {}, dist = (isFinite(+H.lat) ? Math.round(6371 * 0.621 * Math.acos(Math.max(-1, Math.min(1, Math.sin(H.lat * Math.PI / 180) * Math.sin(lat * Math.PI / 180) + Math.cos(H.lat * Math.PI / 180) * Math.cos(lat * Math.PI / 180) * Math.cos((lon - H.lon) * Math.PI / 180))))) : null);
@@ -108016,6 +108052,7 @@ function closeAlertModal(){
       tx += '<div class="dt-text" style="opacity:.85;">' + esc(String(p.magType || '').toUpperCase()) + (p.magType ? ' magnitude · ' : '') + (p.status === 'reviewed' ? 'Reviewed by a seismologist' : 'Automatic solution, not yet reviewed') + ' · ' + esc(String(p.net || 'USGS').toUpperCase()) + ' network.</div>';
       h += '<div class="dt-vrow"><div class="dt-vtext">' + tx + '</div></div>';
       var sz = DT.slabZoneOf(lat, lon);
+      h += '<div class="dt-qflt" data-q="' + esc(String(f.id)) + '" style="margin-top:6px;"></div>';
       var hasFF = /(^|,)finite-fault(,|$)/.test(String(p.types || ''));
       if (hasFF) h += '<div class="dt-ffm" style="margin-top:6px;"></div>';
       h += '<div class="dt-seis" style="margin-top:6px;"></div>';
@@ -108026,6 +108063,7 @@ function closeAlertModal(){
       PICK.show(h, function(){ RUP.clear(); QK.sel = null; DT.box().querySelectorAll('.dt-qc.on').forEach(function(bt){ bt.classList.remove('on'); }); });
       QK.sel = f;   /* showing this card ran the last card's close, which cleared the selection */
       try { QK.depthSync(f); } catch(eD){}
+      try { QK.faultScene(f); } catch(eF){}
       try { var sh = INFO.el().querySelector('.dt-seis'); if (sh) SEIS.run(f, sh); } catch(eS){}
       try { var fh = INFO.el().querySelector('.dt-ffm'); if (fh) RUP.run(f, fh); var nb = INFO.el().querySelector('.dt-rnaf2'); if (nb) nb.onclick = function(e){ e.stopPropagation(); RUP.naf(); }; var cb = INFO.el().querySelector('.dt-rcas'); if (cb) cb.onclick = function(e){ e.stopPropagation(); TSU.cas(); }; } catch(eR){}
       setTimeout(function(){ var ub = document.querySelector('.dt-vunder'); if (ub && sz) ub.onclick = function(e){ e.stopPropagation(); try { INFO.hide(); } catch(_){} DT.slabGo(sz, [lat, lon, Math.max(0, +dep || 0), m, +p.time, String(p.place || '')]); }; }, 0);
