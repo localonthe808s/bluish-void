@@ -107526,51 +107526,190 @@ function closeAlertModal(){
     RUP.ft = function(m){ var f = m * 3.281; return f < 10 ? f.toFixed(1) : Math.round(f).toString(); };
     RUP.col = function(fr){ var S = [[0, [253, 230, 138]], [.35, [245, 158, 11]], [.7, [239, 68, 68]], [1, [127, 29, 29]]], i = 1; fr = Math.max(0, Math.min(1, fr)); while (i < S.length - 1 && S[i][0] < fr) i++;
       var a = S[i - 1], b = S[i], u = (fr - a[0]) / (b[0] - a[0]); return 'rgb(' + [0, 1, 2].map(function(k){ return Math.round(a[1][k] + (b[1][k] - a[1][k]) * u); }).join(',') + ')'; };
-    RUP.clear = function(){ RUP.gen++; if (RUP.raf){ cancelAnimationFrame(RUP.raf); RUP.raf = 0; } if (RUP.lay && M && M.hasLayer(RUP.lay)) M.removeLayer(RUP.lay); RUP.lay = null; };
+    RUP.clear = function(){ RUP.gen++; if (RUP.raf){ cancelAnimationFrame(RUP.raf); RUP.raf = 0; } var had = !!RUP.lay; if (RUP.lay && M && M.hasLayer(RUP.lay)) M.removeLayer(RUP.lay); RUP.lay = null; if (had && M && RUP.mlay && QK.rup && DT.sub === 'quake' && !M.hasLayer(RUP.mlay)) RUP.mlay.addTo(M); };   /* the ringed marks return */
     /* above the rock: its own pane (the GEOLOGY overlays sit over the overlay pane), and fitted into the map below the card */
     RUP.pane = function(){ if (!M.getPane('rupPane')){ var pn = M.createPane('rupPane'); pn.style.zIndex = 645; } return 'rupPane'; };
     RUP.fit = function(bb){ try { var info = INFO.el(), top = info && info.style.display !== 'none' ? M.getSize().y * .62 : 30;   /* the card grows as its sections load (to 64% of the map): fit below that */ M.fitBounds(bb, { paddingTopLeft: [30, top], paddingBottomRight: [30, 30], maxZoom: 8, animate: true }); } catch(e){} };
     RUP.km = function(a, b){ return SEIS.deg(a[1], a[0], b[1], b[0]) * 111.19; };
+    /* SLIP MAPS DRAWN LIKE A SEISMOLOGIST'S (user 2026-12-06: "how can you improve these visuals for the new data" -> "do all of it"). The patch grid
+       and dots read as a bubble chart with pale yellow on the edges where the fault barely moved. Now:
+         - one smooth slip SURFACE: the patches rasterised (max slip under each point; a steep fault's patches stamped as discs so it is not a hairline),
+           blurred about one patch, coloured transparent at zero through amber to deep red, so the rupture fades into the map;
+         - slip CONTOURS every few feet, labelled, and MAX at the peak;
+         - the fault plane's thin OUTLINE, its shallow edge heavier, teeth on the hanging-wall side of a thrust, arrows for which way each side of a
+           strike-slip fault went (the model's strike and rake, Aki-Richards: the hanging wall moves cos(rake) along strike);
+         - a STAR where the rupture began (the ringed marks hide while a slip card is open);
+         - the RUPTURE FRONT: playback sweeps the front out from the star along the model's rupture times, the surface filling in behind it, a faint
+           line left every 10 s;
+         - in the card, the FAULT FACE: distance along the fault against depth, the view in which a steep fault is not a line. */
     RUP.run = function(f, host){
-      var gen = ++RUP.gen, p = f.properties, alive = function(){ return gen === RUP.gen && host && host.isConnected; };
+      var gen = ++RUP.gen, p = f.properties, c0 = f.geometry.coordinates, q = { lat: c0[1], lon: c0[0], dep: Math.max(0, +c0[2] || 0) }, alive = function(){ return gen === RUP.gen && host && host.isConnected; };
       host.innerHTML = '<div class="dt-vlab">THE RUPTURE</div><div class="dt-text" style="opacity:.85;">Reading the USGS slip model…</div>';
-      var det = p.detail || ('https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=' + encodeURIComponent(f.id) + '&format=geojson');
+      var det = p.detail || ('https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=' + encodeURIComponent(f.id) + '&format=geojson'), MP = {};
       fetch(det).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
         var ff = d && d.properties && d.properties.products && d.properties.products['finite-fault'], c = ff && ff[0] && ff[0].contents, u = c && c['FFM.geojson'] && c['FFM.geojson'].url;
-        if (!u) throw 0; return fetch(u).then(function(r){ return r.ok ? r.json() : null; }); }).then(function(g){
-        if (!alive()) return; var F = (g && g.features || []).filter(function(x){ return x.geometry && x.properties && isFinite(+x.properties.slip); }); if (!F.length) throw 0;
-        var mx = 0, mo = 0, rk = [0, 0]; F.forEach(function(x){ var s = +x.properties.slip; if (s > mx) mx = s; });
-        var P = F.map(function(x){ var C = x.geometry.coordinates[0], cx = 0, cy = 0; C.forEach(function(q){ cx += q[0]; cy += q[1]; }); var s = +x.properties.slip, m0 = +x.properties.sf_moment || s, r = (+x.properties.rake || 0) * Math.PI / 180;
-          mo += m0; rk[0] += m0 * Math.cos(r); rk[1] += m0 * Math.sin(r);
-          return { ll: C.map(function(q){ return [q[1], q[0]]; }), c: [cx / C.length, cy / C.length], s: s, t: +x.properties.trup || 0, fr: s / mx }; });
-        var big = P.filter(function(q){ return q.fr >= .15; }), len = 0, dur = 0, i, j;
+        if (!u) throw 0; MP = ff[0].properties || {}; return fetch(u).then(function(r){ return r.ok ? r.json() : null; }); }).then(function(g){
+        if (!alive()) return; var F = (g && g.features || []).filter(function(x){ return x.geometry && x.geometry.type === 'Polygon' && x.properties && isFinite(+x.properties.slip); }); if (!F.length) throw 0;
+        var mx = 0; F.forEach(function(x){ var s = +x.properties.slip; if (s > mx) mx = s; });
+        var la0 = q.lat, lo0 = q.lon, kx = 111.32 * Math.cos(la0 * Math.PI / 180), ky = 110.57;
+        var strike = +MP['model-strike'], dip = +MP['model-dip'], mrake = +MP['model-rake'];
+        var P = F.map(function(x){ var C = x.geometry.coordinates[0].slice(0, 4), cx = 0, cy = 0; C.forEach(function(v){ cx += v[0]; cy += v[1]; });
+          return { C: C.map(function(v){ return [v[0], v[1], Math.abs(+v[2] || 0) / 1000]; }), c: [cx / C.length, cy / C.length], s: +x.properties.slip, t: +x.properties.trup || 0, fr: +x.properties.slip / mx, rk: +x.properties.rake, m0: +x.properties.sf_moment || +x.properties.slip }; });
+        if (!isFinite(strike)){ var top = P[0].C.slice().sort(function(a, b){ return a[2] - b[2]; }); strike = (Math.atan2((top[1][0] - top[0][0]) * kx, (top[1][1] - top[0][1]) * ky) * 180 / Math.PI + 360) % 360; }
+        if (!isFinite(dip)) dip = 60;
+        var rk = [0, 0]; P.forEach(function(q2){ var r = q2.rk * Math.PI / 180; rk[0] += q2.m0 * Math.cos(r); rk[1] += q2.m0 * Math.sin(r); });
+        var rake = isFinite(mrake) ? mrake : Math.atan2(rk[1], rk[0]) * 180 / Math.PI;
+        var big = P.filter(function(q2){ return q2.fr >= .15; }), len = 0, dur = 0, i, j;
         for (i = 0; i < big.length; i++){ if (big[i].t > dur) dur = big[i].t; for (j = i + 1; j < big.length; j++){ var dk = RUP.km(big[i].c, big[j].c); if (dk > len) len = dk; } }
-        var mean = big.reduce(function(a, q){ return a + q.s; }, 0) / Math.max(1, big.length), rake = Math.atan2(rk[1], rk[0]) * 180 / Math.PI;
-        var kind = Math.abs(rake) <= 30 || Math.abs(rake) >= 150 ? 'STRIKE-SLIP: the two sides slid past each other sideways' : rake > 0 ? 'THRUST: one side was pushed up and over the other' : 'NORMAL: one side dropped down as the crust pulled apart';
-        if (M){ RUP.clear(); RUP.gen = gen; var pnm = RUP.pane(), rd = L.canvas({ padding: .3, pane: pnm }); RUP.lay = L.layerGroup().addTo(M);
-          /* the patches, and a dot at each one's middle: a steep fault seen from above is a sliver, the dots keep its slip readable (biggest on top) */
-          P.forEach(function(q){ q.poly = L.polygon(q.ll, { renderer: rd, pane: pnm, weight: .5, color: 'rgba(60,20,10,.35)', fillColor: RUP.col(q.fr), fillOpacity: q.fr < .05 ? .08 : .25 + .7 * q.fr, interactive: false }).addTo(RUP.lay); });
-          P.slice().sort(function(a, b){ return a.fr - b.fr; }).forEach(function(q){ if (q.fr < .05) return; q.dot = L.circleMarker([q.c[1], q.c[0]], { renderer: rd, pane: pnm, radius: 2.5 + 4.5 * q.fr, weight: .8, color: 'rgba(255,255,255,.85)', fillColor: RUP.col(q.fr), fillOpacity: .95, interactive: false }).addTo(RUP.lay); });
-          RUP.fit(L.latLngBounds(P.map(function(q){ return [q.c[1], q.c[0]]; })).pad(.35)); }
-        var mi = len * 0.621, sp = dur > 0 ? len / dur : 0;
+        var mean = big.reduce(function(a, q2){ return a + q2.s; }, 0) / Math.max(1, big.length);
+        var kind = Math.abs(rake) <= 30 || Math.abs(rake) >= 150 ? 'ss' : rake > 0 ? 'th' : 'nm';
+        var KW = { ss: 'STRIKE-SLIP: the two sides slid past each other sideways', th: 'THRUST: one side was pushed up and over the other', nm: 'NORMAL: one side dropped down as the crust pulled apart' };
+        var G = { P: P, q: q, strike: strike, dip: dip, rake: rake, kind: kind, mx: mx, dur: dur, kx: kx, ky: ky };
+        if (M){ RUP.clear(); RUP.gen = gen; RUP.draw(G); }
+        var mi = len * 0.621, sp = dur > 0 ? len / dur : 0, deep = big.reduce(function(a, q2){ return a + q2.C.reduce(function(b, v){ return b + v[2]; }, 0) / 4 * q2.s; }, 0) / Math.max(1e-6, big.reduce(function(a, q2){ return a + q2.s; }, 0));
+        var surf = P.some(function(q2){ return q2.fr >= .3 && Math.min.apply(null, q2.C.map(function(v){ return v[2]; })) < 2; });
         host.innerHTML = '<div class="dt-vlab">THE RUPTURE · USGS SLIP MODEL</div>'
           + '<div class="dt-text">The fault slipped up to <b>' + RUP.ft(mx) + ' ft</b> (' + mx.toFixed(1) + ' m), about ' + RUP.ft(mean) + ' ft on average where it broke. '
           + (len > 5 ? 'The break ran about <b>' + Math.round(mi) + ' miles</b> in ' + Math.round(dur) + ' seconds' + (sp ? ', some ' + (sp * 0.621).toFixed(1) + ' miles a second' : '') + '. ' : '')
-          + 'Mostly ' + kind + '. On the map each patch of the fault is colored by how far it moved.</div>'
-          + '<div class="dt-vsub" style="display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap;"><span>SLIP</span><i style="display:inline-block;width:110px;height:8px;border-radius:2px;background:linear-gradient(90deg,' + [0, .35, .7, 1].map(function(v){ return RUP.col(v); }).join(',') + ');"></i><span>0 – ' + RUP.ft(mx) + ' FT</span>'
+          + 'Mostly ' + KW[kind] + '. ' + (surf ? 'The slip reached up to the surface. ' : 'Most of the slip stayed about ' + Math.round(deep * 0.621) + ' miles down. ') + 'The star is where the break began.</div>'
+          + '<div class="dt-vlab" style="margin-top:6px;">THE FAULT FACE · ALONG THE FAULT AGAINST DEPTH</div><canvas class="dt-rface" style="display:block;width:100%;height:150px;"></canvas>'
+          + '<div class="dt-vsub" style="display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap;"><span>SLIP</span><i style="display:inline-block;width:110px;height:8px;border-radius:2px;background:linear-gradient(90deg,rgba(253,230,138,0),' + [.35, .7, 1].map(function(v){ return RUP.col(v); }).join(',') + ');"></i><span>0 – ' + RUP.ft(mx) + ' FT</span>'
           + (dur > 1 && M ? '<button type="button" class="dt-vback dt-rplay" style="margin-left:6px;">PLAY THE RUPTURE ▶</button><span class="dt-rclock" style="opacity:.85;"></span>' : '') + '</div>';
-        var pb = host.querySelector('.dt-rplay'); if (pb) pb.onclick = function(e){ e.stopPropagation(); RUP.play(P, dur, host, gen); }; })
+        G.face = host.querySelector('.dt-rface'); RUP.face(G, Infinity);
+        if (window.ResizeObserver && G.face){ var ro = new ResizeObserver(function(){ if (!G.face.isConnected){ ro.disconnect(); return; } RUP.face(G, G.tNow == null ? Infinity : G.tNow); }); ro.observe(G.face); }
+        var pb = host.querySelector('.dt-rplay'); if (pb) pb.onclick = function(e){ e.stopPropagation(); RUP.play(G, host, gen); }; })
         .catch(function(){ if (alive()) host.innerHTML = ''; }); };
-    /* the patches light in the order they broke: a white flash as each breaks, then its slip colour; long ruptures are sped up to ~10 s */
-    RUP.play = function(P, dur, host, gen){ if (RUP.raf) cancelAnimationFrame(RUP.raf);
-      var k = dur > 12 ? dur / 10 : 1, t0 = performance.now(), ck = host.querySelector('.dt-rclock');
-      P.forEach(function(q){ q.st = -1; q.poly.setStyle({ fillOpacity: 0, opacity: .15 }); if (q.dot) q.dot.setStyle({ opacity: 0, fillOpacity: 0 }); });
+    /* the slip and rupture-time fields on a geographic grid: max slip, earliest rupture under each cell, blurred about one patch */
+    RUP.grid = function(G){ var P = G.P, W0 = 1e9, E0 = -1e9, S0 = 1e9, N0 = -1e9;
+      P.forEach(function(q){ q.C.forEach(function(v){ if (v[0] < W0) W0 = v[0]; if (v[0] > E0) E0 = v[0]; if (v[1] < S0) S0 = v[1]; if (v[1] > N0) N0 = v[1]; }); });
+      var px = Math.max(E0 - W0, 1e-3) * .2, py = Math.max(N0 - S0, 1e-3) * .2, ext = Math.max((E0 - W0) * G.kx, (N0 - S0) * G.ky); px = Math.max(px, ext * .12 / G.kx); py = Math.max(py, ext * .12 / G.ky);
+      W0 -= px; E0 += px; S0 -= py; N0 += py;
+      var wk = (E0 - W0) * G.kx, hk = (N0 - S0) * G.ky, NW = wk >= hk ? 240 : Math.max(40, Math.round(240 * wk / hk)), NH = wk >= hk ? Math.max(40, Math.round(240 * hk / wk)) : 240;
+      var S = new Float32Array(NW * NH), T = new Float32Array(NW * NH).fill(1e9), kmPx = wk / NW;
+      var gx = function(lon){ return (lon - W0) / (E0 - W0) * NW; }, gy = function(lat){ return (N0 - lat) / (N0 - S0) * NH; };
+      var steep = G.dip > 70, side = [];
+      P.forEach(function(q){ var X = q.C.map(function(v){ return gx(v[0]); }), Y = q.C.map(function(v){ return gy(v[1]); }), x0 = Math.floor(Math.min.apply(null, X)), x1 = Math.ceil(Math.max.apply(null, X)), y0 = Math.floor(Math.min.apply(null, Y)), y1 = Math.ceil(Math.max.apply(null, Y));
+        var cxp = gx(q.c[0]), cyp = gy(q.c[1]), edge = 0; for (var e = 0; e < 4; e++) edge = Math.max(edge, Math.hypot(X[(e + 1) % 4] - X[e], Y[(e + 1) % 4] - Y[e]));
+        var rad = steep ? Math.max(1.5, edge * .5) : 0;
+        if (rad){ x0 = Math.floor(cxp - rad); x1 = Math.ceil(cxp + rad); y0 = Math.floor(cyp - rad); y1 = Math.ceil(cyp + rad); }
+        for (var yy = Math.max(0, y0); yy <= Math.min(NH - 1, y1); yy++) for (var xx = Math.max(0, x0); xx <= Math.min(NW - 1, x1); xx++){
+          var ux = xx + .5, uy = yy + .5, inn;
+          if (rad) inn = Math.hypot(ux - cxp, uy - cyp) <= rad;
+          else { inn = false; for (var a = 0, b = 3; a < 4; b = a++) if (((Y[a] > uy) !== (Y[b] > uy)) && (ux < (X[b] - X[a]) * (uy - Y[a]) / (Y[b] - Y[a]) + X[a])) inn = !inn; }
+          if (!inn) continue; var k = yy * NW + xx; if (q.s > S[k]) S[k] = q.s; if (q.t < T[k]) T[k] = q.t; } });
+      /* blur ~ one patch (box blur, three passes ~ gaussian); rupture time only inside the slip */
+      var med = P.map(function(q){ return Math.hypot((q.C[1][0] - q.C[0][0]) * G.kx, (q.C[1][1] - q.C[0][1]) * G.ky); }).sort(function(a, b){ return a - b; })[P.length >> 1] || 5, br = Math.max(1, Math.round(med / kmPx * .55));
+      var blur = function(A, r){ var B = new Float32Array(A.length), x, y, s, n;
+        for (var pass = 0; pass < 3; pass++){
+          for (y = 0; y < NH; y++){ s = 0; n = 0; for (x = -r; x < NW + r; x++){ if (x + r < NW && x + r >= 0){ s += A[y * NW + x + r]; n++; } if (x - r - 1 >= 0 && x - r - 1 < NW){ s -= A[y * NW + x - r - 1]; n--; } if (x >= 0 && x < NW) B[y * NW + x] = s / n; } }
+          for (x = 0; x < NW; x++){ s = 0; n = 0; for (y = -r; y < NH + r; y++){ if (y + r < NH && y + r >= 0){ s += B[(y + r) * NW + x]; n++; } if (y - r - 1 >= 0 && y - r - 1 < NH){ s -= B[(y - r - 1) * NW + x]; n--; } if (y >= 0 && y < NH) A[y * NW + x] = s / n; } } }
+        return A; };
+      var Sb = blur(S.slice(), br), Tf = new Float32Array(T.length); for (var k2 = 0; k2 < T.length; k2++) Tf[k2] = T[k2] > 1e8 ? NaN : T[k2];
+      /* fill rupture time outward a little so the front closes, then smooth it */
+      var Tb = new Float32Array(T.length), cnt = new Float32Array(T.length); for (k2 = 0; k2 < T.length; k2++){ Tb[k2] = Tf[k2] === Tf[k2] ? Tf[k2] : 0; cnt[k2] = Tf[k2] === Tf[k2] ? 1 : 0; }
+      blur(Tb, br); blur(cnt, br); for (k2 = 0; k2 < T.length; k2++) Tb[k2] = cnt[k2] > .02 ? Tb[k2] / cnt[k2] : NaN;
+      return { W: W0, E: E0, S: S0, N: N0, NW: NW, NH: NH, slip: Sb, trup: Tb, kmPx: kmPx }; };
+    /* marching squares: line segments of one level through a field, in grid coordinates */
+    RUP.iso = function(A, NW, NH, lev){ var segs = [], x, y;
+      var v = function(xx, yy){ var a = A[yy * NW + xx]; return a === a ? a : -1e9; };
+      for (y = 0; y < NH - 1; y++) for (x = 0; x < NW - 1; x++){ var a = v(x, y), b = v(x + 1, y), c = v(x + 1, y + 1), d = v(x, y + 1);
+        if (a < -1e8 || b < -1e8 || c < -1e8 || d < -1e8) continue;
+        var idx = (a >= lev ? 8 : 0) | (b >= lev ? 4 : 0) | (c >= lev ? 2 : 0) | (d >= lev ? 1 : 0); if (!idx || idx === 15) continue;
+        var L2 = function(p1, p2, v1, v2){ var t = (lev - v1) / (v2 - v1 || 1e-9); return [p1[0] + (p2[0] - p1[0]) * t, p1[1] + (p2[1] - p1[1]) * t]; };
+        var T0 = L2([x, y], [x + 1, y], a, b), R0 = L2([x + 1, y], [x + 1, y + 1], b, c), B0 = L2([x, y + 1], [x + 1, y + 1], d, c), L0 = L2([x, y], [x, y + 1], a, d);
+        var tab = { 1: [[L0, B0]], 2: [[B0, R0]], 3: [[L0, R0]], 4: [[T0, R0]], 5: [[L0, T0], [B0, R0]], 6: [[T0, B0]], 7: [[L0, T0]], 8: [[L0, T0]], 9: [[T0, B0]], 10: [[L0, B0], [T0, R0]], 11: [[T0, R0]], 12: [[L0, R0]], 13: [[B0, R0]], 14: [[L0, B0]] };
+        (tab[idx] || []).forEach(function(s){ segs.push(s); }); }
+      return segs; };
+    RUP.ll = function(Gd, p){ return [Gd.N - (p[1] + .5) / Gd.NH * (Gd.N - Gd.S), Gd.W + (p[0] + .5) / Gd.NW * (Gd.E - Gd.W)]; };
+    /* the surface image: transparent at zero slip, amber to deep red; optionally only what has broken by time t */
+    RUP.paint = function(G, t){ var Gd = G.gd, cv = G.cv || (G.cv = document.createElement('canvas')); cv.width = Gd.NW; cv.height = Gd.NH;
+      var g = cv.getContext('2d'), im = g.createImageData(Gd.NW, Gd.NH), D = im.data, S = Gd.slip, T = Gd.trup, mx = G.mx;
+      var lut = G.lut; if (!lut){ lut = G.lut = []; for (var i = 0; i <= 100; i++){ var m = RUP.col(i / 100).match(/\d+/g).map(Number); lut.push(m); } }
+      for (var k = 0; k < S.length; k++){ var fr = S[k] / mx; if (fr < .02) continue; if (t !== Infinity && !(T[k] <= t)) continue;
+        /* low slip is a dark halo (it lifts the rupture off a busy map), then the ramp to deep red */
+        var c, al; if (fr < .18){ var w0 = fr / .18; c = [40 + (lut[18][0] - 40) * w0, 12 + (lut[18][1] - 12) * w0, 6 + (lut[18][2] - 6) * w0]; al = .5 * w0 + .12; }
+        else { c = lut[Math.min(100, Math.round(fr * 100))]; al = Math.min(.95, .62 + fr * .33); }
+        if (t !== Infinity && T[k] > t - 2.5 * G.k){ var w = 1 - (t - T[k]) / (2.5 * G.k); c = [c[0] + (255 - c[0]) * w, c[1] + (255 - c[1]) * w, c[2] + (255 - c[2]) * w]; al = Math.max(al, .9 * w); }
+        D[k * 4] = c[0]; D[k * 4 + 1] = c[1]; D[k * 4 + 2] = c[2]; D[k * 4 + 3] = al * 255; }
+      g.putImageData(im, 0, 0); return cv.toDataURL(); };
+    RUP.draw = function(G){ var pn = RUP.pane(), q = G.q, Gd = G.gd = RUP.grid(G); G.k = 1;
+      if (RUP.mlay && M.hasLayer(RUP.mlay)) M.removeLayer(RUP.mlay);   /* the ringed marks hide while a slip card is open */
+      RUP.lay = L.layerGroup().addTo(M);
+      var bounds = [[Gd.S, Gd.W], [Gd.N, Gd.E]];
+      G.img = L.imageOverlay(RUP.paint(G, Infinity), bounds, { pane: pn, opacity: 1, interactive: false }).addTo(RUP.lay);
+      /* contours every few feet, labelled; MAX at the peak */
+      var ftMax = G.mx * 3.281, step = [1, 2, 3, 5, 10, 15, 20, 30, 50].filter(function(s){ return ftMax / s <= 5; })[0] || 50, srr = G.strike * Math.PI / 180, sgx = [Math.sin(srr) * Gd.NW / ((Gd.E - Gd.W) * G.kx), -Math.cos(srr) * Gd.NH / ((Gd.N - Gd.S) * G.ky)], labs = [];
+      var pk0 = G.P.reduce(function(a, q2){ return !a || q2.s > a.s ? q2 : a; }, null); if (pk0) labs.push([(pk0.c[0] - Gd.W) / (Gd.E - Gd.W) * Gd.NW, (Gd.N - pk0.c[1]) / (Gd.N - Gd.S) * Gd.NH]);
+      var near = function(pt){ return labs.some(function(o){ return Math.hypot(o[0] - pt[0], o[1] - pt[1]) < Math.max(Gd.NW, Gd.NH) * .07; }); };
+      for (var lv = step; lv < ftMax * .97; lv += step){ var segs = RUP.iso(Gd.slip, Gd.NW, Gd.NH, lv / 3.281); if (!segs.length) continue;
+        L.polyline(segs.map(function(s){ return [RUP.ll(Gd, s[0]), RUP.ll(Gd, s[1])]; }), { pane: pn, color: 'rgba(255,255,255,.75)', weight: 1, interactive: false }).addTo(RUP.lay);
+        var cand = segs.map(function(s){ return s[0]; }).sort(function(a, b){ return (b[0] * sgx[0] + b[1] * sgx[1]) - (a[0] * sgx[0] + a[1] * sgx[1]); }), lab = null;
+        for (var ci = 0; ci < cand.length && !lab; ci += Math.max(1, Math.floor(cand.length / 12))) if (!near(cand[ci])) lab = cand[ci];
+        if (lab) labs.push(lab);
+        if (lab) L.marker(RUP.ll(Gd, lab), { pane: pn, interactive: false, icon: L.divIcon({ className: '', html: '<span style="font:800 9px system-ui,sans-serif;letter-spacing:.06em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8);white-space:nowrap;">' + lv + ' FT</span>', iconSize: [0, 0], iconAnchor: [-3, 6] }) }).addTo(RUP.lay); }
+      var pk = G.P.reduce(function(a, q2){ return !a || q2.s > a.s ? q2 : a; }, null);
+      if (pk) L.marker([pk.c[1], pk.c[0]], { pane: pn, interactive: false, icon: L.divIcon({ className: '', html: '<span style="font:900 10px system-ui,sans-serif;letter-spacing:.06em;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9);white-space:nowrap;">MAX ' + RUP.ft(G.mx) + ' FT</span>', iconSize: [0, 0], iconAnchor: [-6, 14] }) }).addTo(RUP.lay);
+      /* the fault plane: outline, shallow edge heavier, teeth / arrows */
+      var pts = []; G.P.forEach(function(q2){ q2.C.forEach(function(v){ pts.push([v[0], v[1], v[2]]); }); });
+      var hull = RUP.hull(pts.map(function(v){ return [v[0] * G.kx, v[1] * G.ky]; })).map(function(v){ return [v[1] / G.ky, v[0] / G.kx]; });
+      if (hull.length > 2) L.polygon(hull, { pane: pn, color: 'rgba(255,255,255,.7)', weight: 1, fill: false, interactive: false }).addTo(RUP.lay);
+      var dmin = Math.min.apply(null, pts.map(function(v){ return v[2]; })), topE = [];
+      G.P.forEach(function(q2){ var s2 = q2.C.slice().sort(function(a, b){ return a[2] - b[2]; }); if (s2[0][2] - dmin < .6 && s2[1][2] - dmin < .6) topE.push([[s2[0][1], s2[0][0]], [s2[1][1], s2[1][0]]]); });
+      if (topE.length) L.polyline(topE, { pane: pn, color: '#fff', weight: 2.6, opacity: .95, interactive: false }).addTo(RUP.lay);
+      var sr = G.strike * Math.PI / 180, su = [Math.sin(sr), Math.cos(sr)], du = [Math.sin(sr + Math.PI / 2), Math.cos(sr + Math.PI / 2)];   /* east, north */
+      var off = function(ll, ek, nk){ return [ll[0] + nk / G.ky, ll[1] + ek / G.kx]; };
+      var span = Math.max((Gd.E - Gd.W) * G.kx, (Gd.N - Gd.S) * G.ky), sz = span * .025;
+      if (G.kind === 'th' || G.kind === 'nm') topE.forEach(function(e, n){ if (n % Math.max(1, Math.round(topE.length / 9))) return; var m = [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2];
+        var tri = G.kind === 'th' ? [off(m, su[0] * sz * .6, su[1] * sz * .6), off(m, du[0] * sz, du[1] * sz), off(m, -su[0] * sz * .6, -su[1] * sz * .6)]
+          : [off(m, su[0] * sz * .25, su[1] * sz * .25), off(m, su[0] * sz * .25 + du[0] * sz * .8, su[1] * sz * .25 + du[1] * sz * .8), off(m, -su[0] * sz * .25 + du[0] * sz * .8, -su[1] * sz * .25 + du[1] * sz * .8), off(m, -su[0] * sz * .25, -su[1] * sz * .25)];
+        L.polygon(tri, { pane: pn, color: '#fff', weight: 1, fillColor: '#fff', fillOpacity: .95, interactive: false }).addTo(RUP.lay); });
+      if (G.kind === 'ss'){ var hw = Math.cos(G.rake * Math.PI / 180) >= 0 ? 1 : -1, ctr = [(Gd.N + Gd.S) / 2, (Gd.E + Gd.W) / 2], dist = span * .14, al = span * .12;
+        [[1, hw], [-1, -hw]].forEach(function(sd){ var base = off(ctr, du[0] * dist * sd[0], du[1] * dist * sd[0]), a0 = off(base, -su[0] * al * sd[1], -su[1] * al * sd[1]), a1 = off(base, su[0] * al * sd[1], su[1] * al * sd[1]);
+          L.polyline([a0, a1], { pane: pn, color: '#fff', weight: 2.2, interactive: false }).addTo(RUP.lay);
+          L.polygon([a1, off(a1, -su[0] * al * .35 * sd[1] + du[0] * al * .18, -su[1] * al * .35 * sd[1] + du[1] * al * .18), off(a1, -su[0] * al * .35 * sd[1] - du[0] * al * .18, -su[1] * al * .35 * sd[1] - du[1] * al * .18)], { pane: pn, color: '#fff', weight: 1, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(RUP.lay); }); }
+      /* the star where it began */
+      RUP.star = L.marker([q.lat, q.lon], { pane: pn, interactive: false, icon: L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11], html: '<svg width="22" height="22" viewBox="-11 -11 22 22"><path d="M0 -10 L2.6 -2.6 L10 0 L2.6 2.6 L0 10 L-2.6 2.6 L-10 0 L-2.6 -2.6 Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>' }) }).addTo(RUP.lay);
+      G.front = L.layerGroup().addTo(RUP.lay);
+      RUP.fit(L.latLngBounds(bounds)); };
+    RUP.hull = function(P){ P = P.slice().sort(function(a, b){ return a[0] - b[0] || a[1] - b[1]; }); var cr = function(o, a, b){ return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }, lo = [], up = [], i;
+      for (i = 0; i < P.length; i++){ while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], P[i]) <= 0) lo.pop(); lo.push(P[i]); }
+      for (i = P.length - 1; i >= 0; i--){ while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], P[i]) <= 0) up.pop(); up.push(P[i]); }
+      return lo.slice(0, -1).concat(up.slice(0, -1)); };
+    /* the fault face: along-strike distance (from the star) against depth, patches by slip; during playback only what has broken, the front in white */
+    RUP.face = function(G, t){ var cv = G.face; if (!cv || !cv.isConnected) return; var W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1); if (W < 50) return;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      var sr = G.strike * Math.PI / 180, su = [Math.sin(sr), Math.cos(sr)], q = G.q;
+      var along = function(v){ return ((v[0] - q.lon) * G.kx) * su[0] + ((v[1] - q.lat) * G.ky) * su[1]; };
+      var A0 = 1e9, A1 = -1e9, D1 = 0; G.P.forEach(function(p){ p.C.forEach(function(v){ var a = along(v); if (a < A0) A0 = a; if (a > A1) A1 = a; if (v[2] > D1) D1 = v[2]; }); });
+      var padL = 30, padB = 16, padT = 10, X = function(a){ return padL + (a - A0) / (A1 - A0 || 1) * (W - padL - 8); }, Y = function(d){ return padT + d / (D1 || 1) * (H - padT - padB); };
+      g.fillStyle = '#121826'; g.fillRect(padL, padT, W - padL - 8, H - padT - padB);   /* opaque: the card's orange must not tint zero slip */
+      G.P.forEach(function(p){ var on = t === Infinity || p.t <= t, fr = p.fr; if (!on || fr < .02) return;
+        var hot = t !== Infinity && t - p.t < 2.5 * (G.k || 1);
+        g.fillStyle = hot ? 'rgba(255,255,255,.95)' : RUP.col(fr).replace('rgb', 'rgba').replace(')', ',' + Math.min(1, Math.pow(fr, .7) * 1.05).toFixed(2) + ')');
+        g.beginPath(); p.C.forEach(function(v, i){ var x = X(along(v)), y = Y(v[2]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fill(); });
+      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1; g.strokeRect(padL + .5, padT + .5, W - padL - 9, H - padT - padB - 1);
+      /* the star at the hypocentre */
+      var hx = X(0), hy = Y(q.dep), s = 6; g.fillStyle = '#fff'; g.strokeStyle = '#111'; g.lineWidth = 1.2; g.beginPath();
+      [[0, -s], [s * .26, -s * .26], [s, 0], [s * .26, s * .26], [0, s], [-s * .26, s * .26], [-s, 0], [-s * .26, -s * .26]].forEach(function(v, i){ i ? g.lineTo(hx + v[0], hy + v[1]) : g.moveTo(hx + v[0], hy + v[1]); }); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '700 8.5px system-ui,sans-serif'; g.textBaseline = 'middle';
+      var dmi = D1 * .621, dstep = [2, 5, 10, 20, 50].filter(function(v){ return dmi / v <= 4; })[0] || 50;
+      for (var dm = 0; dm <= dmi + .01; dm += dstep) g.fillText(dm + ' MI', 2, Y(dm / .621));
+      var ami = (A1 - A0) * .621, astep = [5, 10, 20, 50, 100, 200].filter(function(v){ return ami / v <= 6; })[0] || 200; g.textBaseline = 'alphabetic';
+      for (var am = Math.ceil(A0 * .621 / astep) * astep; am <= A1 * .621; am += astep){ var xa = X(am / .621); g.fillRect(xa, H - padB, 1, 3); g.fillText(Math.abs(am) + (am === 0 ? '' : ' MI'), xa + 2, H - 4); }
+      var CP = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], cpt = function(d){ return CP[Math.round(((d % 360) + 360) % 360 / 45) % 8]; };
+      g.font = '800 8.5px system-ui,sans-serif'; g.fillText('\u2190 ' + cpt(G.strike + 180), padL + 3, padT - 2); g.textAlign = 'right'; g.fillText('SURFACE \u00b7 ' + cpt(G.strike) + ' \u2192', W - 10, padT - 2); g.textAlign = 'left'; };
+    /* the rupture front: swept out from the star along the model's rupture times, the surface filling in behind, a faint line left every 10 s */
+    RUP.play = function(G, host, gen){ if (RUP.raf) cancelAnimationFrame(RUP.raf);
+      var dur = G.dur, k = dur > 12 ? dur / 10 : 1, t0 = performance.now(), ck = host.querySelector('.dt-rclock'), last = -1, Gd = G.gd, marks = {};
+      G.k = k; G.front.clearLayers();
       var step = function(now){ if (gen !== RUP.gen || !host.isConnected){ RUP.raf = 0; return; } var t = (now - t0) / 1000 * k;
-        P.forEach(function(q){ var st = t < q.t ? 0 : t - q.t < 1.5 * k ? 1 : 2; if (st === q.st) return; q.st = st;
-          q.poly.setStyle(st === 0 ? { fillOpacity: 0, opacity: .15 } : st === 1 ? { fillColor: '#fff', fillOpacity: .95, opacity: .5 } : { fillColor: RUP.col(q.fr), fillOpacity: q.fr < .05 ? .08 : .25 + .7 * q.fr, opacity: .35 });
-          if (q.dot) q.dot.setStyle(st === 0 ? { opacity: 0, fillOpacity: 0 } : st === 1 ? { opacity: 1, fillColor: '#fff', fillOpacity: 1 } : { opacity: .85, fillColor: RUP.col(q.fr), fillOpacity: .95 }); });
-        if (ck) ck.textContent = Math.min(Math.round(t), Math.round(dur)) + ' S OF ' + Math.round(dur) + (k > 1 ? ' · SHOWN ' + Math.round(k) + '× FASTER' : '');
-        if (t < dur + 2 * k) RUP.raf = requestAnimationFrame(step); else RUP.raf = 0; };
+        if (now - last > 66){ last = now; G.tNow = t; G.img.setUrl(RUP.paint(G, t)); RUP.face(G, t);
+          G.front.eachLayer(function(l){ if (l._bvFront) G.front.removeLayer(l); });
+          var segs = t < dur ? RUP.iso(Gd.trup.map(function(v){ return v === v ? -v : NaN; }), Gd.NW, Gd.NH, -t) : [];
+          if (segs.length){ var fl = L.polyline(segs.map(function(s){ return [RUP.ll(Gd, s[0]), RUP.ll(Gd, s[1])]; }), { pane: RUP.pane(), color: '#fff', weight: 2.4, opacity: .95, interactive: false }); fl._bvFront = true; fl.addTo(G.front); }
+          for (var m = 10; m <= Math.min(t, dur); m += 10) if (!marks[m]){ marks[m] = 1; var s2 = RUP.iso(Gd.trup.map(function(v){ return v === v ? -v : NaN; }), Gd.NW, Gd.NH, -m); if (s2.length) L.polyline(s2.map(function(s){ return [RUP.ll(Gd, s[0]), RUP.ll(Gd, s[1])]; }), { pane: RUP.pane(), color: 'rgba(255,255,255,.4)', weight: 1, dashArray: '2 3', interactive: false }).addTo(G.front); }
+          if (ck) ck.textContent = Math.min(Math.round(t), Math.round(dur)) + ' S OF ' + Math.round(dur) + (k > 1 ? ' · SHOWN ' + Math.round(k) + '× FASTER' : ''); }
+        if (t < dur + 3 * k) RUP.raf = requestAnimationFrame(step); else { RUP.raf = 0; G.tNow = null; G.img.setUrl(RUP.paint(G, Infinity)); RUP.face(G, Infinity); G.front.eachLayer(function(l){ if (l._bvFront) G.front.removeLayer(l); }); } };
       RUP.raf = requestAnimationFrame(step); };
     /* the quakes the USGS has modelled in the last year: chips under the day's quakes, plus the Istanbul card */
     RUP.listInto = function(el){ if (!el) return;
