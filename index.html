@@ -98278,6 +98278,7 @@ function closeAlertModal(){
         /* SEISMOGRAMS in the quake card (2026-12-06) */
         + A('FAULT SLIP AND RUPTURE: USGS FINITE FAULT MODELS (PUBLIC DOMAIN)', 'https://earthquake.usgs.gov/data/finitefault/')
         + A('TSUNAMI SPREAD: SEAFLOOR MOTION FROM USGS FINITE FAULT MODELS; SEA DEPTH FROM AWS TERRAIN TILES (GEBCO, ETOPO1)', 'https://registry.opendata.aws/terrain-tiles/')
+        + A('MEASURED TSUNAMIS: NOAA NDBC DART BUOYS', 'https://www.ndbc.noaa.gov/dart/dart.shtml') + A('MEASURED TSUNAMIS: NOAA CO-OPS TIDE GAUGES (ONE-MINUTE WATER LEVEL)', 'https://tidesandcurrents.noaa.gov/')
         + A('CASCADIA FLOODING, OREGON: DOGAMI TSUNAMI INUNDATION, XXL1 SCENARIO (FLOW DEPTH, WAVE ARRIVAL)', 'https://www.oregon.gov/dogami/tsuclearinghouse/Pages/pubs-gis.aspx')
         + A('CASCADIA FLOODING, WASHINGTON: WASHINGTON GEOLOGICAL SURVEY (DNR) TSUNAMI DESIGN ZONE, M9 (2021)', 'https://www.dnr.wa.gov/wa-tdz')
         + A('CALIFORNIA TSUNAMI HAZARD AREA: REPRODUCED WITH PERMISSION, CALIFORNIA GEOLOGICAL SURVEY (2022)', 'https://www.conservation.ca.gov/cgs/tsunami/maps')
@@ -107906,7 +107907,7 @@ function closeAlertModal(){
           var T = TSU.travel(B, srcSea), coast = Infinity;
           for (var y = 1; y < B.NH - 1; y++) for (var x = 1; x < B.NW - 1; x++){ var i = y * B.NW + x; if (!isFinite(T[i]) || T[i] < 60) continue; if (B.el[i - 1] >= -2 || B.el[i + 1] >= -2 || B.el[i - B.NW] >= -2 || B.el[i + B.NW] >= -2){ if (T[i] < coast) coast = T[i]; } }
           G.tsu = { B: B, T: T, R: R, mv: mv, coast: coast, tmax: 0 }; var tm = 0; for (var k2 = 0; k2 < T.length; k2++) if (isFinite(T[k2]) && T[k2] > tm) tm = T[k2]; G.tsu.tmax = Math.min(tm, 4 * 3600);
-          TSU.draw(G); TSU.say(G, host); }); }).catch(function(){}); };
+          TSU.draw(G); TSU.say(G, host); TSU.obs(G, f, host); }); }).catch(function(){}); };
     /* uplift (red) and drop (blue) under the slip surface, and the arrival lines */
     TSU.draw = function(G){ if (!RUP.lay || !G.tsu) return; var Z = G.tsu, pn = RUP.pane(), R = Z.R, mv = Z.mv;
       var lons = {}, lats = {}; R.forEach(function(a){ lons[a[0]] = 1; lats[a[1]] = 1; }); var LO = Object.keys(lons).map(Number).sort(function(a, b){ return a - b; }), LA = Object.keys(lats).map(Number).sort(function(a, b){ return b - a; });
@@ -107939,6 +107940,63 @@ function closeAlertModal(){
       el.innerHTML = '<div class="dt-vlab" style="margin-top:6px;">THE WATER · SEAFLOOR MOVED, WAVE SPREAD (MODEL)</div><div class="dt-text">The quake lifted the sea floor up to about <b>' + RUP.ft(Math.max.apply(null, Z.R.map(function(a){ return a[5]; }))) + ' ft</b> (red) and dropped it in places (blue), moving the whole column of water above. '
         + (isFinite(Z.coast) ? 'A tsunami spreading at the speed the ocean’s depth allows would reach the nearest coast in about <b>' + Math.max(1, Math.round(Z.coast / 60)) + ' minutes</b>. ' : '')
         + 'The blue lines show where the front would be every ' + Math.round(TSU.step(Z.tmax) / 60) + ' minutes. This is when it would arrive, not how high: that depends on each shore, and the warning centers’ own forecasts are what to follow.</div>'; };
+    /* MEASURED (user 2026-12-06: "do 1 2 3", #3): the wave as the instruments saw it, beside the model. DART buoys (NOAA NDBC: pressure on the
+       deep sea floor, as water height; 15-min normally, 15-s once a tsunami trips them) and NOAA tide gauges (CO-OPS one-minute water level).
+       The tide is taken out with a centred one-hour running mean, leaving the tsunami's minutes-long swings; the model's arrival at each place
+       (the travel-time grid above) is marked so the two can be compared. NDBC sends no CORS header: through our proxy. Recent data (45 days)
+       from NDBC's live files, this year's from the monthly files, older from the yearly archive. */
+    TSU.PX = function(u){ return 'https://proxy.bluishvoid.com/?url=' + encodeURIComponent(u); };
+    TSU.MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    TSU.darts = function(){ return TSU.dp || (TSU.dp = fetch(TSU.PX('https://www.ndbc.noaa.gov/activestations.xml')).then(function(r){ return r.ok ? r.text() : ''; }).then(function(t){ var out = [], re = /<station id="(\w+)" lat="([-\d.]+)" lon="([-\d.]+)"[^>]*name="([^"]*)"[^>]*type="dart"/g, m; while ((m = re.exec(t))) out.push({ id: m[1], lat: +m[2], lon: +m[3], name: m[4].trim() }); return out; }).catch(function(){ TSU.dp = null; return []; })); };
+    TSU.gauges = function(){ return TSU.gp || (TSU.gp = fetch('https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=waterlevels').then(function(r){ return r.json(); }).then(function(j){ return (j.stations || []).map(function(q){ return { id: q.id, lat: +q.lat, lon: +q.lng, name: q.name + (q.state ? ', ' + q.state : '') }; }); }).catch(function(){ TSU.gp = null; return []; })); };
+    TSU.dartSeries = function(id, t0, t1){ var d = new Date(t0), now = Date.now(), y = d.getUTCFullYear(), mo = d.getUTCMonth(), u;
+      if (now - t0 < 44 * 864e5) u = 'https://www.ndbc.noaa.gov/data/realtime2/' + id + '.dart';
+      else if (y === new Date(now).getUTCFullYear()) u = 'https://www.ndbc.noaa.gov/view_text_file.php?filename=' + id + (mo + 1) + y + '.txt.gz&dir=data/dart/' + TSU.MON[mo] + '/';
+      else u = 'https://www.ndbc.noaa.gov/view_text_file.php?filename=' + id + 't' + y + '.txt.gz&dir=data/historical/dart/';
+      return fetch(TSU.PX(u)).then(function(r){ return r.ok ? r.text() : ''; }).then(function(t){ var P = [];
+        t.split('\n').forEach(function(l){ if (!l || l[0] === '#') return; var a = l.trim().split(/\s+/); if (a.length < 8) return; var tt = Date.UTC(+a[0], +a[1] - 1, +a[2], +a[3], +a[4], +a[5]), h = +a[7]; if (tt >= t0 && tt <= t1 && h < 9000) P.push([tt, h]); });
+        return P.sort(function(a, b){ return a[0] - b[0]; }); }).catch(function(){ return []; }); };
+    TSU.gaugeSeries = function(id, t0, t1){ var f2 = function(t){ var d = new Date(t); return d.getUTCFullYear() + ('0' + (d.getUTCMonth() + 1)).slice(-2) + ('0' + d.getUTCDate()).slice(-2) + ' ' + ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2); };
+      return fetch('https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=one_minute_water_level&station=' + id + '&begin_date=' + encodeURIComponent(f2(t0)) + '&end_date=' + encodeURIComponent(f2(t1)) + '&time_zone=gmt&units=metric&datum=MSL&format=json&application=bluishvoid.com')
+        .then(function(r){ return r.json(); }).then(function(j){ return (j.data || []).map(function(q){ var a = q.t.split(/[- :]/); return [Date.UTC(+a[0], +a[1] - 1, +a[2], +a[3], +a[4]), +q.v]; }).filter(function(q){ return isFinite(q[1]); }); }).catch(function(){ return []; }); };
+    /* one-minute grid, tide out: a centred 60-minute running mean subtracted */
+    TSU.detide = function(P, t0, t1){ if (P.length < 8) return null; var n = Math.round((t1 - t0) / 6e4) + 1, Y = new Float64Array(n).fill(NaN), j = 0;
+      for (var i = 0; i < n; i++){ var t = t0 + i * 6e4; while (j < P.length - 2 && P[j + 1][0] < t) j++; var a = P[j], b = P[j + 1]; if (!b || t < a[0] || t > b[0] || b[0] - a[0] > 20 * 6e4) continue; Y[i] = a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0] || 1); }
+      var R = new Float64Array(n).fill(NaN); for (i = 0; i < n; i++){ if (Y[i] !== Y[i]) continue; var s2 = 0, c = 0; for (var k = Math.max(0, i - 30); k <= Math.min(n - 1, i + 30); k++) if (Y[k] === Y[k]){ s2 += Y[k]; c++; } if (c > 20) R[i] = Y[i] - s2 / c; }
+      return R; };
+    TSU.arrAt = function(G, lat, lon){ var Z = G.tsu, B = Z && Z.B; if (!B) return null; var m = TSU.ll2m(lat, lon, B.Z), x = Math.round((m[0] - B.x0) / B.k - .5), y = Math.round((m[1] - B.y0) / B.k - .5); var best = Infinity;
+      for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++){ var xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= B.NW || yy >= B.NH) continue; var t = Z.T[yy * B.NW + xx]; if (t < best) best = t; } return isFinite(best) ? best : null; };
+    TSU.obs = function(G, f, host){ var el = document.createElement('div'); el.className = 'dt-robs'; var anchor = host.querySelector('.dt-vsub'); host.insertBefore(el, anchor); var q = G.q, t0 = +f.properties.time, gen = RUP.gen;
+      el.innerHTML = '<div class="dt-vlab" style="margin-top:6px;">MEASURED \u00b7 THE WAVE AT THE BUOYS AND TIDE GAUGES</div><div class="dt-text" style="opacity:.85;">Reading NOAA\u2019s deep-sea buoys and tide gauges\u2026</div>';
+      var dist = function(s2){ return SEIS.deg(q.lat, q.lon, s2.lat, s2.lon) * 111.19; };
+      Promise.all([TSU.darts(), TSU.gauges()]).then(function(L2){ if (gen !== RUP.gen || !el.isConnected) return;
+        var pick = function(list, n, maxKm){ return list.map(function(s2){ s2.km = dist(s2); s2.arr = TSU.arrAt(G, s2.lat, s2.lon); return s2; }).filter(function(s2){ return s2.km < maxKm && (s2.arr != null || s2.km > 1500); }).sort(function(a, b){ return a.km - b.km; }).slice(0, n); };
+        var D = pick(L2[0].slice(), 4, 6000), Gg = pick(L2[1].slice(), 3, 4000);
+        if (!D.length && !Gg.length){ el.innerHTML = ''; return; }
+        var job = function(s2, kind){ var arr = s2.arr != null ? s2.arr : s2.km * 1000 / 200, w0 = t0 - 30 * 6e4, w1 = t0 + Math.max(3 * 3600e3, (arr + 7200) * 1000);
+          return (kind === 'D' ? TSU.dartSeries(s2.id, w0 - 3600e3, w1 + 3600e3) : TSU.gaugeSeries(s2.id, w0 - 3600e3, w1 + 3600e3)).then(function(P){ var R = TSU.detide(P, w0, w1); if (!R) return null; var pk = 0, nz = 0, nn = 0, ia = Math.round((t0 - w0) / 6e4 + arr / 60);
+            for (var i = 0; i < R.length; i++){ if (R[i] !== R[i]) continue; if (i >= ia - 10 && Math.abs(R[i]) > pk) pk = Math.abs(R[i]); if (i < Math.round((t0 - w0) / 6e4)){ nz += R[i] * R[i]; nn++; } }
+            return { s: s2, kind: kind, R: R, w0: w0, arr: arr, pk: pk, noise: nn ? Math.sqrt(nz / nn) : 0, modeled: s2.arr != null }; }); };
+        return Promise.all(D.map(function(s2){ return job(s2, 'D'); }).concat(Gg.map(function(s2){ return job(s2, 'G'); }))); }).then(function(T){
+        if (!T || gen !== RUP.gen || !el.isConnected) return; T = T.filter(function(x){ return x && x.R.some(function(v){ return v === v; }); }).slice(0, 5);
+        if (!T.length){ el.innerHTML = '<div class="dt-vlab" style="margin-top:6px;">MEASURED</div><div class="dt-text" style="opacity:.85;">No buoy or tide-gauge record is available for this quake\u2019s hours (NOAA keeps 45 days live; older months appear in its archive later).</div>'; return; }
+        TSU.obsDraw(el, T, t0); }).catch(function(){ el.innerHTML = ''; }); };
+    TSU.obsDraw = function(el, T, t0){ var seen = T.filter(function(x){ return x.pk > Math.max(0.01, 3 * x.noise); });
+      el.innerHTML = '<div class="dt-vlab" style="margin-top:6px;">MEASURED \u00b7 THE WAVE AT THE BUOYS AND TIDE GAUGES</div><canvas class="dt-robs-cv" style="display:block;width:100%;height:' + (T.length * 52 + 18) + 'px;"></canvas>'
+        + '<div class="dt-text" style="margin-top:3px;">The sea\u2019s height at each instrument with the tide taken out, from 30 minutes before the quake. The dashed line is when the model above says the wave should arrive; the thin white line is the quake. A sharp spike right at the quake on a buoy is the ground shaking its sensor, not the sea. '
+        + (seen.length ? 'The wave stands clear of the background at ' + seen.length + ' of ' + T.length + '; the largest swing, ' + (Math.max.apply(null, seen.map(function(x){ return x.pk; })) * 100).toFixed(0) + ' cm, ' + (seen.reduce(function(a, x){ return !a || x.pk > a.pk ? x : a; }, null).kind === 'D' ? 'at a deep-sea buoy, where a tsunami is still low' : 'at a tide gauge, where the shore has raised it') + '.' : 'None of them shows a wave clearly above its background.') + '</div>';
+      var cv = el.querySelector('canvas'), paint = function(){ if (!cv.isConnected) return; var W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1); if (W < 50) return;
+        cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.font = '800 9px system-ui,sans-serif';
+        var span = Math.max.apply(null, T.map(function(x){ return x.R.length; })), X = function(i){ return 4 + i / (span - 1) * (W - 8); };
+        T.forEach(function(x, k){ var yt = 4 + k * 52, y0 = yt + 32, amp = 0, i; for (i = 0; i < x.R.length; i++) if (x.R[i] === x.R[i] && Math.abs(x.R[i]) > amp) amp = Math.abs(x.R[i]); amp = Math.max(amp, 0.02);
+          var xa = X(Math.round((t0 - x.w0) / 6e4 + x.arr / 60)); g.strokeStyle = x.modeled ? '#0b2a6b' : 'rgba(11,42,107,.5)'; g.setLineDash([3, 3]); g.lineWidth = 1.4; g.beginPath(); g.moveTo(xa, yt + 12); g.lineTo(xa, yt + 50); g.stroke(); g.setLineDash([]);
+          var xq = X(Math.round((t0 - x.w0) / 6e4)); g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(xq - .5, yt + 14, 1, 34);
+          g.strokeStyle = '#fff'; g.lineWidth = .9; g.beginPath(); var pen = false; for (i = 0; i < x.R.length; i++){ var v = x.R[i]; if (v !== v){ pen = false; continue; } var yy = y0 - v / amp * 15; if (!pen){ g.moveTo(X(i), yy); pen = true; } else g.lineTo(X(i), yy); } g.stroke();
+          var lab = (x.kind === 'D' ? 'BUOY ' : 'GAUGE ') + String(x.s.name).replace(/\s+-\s+.*/, '').toUpperCase() + ' \u00b7 ' + Math.round(x.s.km * 0.621).toLocaleString() + ' MI \u00b7 SWING ' + (x.pk * 100 < 1 ? '<1' : (x.pk * 100).toFixed(0)) + ' CM' + (x.pk > Math.max(0.01, 3 * x.noise) ? '' : ' (BACKGROUND)');
+          g.fillStyle = 'rgba(0,0,0,.35)'; g.fillText(lab, 5, yt + 11); g.fillStyle = '#fff'; g.fillText(lab, 4, yt + 10); });
+        var hrs = span / 60, stp = hrs > 8 ? 2 : 1; g.fillStyle = 'rgba(255,255,255,.8)'; g.font = '700 8.5px system-ui,sans-serif';
+        for (var hh = stp; hh < hrs; hh += stp){ var xh = X(Math.round((t0 - T[0].w0) / 6e4 + hh * 60)); if (xh > W - 20) break; g.fillRect(xh, H - 12, 1, 4); g.fillText(hh + ' H', xh + 2, H - 2); } };
+      paint(); if (window.ResizeObserver){ var ro = new ResizeObserver(function(){ if (!cv.isConnected){ ro.disconnect(); return; } paint(); }); ro.observe(cv); } };
     /* CASCADIA: the scenario card */
     TSU.CAS_TR = [[-124.75, 40.35], [-124.95, 41.0], [-124.95, 42.0], [-125.05, 43.0], [-125.2, 44.0], [-125.3, 45.0], [-125.25, 46.0], [-125.4, 47.0], [-125.9, 47.8], [-126.6, 48.5], [-127.6, 49.3], [-128.4, 50.0]];
     TSU.CAS_DD = [[-124.05, 40.4], [-124.05, 41.0], [-124.15, 42.0], [-124.15, 43.0], [-124.0, 44.0], [-123.95, 45.0], [-123.85, 46.0], [-123.95, 47.0], [-124.2, 47.8], [-124.9, 48.4], [-125.7, 49.1], [-126.6, 49.9]];
