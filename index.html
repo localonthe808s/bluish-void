@@ -99601,6 +99601,11 @@ function closeAlertModal(){
     OV.motionFrom = function(ov, bb){
       if (!ov || ov.length < 2) return;
       var a = ov[0], b = ov[ov.length - 1], tries = 0;
+      /* ONE MOTION AT EVERY ZOOM (user 2026-12-06: "the arrival arcs arent correct until i zoom out to see the storm"): the motion was
+         read off the loop's own frames, cut to the view -- zoomed in on the city that box held a few specks and a sliver of the rain
+         shield, the match settled on noise ("NW 5 MPH", arcs fanning in from the ocean) while zoomed out the same storm read E 10-34.
+         Now a view smaller than the wide box measures on the wide box: MRMS around the place, the same at every zoom. */
+      var wv = OV.wideBox(), WIDE = !!(wv && bb.getEast() - bb.getWest() < wv.b.getEast() - wv.b.getWest());
       var go = function(){
         var ea = a.l.getElement(), eb = b.l.getElement();
         /* frames that never decode (a despeckled loop the MRMS gate kept blank on a dry day) still get a motion: the steering
@@ -99618,6 +99623,12 @@ function closeAlertModal(){
         if (R.hi()){ var qi = new Image(); qi.crossOrigin = 'anonymous';
           qi.onload = function(){ if (gen !== OV.qcGen || !(qi.naturalWidth > 10)) return; OV.frame = { el: qi, box: box, t: b.t }; OV.nowcast(); OV.draw(); };
           qi.src = R.url(b.t, bb).replace(R.base(), 'https://opengeo.ncep.noaa.gov/geoserver/conus/ows').replace(/layers=[^&]+/, 'layers=conus_bref_qcd').replace(/&time=[^&]+/, ''); }
+        if (WIDE){ OV.wideMotion(wv, function(mw){
+            if (R.ov[0] !== a) return;
+            if (mw) OV.motion = { toward: mw.toward, mph: Math.max(5, mw.mph), src: 'RADAR', at: Date.now(), wide: true };
+            else if (!OV.motion || OV.motion.src !== 'RADAR' || Date.now() - OV.motion.at > 45 * 6e4){ OV.steer(); return; }
+            OV.nowcast(); OV.draw(); ARC.draw(); R.fc(); });
+          return; }
         var mo = null;
         try { mo = window._bvMeasureMotion ? window._bvMeasureMotion(ea, eb, (b.t - a.t) / 60000, box, { lat: bb.getCenter().lat, hood: { lat: +L1.lat, lon: +L1.lon } }) : null; } catch(e){}
         /* SCAN TO SCAN, WHEN THE HOUR WILL NOT MATCH (user 2026-11-27: "the arcs arent showing for a while on desktop"): scattered
@@ -99637,6 +99648,46 @@ function closeAlertModal(){
         OV.nowcast(); OV.draw(); ARC.draw(); if (R.ov[0] === a) R.fc();   /* the arcs at once, not at the loop's next frame (a paused or off-screen loop never asked) */
       };
       go();
+    };
+    /* the wide box: ~500 km either side of the place (MRMS conus), so a storm a few hundred km out is in it at every zoom */
+    OV.wideBox = function(){
+      var H = window.LOCATION || {}, la = +H.lat, lo = +H.lon; if (!isFinite(la) || !isFinite(lo)) return null;
+      if (!(la > 21 && la < 52 && lo > -128 && lo < -64)) return null;            /* CONUS mosaic only; elsewhere the view's own frames */
+      var dla = 4.5, dlo = 4.5 / Math.cos(la * Math.PI / 180);
+      return { b: L.latLngBounds([la - dla, lo - dlo], [la + dla, lo + dlo]), la: la, lo: lo };
+    };
+    OV.wideMotion = function(wv, cb){
+      var key = wv.la.toFixed(2) + ',' + wv.lo.toFixed(2), W0 = OV.wm;
+      if (W0 && W0.key === key && Date.now() - W0.at < 8 * 6e4){ cb(W0.mo); return; }   /* one read per ~8 min per place, every zoom shares it */
+      var BASE = 'https://opengeo.ncep.noaa.gov/geoserver/conus/ows';
+      var withTimes = function(all){
+        all = (all || []).filter(isFinite); if (all.length < 3){ cb(null); return; }
+        var tN = all[all.length - 1], ts = [];
+        for (var kk = 6; kk >= 0; kk--){ var mark = tN - kk * 600000, bt = null;
+          all.forEach(function(t){ if (Math.abs(t - mark) <= 240000 && (bt === null || Math.abs(t - mark) < Math.abs(bt - mark))) bt = t; });
+          if (bt !== null && ts.indexOf(bt) < 0) ts.push(bt); }
+        if (ts.length < 3){ cb(null); return; }
+        var sw = L.CRS.EPSG3857.project(wv.b.getSouthWest()), ne = L.CRS.EPSG3857.project(wv.b.getNorthEast());
+        var box = { X0: sw.x, Y0: sw.y, X1: ne.x, Y1: ne.y }, Wp = 900, Hp = Math.round(Wp * (ne.y - sw.y) / (ne.x - sw.x));
+        var frames = ts.map(function(t){ var im = new Image(); im.crossOrigin = 'anonymous';
+          im.src = BASE + '?service=WMS&version=1.1.1&request=GetMap&layers=conus_bref_qcd&styles=&format=image/png&transparent=true&srs=EPSG:3857&bbox='
+            + [sw.x, sw.y, ne.x, ne.y].map(function(v){ return v.toFixed(0); }).join(',') + '&width=' + Wp + '&height=' + Hp + '&time=' + new Date(t).toISOString().replace('.000', '');
+          return { l: { getElement: function(){ return im; } }, t: t, im: im }; });
+        var opt = { lat: wv.la, hood: { lat: wv.la, lon: wv.lo } }, n = 0;
+        var done = function(mo){ OV.wm = { key: key, at: Date.now(), mo: mo }; cb(mo); };
+        var check = function(){
+          var ok = frames.filter(function(f){ return f.im.complete; }).length;
+          if (ok < frames.length && n++ < 30){ setTimeout(check, 1000); return; }
+          var A = frames[0].im, B = frames[frames.length - 1].im, mo = null;
+          if (A.naturalWidth > 10 && B.naturalWidth > 10) try { mo = window._bvMeasureMotion(A, B, (frames[frames.length - 1].t - frames[0].t) / 60000, box, opt); } catch(e){}
+          if (!(mo && mo.mph >= 4)){ var pm = OV.pairMotion(frames.filter(function(f){ return f.im.naturalWidth > 10; }), box, opt); mo = pm.mo; }
+          done(mo && mo.mph >= 4 ? mo : null); };
+        setTimeout(check, 800); };
+      if (R.key() === 'bref' && (R.times.bref || []).length) withTimes(R.times.bref);
+      else fetch(BASE + '?service=WMS&request=GetCapabilities').then(function(r){ return r.ok ? r.text() : ''; }).then(function(x){
+          var li = x.indexOf('<Name>conus_bref_qcd</Name>'), di = x.indexOf('<Dimension name="time"', li), de = x.indexOf('</Dimension>', di);
+          withTimes(li >= 0 && di >= 0 && de >= 0 ? x.slice(x.indexOf('>', di) + 1, de).split(',').map(function(t){ return Date.parse(t.trim()); }).filter(function(t){ return t < Date.now() + 300000; }).sort(function(p, q){ return p - q; }) : []); })
+        .catch(function(){ cb(null); });
     };
     OV.pairMotion = function(ov, box, opt){
       var vx = [], vy = [], pend = 0, med = function(v){ v = v.slice().sort(function(p, q){ return p - q; }); var h = v.length >> 1; return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2; };
@@ -100302,6 +100353,7 @@ function closeAlertModal(){
         if (first && (under || !(pn.compareDocumentPosition(first) & 4))) pn.parentNode.insertBefore(pn, first); })();
       WF.cv.style.display = ''; WF.size(); WF.read(); if (!WF.raf) WF.raf = requestAnimationFrame(WF.frame); };
     window._bvWF = WF;   /* harness handle */
+    window._bvOV = OV;   /* harness handle (storm motion: OV.motion, OV.wm) */
     WF.legend = function(any){ if (!WF.on && !any) return ''; var G = WF.G, k = G ? G.kind : '', z = M ? M.getZoom() : 0;
       var src = k === 'hrrr' ? 'NOAA’S HRRR MODEL, ONE READING EVERY 2 MILES' : k === 'gfs' ? 'NOAA’S GFS MODEL, ONE READING EVERY 17 MILES' : 'THE FORECAST MODEL, 96 POINTS ACROSS THE VIEW';
       var fine = (k === 'hrrr' && z >= 12) || (k === 'gfs' && z >= 9) ? '<span style="white-space:nowrap;margin-right:10px;">ZOOMED IN PAST WHAT THE MODEL SEES: NOTHING SMALLER THAN ' + (k === 'hrrr' ? '2' : '17') + ' MILES IS IN IT, NOT STREETS OR BUILDINGS</span>' : '';
