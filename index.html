@@ -121182,6 +121182,50 @@ function closeAlertModal(){
       ov.restore(); };
     window._esOceanSync = function(){ OCG.sync(); };
     window._esOceanFace = function(la, lo){ if (CUR !== 'ocur' || !GLOBE.face) return; GLOBE.spin = false; GLOBE.face(la, lo); };
+    /* SKY RIVERS (user 2026-12-07: "animate sky rivers", "do 2"): atmospheric rivers, live. _arbake/bake.py (every 6 h) turns NOAA GFS humidity
+       and wind at eight heights into integrated vapor transport (IVT, kg of water a second across each metre) on a 1-degree grid, every
+       6 hours out to 5 days: cdn rivers/ivt.png (12-bit east/north, one frame per time) + ivt.json. A river = IVT of 250 or more (the
+       standard threshold). The bands glow by how much water they carry; the threads flow WITH the water (the transport, not the plain wind);
+       the tab opens playing the 5 days. Tap reads the transport under the finger. */
+    var RIV = { tok: 0, J: null, F: null, skins: [], i: 0, timer: 0, playing: false, tap: null };
+    RIV.load = function(){ if (RIV.F) return Promise.resolve(RIV.F);
+      return fetch('https://cdn.bluishvoid.com/rivers/ivt.json', { cache: 'no-cache' }).then(function(r){ if (!r.ok) throw new Error('ivt'); return r.json(); }).then(function(J){ RIV.J = J;
+        return GLOBE.img('https://cdn.bluishvoid.com/rivers/ivt.png?v=' + encodeURIComponent(J.made)).then(function(im){ var w = J.w, h = J.h, n = J.frames.length, c = document.createElement('canvas'); c.width = w; c.height = h * n;
+          var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); var D = g.getImageData(0, 0, w, h * n).data, off = J.off || 2048, out = [];
+          for (var k = 0; k < n; k++){ var U = new Float32Array(w * h), V = new Float32Array(w * h), b = k * w * h;
+            for (var i = 0; i < w * h; i++){ var o = (b + i) * 4, r = D[o], gg = D[o + 1], bb = D[o + 2]; U[i] = ((r << 4) | (bb >> 4)) - off; V[i] = ((gg << 4) | (bb & 15)) - off; }
+            out.push({ t: J.frames[k], ivt: { u: { d: U, w: w, h: h }, v: { d: V, w: w, h: h } } }); }
+          return (RIV.F = out); }); }); };
+    RIV.TPM = 1609.34 / 907.18;   /* kg per meter -> short tons per mile */
+    RIV.SC = 25;   /* IVT -> the flow's speed units: 1000 kg/m/s moves like a 40 m/s jet */
+    RIV.flowOf = function(f){ if (f.fl) return f.fl; var n = f.ivt.u.d.length, U = new Float32Array(n), V = new Float32Array(n);
+      for (var i = 0; i < n; i++){ U[i] = f.ivt.u.d[i] / RIV.SC; V[i] = f.ivt.v.d[i] / RIV.SC; } return (f.fl = { u: { d: U, w: f.ivt.u.w, h: f.ivt.u.h }, v: { d: V, w: f.ivt.v.w, h: f.ivt.v.h } }); };
+    /* the bands: nothing under 200, a river from 250 (teal: blue would vanish into the sea), cyan by 600, white over 1,200 -- the strongest rivers on Earth */
+    RIV.skinOf = function(k){ if (RIV.skins[k]) return RIV.skins[k]; var f = RIV.F[k].ivt, w = f.u.w, h = f.u.h, c = document.createElement('canvas'); c.width = w; c.height = h;
+      var g = c.getContext('2d'), im = g.createImageData(w, h), d = im.data, U = f.u.d, V = f.v.d, ST = [[13, 148, 136], [45, 212, 191], [103, 232, 249], [224, 250, 255], [255, 255, 255]];
+      for (var i = 0; i < w * h; i++){ var m = Math.sqrt(U[i] * U[i] + V[i] * V[i]); if (m < 200) continue; var t = Math.min(1, (m - 250) / 950) * 3.999; if (t < 0) t = 0; var j = Math.floor(t), fr = t - j, A = ST[j], B = ST[j + 1];
+        d[i * 4] = A[0] + (B[0] - A[0]) * fr; d[i * 4 + 1] = A[1] + (B[1] - A[1]) * fr; d[i * 4 + 2] = A[2] + (B[2] - A[2]) * fr; d[i * 4 + 3] = Math.min(1, (m - 200) / 160) * 235; }
+      g.putImageData(im, 0, 0); var c2 = document.createElement('canvas'); c2.width = 1024; c2.height = 512; var g2 = c2.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(c, 0, 0, 1024, 512);
+      return (RIV.skins[k] = c2); };
+    RIV.when = function(t){ try { return new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', timeZone: (window.LOCATION || {}).tz || undefined }).toUpperCase(); } catch(e){ return t; } };
+    RIV.show = function(k){ if (!RIV.F || CUR !== 'rivers') return; RIV.i = k; GLOBE.FLOW.set(RIV.flowOf(RIV.F[k])); GLOBE.put(1, RIV.skinOf(k)); GLOBE.on = [1, 0]; GLOBE.dirty = true; RIV.say(); };
+    RIV.say = function(){ if (CUR !== 'rivers' || !RIV.F) return; var f = RIV.F[RIV.i], now = RIV.i === 0;
+      line('<span style="color:#0369a1;font-weight:900;letter-spacing:.06em;">SKY RIVERS</span> <span style="color:rgba(30,30,50,.65);font-weight:600;">· ' + (now ? 'NOW' : RIV.when(f.t)) + (RIV.playing ? ' · PLAYING THE NEXT 5 DAYS' : '')
+        + ' · long bands of water vapor carried on the wind, brighter where they carry more. A river starts at about 440 tons of water a second across each mile of its width; the brightest carry several times the Amazon’s flow. The threads move with the water. NOAA’s forecast model, not a measurement · TAP FOR THE FLOW · DRAG TO TURN</span>'
+        + (RIV.tap ? '<br><b>' + RIV.tap + '</b>' : '')); };
+    RIV.play = function(){ var tok = RIV.tok; RIV.playing = true; globeBtn('❚❚ PAUSE', RIV.pause); var step = function(){ if (tok !== RIV.tok || !RIV.playing || CUR !== 'rivers') return;
+        RIV.show((RIV.i + 1) % RIV.F.length); RIV.timer = setTimeout(step, RIV.i === RIV.F.length - 1 ? 1800 : 650); }; clearTimeout(RIV.timer); RIV.timer = setTimeout(step, 650); RIV.say(); };
+    RIV.pause = function(){ RIV.playing = false; clearTimeout(RIV.timer); globeBtn('▶ PLAY THE NEXT 5 DAYS', RIV.play); RIV.say(); };
+    RIV.onTap = function(la, lo){ if (!RIV.F) return; var f = RIV.F[RIV.i].ivt, w = f.u.w, x = ((Math.floor(lo + 180) % 360) + 360) % 360, y = Math.max(0, Math.min(f.u.h - 1, Math.round(90 - la))), u = f.u.d[y * w + x], v = f.v.d[y * w + x], m = Math.hypot(u, v);
+      var N8 = ['NORTH', 'NORTHEAST', 'EAST', 'SOUTHEAST', 'SOUTH', 'SOUTHWEST', 'WEST', 'NORTHWEST'], to = N8[Math.round(((Math.atan2(u, v) * 180 / Math.PI) + 360) % 360 / 45) % 8];
+      var tn = Math.round(m * RIV.TPM / 10) * 10;   /* tons of water a second across each mile of its width */
+      RIV.tap = m < 250 ? 'NO RIVER HERE · ' + tn.toLocaleString('en-US') + ' TONS OF WATER A SECOND PER MILE (A RIVER STARTS NEAR 440)' : 'A SKY RIVER · ' + tn.toLocaleString('en-US') + ' TONS OF WATER A SECOND ACROSS EACH MILE OF ITS WIDTH, FLOWING ' + to;
+      RIV.say(); clearTimeout(RIV.tapT); RIV.tapT = setTimeout(function(){ RIV.tap = null; RIV.say(); }, 9000); };
+    var riversGlobe = function(){ var tok = ++RIV.tok; GLOBE.V.cells = null; GLOBE.annot = null; GLOBE.face(35, homeLon() - 40); RIV.tap = null; line('<span style="color:#0369a1;font-weight:900;letter-spacing:.06em;">SKY RIVERS</span> <span style="color:rgba(30,30,50,.6);font-weight:600;">· reading the model…</span>');
+      return RIV.load().then(function(){ if (tok !== RIV.tok || CUR !== 'rivers') return true; RIV.i = 0; GLOBE.onTap = RIV.onTap; RIV.show(0); GLOBE.FLOW.start({ mode: 'speed', k: 0.2, floor: 10 });
+        var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; if (still) RIV.pause(); else setTimeout(function(){ if (tok === RIV.tok && CUR === 'rivers') RIV.play(); }, 900);
+        return true; }).catch(function(){ return false; }); };
+    window._bvRiv = RIV;
     var VIEWS = {
       earthnow: { label: 'EARTH NOW', group: 'EARTH NOW',
         globe: function(){ GLOBE.V.cells = null; GLOBE.annot = null; GLOBE.plain = true; var la = +((window.LOCATION || {}).lat), H0 = window._esHandoff; window._esHandoff = null;
@@ -121233,6 +121277,7 @@ function closeAlertModal(){
             if (!still) setTimeout(function(){ if (CUR === 'jet' && STAGE === 'globe' && !GPLAY.token) jetPlayGlobe(); }, 600);
           } return ok; }); },
         flat: function(){ JET(true); }, off: function(){ JET(false); globeBtn(null); var lt = document.getElementById('es-jet-lt'); if (lt) lt.remove(); } },
+      rivers: { label: 'SKY RIVERS', globe: riversGlobe, flat: airNeedsGlobe, off: function(){ RIV.tok++; RIV.playing = false; clearTimeout(RIV.timer); RIV.tap = null; globeBtn(null); if (GLOBE.FLOW) GLOBE.FLOW.stop(); } },
       /* THE WIND, IN TWO TABS (user 2026-09-21: "cells and the other are confusing me"). WIND BELTS is what blows along the
          ground, today, all three belts in one picture; THE CELLS is the overturning that drives them, one cutaway with the cell
          in focus chosen INSIDE the panel (HADLEY / FERREL / POLAR). The five old tabs (TRADE WINDS, EASTERLIES, HADLEY, FERREL,
@@ -121271,6 +121316,7 @@ function closeAlertModal(){
         jet: [GFS], belts: [GFS], cells: [GFS], ozone: [GFS],
         co: [['NASA AIRS CO', WV + 'AIRS_L2_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Day,Coastlines_15m'], GFS],
         monsoon: [['NASA GPM IMERG RAIN, VIA GIBS', 'https://gpm.nasa.gov/data/imerg'], GFS],
+        rivers: [['NOAA GFS VIA UNIDATA THREDDS (HUMIDITY AND WIND AT EIGHT HEIGHTS, TURNED INTO WATER-VAPOR TRANSPORT BY BLUISH)', 'https://thredds.ucar.edu/thredds/catalog/grib/NCEP/GFS/Global_0p5deg/catalog.html']],
         dust: [['NASA AIRS DUST SCORE', WV + 'AIRS_L2_Dust_Score_Day,Coastlines_15m'], ['CAMS VIA OPEN-METEO', 'https://open-meteo.com/en/docs/air-quality-api'], GFS],
         ghg: [['NOAA GML CO\u2082', 'https://gml.noaa.gov/ccgg/trends/mlo.html'], ['CH\u2084', 'https://gml.noaa.gov/ccgg/trends_ch4/'], ['N\u2082O', 'https://gml.noaa.gov/ccgg/trends_n2o/']],
         seaice: [['NSIDC SEA ICE INDEX', 'https://nsidc.org/data/seaice_index'], ['NASA GIBS MUR SEA ICE', WV + 'GHRSST_L4_MUR25_Sea_Ice_Concentration,Coastlines_15m']],

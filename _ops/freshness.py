@@ -26,6 +26,7 @@ ROWS = [
     ('neutrino/icecube.json',         'neutrino.yml',       3,  12, None),   # hourly
     ('solar/suvi304.jpg',             'suvi-frame.yml',     3,  12, None),   # hourly
     ('earth/dust/cams.json',          'dust.yml',           5,  24, None),   # every 3 h
+    ('rivers/ivt.json',               'sky-rivers.yml',     9,  24, None),   # every 6 h (SKY RIVERS, IVT from GFS)
     ('volcano/cams_v1.json',          'volcano-cams.yml',   5,  24, None),   # every 3 h
     ('moon/current.jpg',              'moon-frame.yml',     6,  24, None),   # every 4 h
     ('ice/greenland_aws.json',        'greenland.yml',      9,  30, None),   # every 3 h
