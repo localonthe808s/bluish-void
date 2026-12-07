@@ -1,13 +1,13 @@
 """TSUNAMI RUNS for new undersea quakes (bluishvoid.com, 2026-12-07). Every 6 h: the USGS events with a finite-fault model in the last
 400 days; each new one whose model lifts or drops the sea floor (surface_deformation.disp, >= 0.2 m) under water gets a run of the linear
-long-wave model (lwe.py; validated on Japan 2011 against DART: arrivals ~2% early -> x1.02, heights 40-90% -> shown as relative strength).
+long-wave model (lwe.py; validated on Japan 2011 against DART: arrivals ~2.5% early (Japan 2011, Kamchatka 2025, Chile 2010: 30 buoys) -> x1.025, heights 40-90% -> shown as relative strength).
 Writes tsunami/runs/<id>/{anim.png, energy.png, run.json} and tsunami/runs/index.json to R2 (cdn.bluishvoid.com). Three new runs at most per pass."""
 import os, io, re, json, math, time, subprocess, urllib.request, numpy as np
 from PIL import Image
 from scipy.interpolate import griddata
 import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
 from lwe import bathy, LWE, run, get
-UA = {'User-Agent': 'bluishvoid.com tsunami runs'}; BUCKET = 'bluishvoid-bg'; CDN = 'https://cdn.bluishvoid.com/'; LAG = 1.02
+UA = {'User-Agent': 'bluishvoid.com tsunami runs'}; BUCKET = 'bluishvoid-bg'; CDN = 'https://cdn.bluishvoid.com/'; LAG = 1.025
 OUT = 'out'; os.makedirs(OUT, exist_ok=True); os.makedirs('tiles', exist_ok=True)
 def jget(u):
     return json.loads(urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=90).read())
@@ -63,7 +63,7 @@ def one(ev):
     plt.close('all')
     places = {}
     for k, ser in G.items():
-        s = np.array(ser); a = np.abs(s[:, 1]); pk = a.max()
+        s = np.array(ser); a = np.abs(s[:, 1] - s[0, 1]); pk = a.max()   # the change in sea level: a static offset at t=0 is not an arrival
         if pk < 0.01: continue
         i0 = int(np.argmax(a > max(0.01, 0.05 * pk))); places[k] = round(float(s[i0, 0]) / 60 * LAG)
     J = {'id': eid, 'mag': mag, 'place': p.get('place'), 'time': p['time'], 'b': [la0, lo0, la1, lo1], 'hours': hrs, 'lag': LAG, 'lines': lines, 'places': places,

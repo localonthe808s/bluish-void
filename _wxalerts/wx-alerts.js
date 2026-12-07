@@ -22,7 +22,7 @@ import { issTrack, issAlert, eclipsesSoon, eclipseAlerts, meteorAlert } from './
 
 const ORIGIN = 'https://bluishvoid.com';
 const UA = '(bluishvoid.com weather alerts, https://bluishvoid.com)';
-const TYPES = ['umbrella', 'rain', 'severe', 'swing', 'aurora', 'lightning', 'quake', 'fire', 'air', 'sunset', 'iss', 'eclipse', 'meteor'];
+const TYPES = ['umbrella', 'rain', 'severe', 'swing', 'aurora', 'lightning', 'quake', 'tsunami', 'fire', 'air', 'sunset', 'iss', 'eclipse', 'meteor'];
 const PUSH_HOSTS = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
 const BATCH = 1500;          /* places per tick (2 calls each + pushes): the account is on Workers Paid (10,000 calls per run), so every place is checked every tick; the cursor only rotates past 1,500 */
 
@@ -227,7 +227,7 @@ async function sampleStrikes(places, ms) {
    box stripped off) at places within NEAR_MI of each other goes out ONCE, with no place name. Far-apart places keep theirs. */
 const NEAR_MI = 15;
 /* where a tap lands (user 2026-10-14): the view that shows the thing the alert is about */
-const GO = { severe: 'radar', rain: 'radar', lightning: 'radar', umbrella: 'radar', quake: 'hazards', fire: 'hazards', air: 'hazards', aurora: 'aurora', sunset: 'golden', swing: 'top', iss: 'space', eclipse: 'space', meteor: 'space' };
+const GO = { severe: 'radar', rain: 'radar', lightning: 'radar', umbrella: 'radar', quake: 'hazards', tsunami: 'top', fire: 'hazards', air: 'hazards', aurora: 'aurora', sunset: 'golden', swing: 'top', iss: 'space', eclipse: 'space', meteor: 'space' };
 async function sendMerged(env, pend, dead, log, state) {
   let sent = 0;
   for (const ep of Object.keys(pend)) {
@@ -336,11 +336,17 @@ function quakeAt(q, lat, lon) {
 }
 async function fastTick(env) {
   const subs = await getSubs(env);
-  const want = subs.filter((s) => s.types.indexOf('severe') >= 0 || s.types.indexOf('quake') >= 0); if (!want.length) return 'no phones';
+  const want = subs.filter((s) => s.types.indexOf('severe') >= 0 || s.types.indexOf('quake') >= 0 || s.types.indexOf('tsunami') >= 0); if (!want.length) return 'no phones';
   const state = (await env.WX.get('state:fast', { type: 'json' })) || {}, before = JSON.stringify(state), now = Date.now();
   let W = [], Q = [], sent = 0; const log = [], dead = new Set(), PEND = {};
   if (want.some((s) => s.types.indexOf('severe') >= 0)) { try { W = await polyWarnings(); } catch (e) { log.push(String(e)); } }
   if (want.some((s) => s.types.indexOf('quake') >= 0)) { try { const r = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_hour.geojson'); Q = r.ok ? ((await r.json()).features || []).filter((q) => now - q.properties.time < 45 * 60e3) : []; } catch (e) { log.push(String(e)); } }
+  /* TSUNAMI (2026-12-07, user: tsunami messages in the site's alerts): the NWS warning centers' messages, kept by the bluish-sky-tonight worker;
+     a warning, advisory, watch or threat message from the last 3 hours, for a place it names or within ~1,000 km of the quake.
+     Sent to the TSUNAMI type and to ALL WARNINGS. */
+  let TM = [];
+  if (want.some((s) => s.types.indexOf('tsunami') >= 0 || s.types.indexOf('severe') >= 0)) { try { const r = await fetch('https://cdn.bluishvoid.com/tsunami/messages.json', { cf: { cacheTtl: 60 } });
+    TM = r.ok ? ((await r.json()).msgs || []).filter((m) => /WARNING|ADVISORY|WATCH|THREAT/.test(m.kind || '') && now - Date.parse(m.t) < 3 * 36e5 && now - Date.parse(m.t) >= 0) : []; } catch (e) { log.push('tsunami ' + String(e)); } }
   for (const s of want) for (const l of s.locs) {
     const out = [];
     const lt = l.types || s.types;   /* this place's own alerts */
@@ -349,6 +355,13 @@ async function fastTick(env) {
       const P = q.properties, ago = Math.max(1, Math.round((now - P.time) / 60e3));
       out.push({ key: `eq:${q.id}`, title: `M${P.mag.toFixed(1)} earthquake`, urg: a.mmi >= 5 ? 'high' : 'normal',
         body: `${Math.round(a.mi)} miles ${a.dir} of ${l.name}, ${ago} min ago (${P.place}). Shaking there likely ${MMI_WORD(a.mmi)}.${P.tsunami ? ' Tsunami message issued.' : ''}` }); }
+    if (TM.length && (lt.indexOf('tsunami') >= 0 || lt.indexOf('severe') >= 0)) for (const m of TM) {
+      const names = String(l.name || '').toUpperCase().split(/[,\/]/).map((x) => x.trim()).filter((x) => x.length >= 4), txt = (String(m.text || '') + ' ' + JSON.stringify(m.sections || {})).toUpperCase();
+      const near = m.lat != null && miles(l.lat, l.lon, m.lat, m.lon) < 620;
+      if (!near && !names.some((n) => txt.indexOf(n) >= 0)) continue;
+      const k = /WARNING/.test(m.kind) ? 'Tsunami warning' : /ADVISORY/.test(m.kind) ? 'Tsunami advisory' : /WATCH/.test(m.kind) ? 'Tsunami watch' : 'Tsunami threat message';
+      out.push({ key: `tsunami:${m.url}`, title: k + (m.mag ? ` \u00b7 M${m.mag}` : ''), urg: /WARNING|THREAT/.test(m.kind) ? 'high' : 'normal',
+        body: `${m.head || m.kind}${m.loc ? ' (' + m.loc + ')' : ''}. From the ${String(m.center || 'NWS').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}. Follow local officials; on a coast, strong or long shaking means go to high ground.`.slice(0, 230) }); }
     for (const a of out) {
       const sk = `${gkey(l)}|${s.endpoint.slice(-24)}|${a.key}`; if (state[sk]) continue; state[sk] = now;
       (PEND[s.endpoint] = PEND[s.endpoint] || []).push({ s, type: a.key.split(':')[0], ekey: a.key, a, name: l.name, lat: l.lat, lon: l.lon });
@@ -358,7 +371,7 @@ async function fastTick(env) {
   for (const sk of Object.keys(state)) if (now - state[sk] > 3 * 864e5) delete state[sk];
   if (JSON.stringify(state) !== before) await env.WX.put('state:fast', JSON.stringify(state));
   if (dead.size) await env.WX.put('subs', JSON.stringify(subs.filter((x) => !dead.has(x.endpoint))));
-  return `fast: ${W.length} polygon warnings, ${Q.length} quakes, ${sent} sent${log.length ? ' | ' + log.join(' | ') : ''}`;
+  return `fast: ${W.length} polygon warnings, ${Q.length} quakes, ${TM.length} tsunami messages, ${sent} sent${log.length ? ' | ' + log.join(' | ') : ''}`;
 }
 
 /* ---------------------------------------------------------------- hazards: 10-minute lane ------------------------- */
