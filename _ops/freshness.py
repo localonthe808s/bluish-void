@@ -28,6 +28,7 @@ ROWS = [
     ('earth/dust/cams.json',          'dust.yml',           5,  24, None),   # every 3 h
     ('rivers/ivt.json',               'sky-rivers.yml',     8,  16, None),   # a new GFS run every 6 h, ~5 h after its start (SKY RIVERS, IVT)
     ('rivers/tpw.json',               'sky-rivers-sat.yml', 3,   8, None),   # hourly (SKY RIVERS, MIMIC-TPW2)
+    ('rivers/wv.json',                'sky-rivers-sat.yml', 3,   8, None),   # hourly, same workflow (SKY RIVERS, water vapor mosaic)
     ('volcano/cams_v1.json',          'volcano-cams.yml',   5,  24, None),   # every 3 h
     ('moon/current.jpg',              'moon-frame.yml',     6,  24, None),   # every 4 h
     ('ice/greenland_aws.json',        'greenland.yml',      9,  30, None),   # every 3 h
