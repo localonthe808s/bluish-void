@@ -9,7 +9,7 @@ OUT = 'out'; os.makedirs(OUT, exist_ok=True)
 rep = {'url': URL, 'errors': [], 'log': []}
 with sync_playwright() as p:
     b = p.chromium.launch(channel='chrome', headless=True, args=['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'])
-    pg = b.new_page(viewport={'width': 1400, 'height': 1000}, device_scale_factor=2)
+    pg = b.new_page(viewport={'width': 1400, 'height': 1000}, device_scale_factor=2); pg.set_default_timeout(180000)
     pg.on('console', lambda m: rep['log'].append([m.type, m.text[:300]]) if m.type in ('error', 'warning') else None)
     pg.on('pageerror', lambda e: rep['errors'].append(str(e)[:400]))
     t0 = time.time(); pg.goto(URL, wait_until='domcontentloaded', timeout=120000)
@@ -24,16 +24,19 @@ with sync_playwright() as p:
     rep['engine_ready_s'] = ready; print('engine ready', ready, flush=True)
     time.sleep(8)
     rep['engine'] = pg.evaluate("() => { try { return { stats: window.bvSky3D && bvSky3D.stats ? bvSky3D.stats() : null, v8: !!window.bvSky3D7, lite: document.documentElement.className, cloudNow: (window._bvCloudNow || []).map(t => [t.genus, t.species, t.cover]), heroState: window._heroState || null } } catch (e) { return String(e) } }")
-    pg.screenshot(path=OUT + '/hero.png', clip={'x': 0, 'y': 0, 'width': 1400, 'height': 1000})
+    def shot(path, clip):
+        try: pg.screenshot(path=path, clip=clip, timeout=180000, animations='disabled')
+        except Exception as e: rep['errors'].append('screenshot ' + path + ': ' + str(e)[:120])
+    shot(OUT + '/hero.png', {'x': 0, 'y': 0, 'width': 1400, 'height': 1000})
     pg.evaluate("() => { const b = document.getElementById('tl-gh-bar'); if (b && !b.classList.contains('open')) b.click(); }")
     t1 = time.time()
-    for i in range(90):
+    for i in range(300):
         time.sleep(1)
         if pg.evaluate("() => { const i = document.querySelector('image.gen-cloud-ghFc.cloud-gpu'); return !!(i && (i.getAttribute('href') || '').length > 5000); }"): break
     rep['gh_fc_s'] = round(time.time() - t1, 1)
     pg.evaluate("() => { const n = [...document.querySelectorAll('button')].find(x => /^NOW$/.test(x.textContent.trim())); if (n) n.click(); }")
     t2 = time.time()
-    for i in range(90):
+    for i in range(300):
         time.sleep(1)
         if pg.evaluate("() => { const i = document.querySelector('image.gen-cloud-ghNow.cloud-gpu'); return !!(i && (i.getAttribute('href') || '').length > 5000); }"): break
     rep['gh_now_s'] = round(time.time() - t2, 1)
@@ -45,7 +48,7 @@ with sync_playwright() as p:
     if box:
         pg.evaluate("(y) => window.scrollTo(0, y)", box[1] - 10); time.sleep(2)
         r = pg.evaluate("() => { const r = document.querySelector('image.gen-cloud-ghNow.cloud-gpu').closest('svg').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
-        pg.screenshot(path=OUT + '/gh_panel.png', clip={'x': r[0], 'y': r[1], 'width': r[2], 'height': r[3]})
+        shot(OUT + '/gh_panel.png', {'x': r[0], 'y': r[1], 'width': r[2], 'height': r[3]})
     rep['total_s'] = round(time.time() - t0, 1)
     b.close()
 json.dump(rep, open(OUT + '/report.json', 'w'), indent=1)
