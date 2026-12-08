@@ -641,7 +641,7 @@ function starLoad(){ var m = new Date().getMonth() + 1; if (STAR.m === m || STAR
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, im); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.activeTexture(gl.TEXTURE0); STAR.tex = T; STAR.m = m; STAR.busy = 0; };
-  im.onerror = function(){ STAR.busy = 0; }; im.src = CDN + 'sky/m' + (m < 10 ? '0' : '') + m + '.webp'; }
+  im.onerror = function(){ STAR.busy = 0; }; im.src = CDN + 'sky/m' + (m < 10 ? '0' : '') + m + '.webp?v=2'; }   /* v2 (2026-12-07): lossless; the quality-88 lossy month skies showed 16-px blocks once the night exposure lifted them */
 
 /* ---------------- the jet (sun up only) ---------------- */
 var JET = { J: null, next: 6 }, JV = 0.6;
