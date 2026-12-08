@@ -53,7 +53,7 @@ def current():
     except Exception: return None
 
 def bake():
-    have = current()   # hourly since 2026-12-08 (GitHub drops scheduled runs): nothing to do until NOAA publishes a newer complete run
+    have = None if os.environ.get('FORCE') else current()   # hourly since 2026-12-08 (GitHub drops scheduled runs): nothing to do until NOAA publishes a newer complete run
     for run in runs()[:3]:
         ref0 = time.strftime('%Y-%m-%dT%H:%M:00Z', time.strptime(run[18:31], '%Y%m%d_%H%M'))
         if have and ref0 <= have: print('up to date with', have); return
@@ -76,7 +76,8 @@ def bake():
             prev = cur
         # rows north -> south, columns 180W -> 180E
         if lat[0] < lat[-1]: IU = IU[:, ::-1]; IV = IV[:, ::-1]; lat = lat[::-1]
-        lon = np.where(lon > 180, lon - 360, lon); o = np.argsort(lon, kind='stable'); IU = IU[:, :, o]; IV = IV[:, :, o]; lon = lon[o]
+        # '>=': 180 must become -180 (with '>', 180 stayed and column 0 was 179W while the page reads 180W: everything sat 1 degree west; found by the balloon check 2026-12-08)
+        lon = np.where(lon >= 180, lon - 360, lon); o = np.argsort(lon, kind='stable'); IU = IU[:, :, o]; IV = IV[:, :, o]; lon = lon[o]
         if len(lon) == 361: IU = IU[:, :, :360]; IV = IV[:, :, :360]; lon = lon[:360]
         mag = np.hypot(IU, IV); print('IVT max %.0f kg/m/s, share of the globe over 250: %.1f%%' % (mag.max(), 100 * (mag[0] > 250).mean()))
         U = np.clip(np.round(IU) + 2048, 0, 4095).astype(np.uint16); V = np.clip(np.round(IV) + 2048, 0, 4095).astype(np.uint16)
