@@ -48,8 +48,15 @@ def field(run, var, lev, t0, t1):
     lat = d['latitude'][:]; lon = d['longitude'][:]; tk = [k for k in d if k.startswith('time')][0]; tt = d[tk][:]
     return a, lat, lon, tt
 
+def current():
+    try: return json.loads(get('https://cdn.bluishvoid.com/rivers/ivt.json?x=%d' % time.time(), tries=1)).get('run')
+    except Exception: return None
+
 def bake():
+    have = current()   # hourly since 2026-12-08 (GitHub drops scheduled runs): nothing to do until NOAA publishes a newer complete run
     for run in runs()[:3]:
+        ref0 = time.strftime('%Y-%m-%dT%H:%M:00Z', time.strptime(run[18:31], '%Y%m%d_%H%M'))
+        if have and ref0 <= have: print('up to date with', have); return
         ref = time.strptime(run[18:31], '%Y%m%d_%H%M'); ref_s = time.strftime('%Y-%m-%dT%H:%M:00Z', ref)
         t1 = time.strftime('%Y-%m-%dT%H:%M:00Z', time.gmtime(calendar.timegm(ref) + HOURS * 3600))
         try:

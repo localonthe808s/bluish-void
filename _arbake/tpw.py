@@ -35,6 +35,10 @@ def newest():
 def bake():
     L = newest()
     if len(L) < N: raise SystemExit('only %d files' % len(L))
+    try:   # hourly since 2026-12-08 (GitHub drops scheduled runs): stop at once when the newest hour is already up
+        have = json.loads(get('https://cdn.bluishvoid.com/rivers/tpw.json?x=%d' % time.time(), tries=1))['frames'][-1]
+        if have == time.strftime('%Y-%m-%dT%H:%M:00Z', time.strptime(L[-1][1][4:19], '%Y%m%d.%H%M%S')): print('up to date with', have); return
+    except Exception as e: print('no current tpw.json', e)
     frames, times = [], []
     for m, f in L:
         d = h5py.File(io.BytesIO(get(BASE + m + '/' + f)), 'r'); t = d['tpwGrid'][:]          # 721 x 1440, row 0 = 90S
