@@ -285,6 +285,7 @@ def attach_aims(out, prev):
 
 # ── ROMAN: where it is and what the mission team says (user 2026-09-24: "add a 4th spot for roman updates") ──
 ROMAN_BLOG = 'https://science.nasa.gov/blogs/roman/feed/'
+ROMAN_FEEDS = ['https://science.nasa.gov/category/missions/roman-space-telescope/feed/', ROMAN_BLOG]
 
 
 def bake_roman_card():
@@ -301,17 +302,22 @@ def bake_roman_card():
         out['range'] = {'t0': ms(rows[0][0]), 'step': 6 * 3600000, 'n': len(rows),
                         'km': [round(math.sqrt(r[1]**2 + r[2]**2 + r[3]**2)) for r in rows],
                         'kms': [round(math.sqrt(r[4]**2 + r[5]**2 + r[6]**2), 3) for r in rows]}
-    x = get(ROMAN_BLOG).decode('utf-8', 'replace')
     posts = []
-    for it in re.findall(r'<item>(.*?)</item>', x, re.S)[:5]:
+    items = []
+    for feed in ROMAN_FEEDS:   # the mission's category feed and the blog, newest first (2026-12-07: the first images were mission articles, not blog posts)
+        try: items += re.findall(r'<item>(.*?)</item>', get(feed).decode('utf-8', 'replace'), re.S)[:12]
+        except Exception as e: print('  roman feed', feed, e)
+    for it in items:
         g = lambda t: (re.search(r'<%s>(.*?)</%s>' % (t, t), it, re.S) or [None, ''])[1]
         desc = _h.unescape(re.sub(r'<[^>]+>', '', g('description').replace('<![CDATA[', '').replace(']]>', '')))
         desc = re.sub(r'\s+', ' ', desc).strip()
         lead = first_sentence(desc)
         try: when = ms(dt.datetime.strptime(g('pubDate').strip()[:25], '%a, %d %b %Y %H:%M:%S'))
         except Exception: when = None
-        posts.append({'title': _h.unescape(re.sub(r'<[^>]+>', '', g('title'))).strip(), 'link': g('link').strip(),
-                      't': when, 'lead': lead})
+        title = _h.unescape(re.sub(r'<[^>]+>', '', g('title'))).strip()
+        if re.fullmatch(r'(?i)(roman )?(image |video )?(gallery|news)', title) or when is None: continue   # the feed's standing pages
+        posts.append({'title': title, 'link': g('link').strip(), 't': when, 'lead': lead})
+    seen = set(); posts = [q for q in sorted(posts, key=lambda q: -q['t']) if not (q['link'] in seen or seen.add(q['link']))][:5]
     if not posts: raise RuntimeError('no Roman blog posts parsed')
     out['posts'] = posts
     return out
@@ -346,8 +352,9 @@ FEEDS = {
     # ESA/Hubble's picture of the month (weekly until 2025; its old /potw/ feed stopped at 2552a, this one is current)
     'hubble': {'photos': [('nasa', 'https://science.nasa.gov/category/missions/hubble/feed/'), ('esahst', 'https://feeds.feedburner.com/hubble_potw')],
                'news':   [('nasa', 'https://science.nasa.gov/category/missions/hubble/feed/')]},
-    'roman':  {'photos': [('nasa', 'https://science.nasa.gov/blogs/roman/feed/')],
-               'news':   [('nasa', 'https://science.nasa.gov/blogs/roman/feed/')]},
+    # the mission's own category feed as well as the blog (2026-12-07: the first images went out as mission articles; the blog never carried them)
+    'roman':  {'photos': [('nasa', 'https://science.nasa.gov/category/missions/roman-space-telescope/feed/'), ('nasa', 'https://science.nasa.gov/blogs/roman/feed/')],
+               'news':   [('nasa', 'https://science.nasa.gov/category/missions/roman-space-telescope/feed/'), ('nasa', 'https://science.nasa.gov/blogs/roman/feed/')]},
     'parker': {'photos': [('nasa', 'https://science.nasa.gov/blogs/parker-solar-probe/feed/')],
                'news':   [('nasa', 'https://science.nasa.gov/blogs/parker-solar-probe/feed/')]},
     # added 2026-09-24 (user: "add them"): Euclid, Rubin, SPHEREx, Chandra, Voyager
@@ -458,7 +465,9 @@ def _items(url):
             z = re.search(r'([+-])(\d\d)(\d\d)$', pd)          # ESA stamps +0200: honour the offset
             if z: when -= (1 if z.group(1) == '+' else -1) * (int(z.group(2)) * 60 + int(z.group(3))) * 60000
         except Exception: when = None
-        out.append({'title': _h.unescape(re.sub(r'<[^>]+>', '', g('title'))).strip(), 'link': g('link').strip(), 't': when,
+        _t = _h.unescape(re.sub(r'<[^>]+>', '', g('title'))).strip()
+        if re.fullmatch(r'(?i)([\w ]{0,30} )?(image |video )?(gallery|news)', _t): continue   # a mission feed's standing pages (Roman Image Gallery, News), not posts (2026-12-07)
+        out.append({'title': _t, 'link': g('link').strip(), 't': when,
                     'lead': lead, 'img': (enc.group(1) if enc else (img.group(1) if img else '')), 'credit': cr.group(1).strip() if cr else '',
                     'alt': alt.group(1) if alt else '', 'desc': txt[:600]})
     return out
