@@ -211,7 +211,7 @@ var FS2 = [
 '  float a0 = mix(textureLod(uN, vec3(h1.x, h0.y, h0.z), 0.0).r, textureLod(uN, h0, 0.0).r, g0.x), a1 = mix(textureLod(uN, vec3(h1.x, h1.y, h0.z), 0.0).r, textureLod(uN, vec3(h0.x, h1.y, h0.z), 0.0).r, g0.x);',
 '  float b0 = mix(textureLod(uN, vec3(h1.x, h0.y, h1.z), 0.0).r, textureLod(uN, vec3(h0.x, h0.y, h1.z), 0.0).r, g0.x), b1 = mix(textureLod(uN, h1, 0.0).r, textureLod(uN, vec3(h0.x, h1.y, h1.z), 0.0).r, g0.x);',
 '  return mix(mix(b1, b0, g0.y), mix(a1, a0, g0.y), g0.z); }',
-'const float RE = 6360.0, RA = 6420.0, HR = 7.994, HM = 1.2, BM = 3.5e-3; const vec3 BR = vec3(5.8e-3, 13.5e-3, 33.1e-3), BO = vec3(0.65e-3, 1.881e-3, 0.085e-3), BOZ = vec3(0.65e-3, 1.881e-3, 0.085e-3) * 0.85;',
+'const float RE = 6360.0, RA = 6420.0, HR = 7.994, HM = 1.2, BM = 3.5e-3; const vec3 BR = vec3(5.8e-3, 13.5e-3, 33.1e-3), BO = vec3(0.65e-3, 1.881e-3, 0.085e-3), BOZ = vec3(0.65e-3, 1.881e-3, 0.085e-3) * 0.45;',
 'vec2 rsi(vec3 o, vec3 d, float r){ float b = dot(o, d), c = dot(o, o) - r * r, h = b * b - c; if (h < 0.0) return vec2(1e9, -1e9); h = sqrt(h); return vec2(-b - h, -b + h); }',
 'vec3 trans(vec3 p, vec3 L){ vec2 eh = rsi(p, L, RE); if (eh.x > 0.0 && eh.x < 1e8) return vec3(0.0); float ln = rsi(p, L, RA).y, ds = ln / 8.0, oR = 0.0, oM = 0.0, oO = 0.0;',
 '  for (int j = 0; j < 8; j++){ float hh = length(p + L * (ds * (float(j) + 0.5))) - RE; oR += exp(-hh / HR) * ds; oM += exp(-hh / HM) * ds; oO += max(0.0, 1.0 - abs(hh - 25.0) / 15.0) * ds; } return exp(-((BR + BO * 0.5) * oR + BOZ * oO + BM * 1.1 * oM)); }',
