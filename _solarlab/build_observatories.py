@@ -323,6 +323,35 @@ def bake_roman_card():
     return out
 
 
+# ── ROMAN VIDEOS (user 2026-12-09: "yes add the roman videos row") ──
+# Every Roman science post on NASA's mission feed embeds a YouTube video; some also carry a short clip NASA hosts itself
+# (assets.science.nasa.gov ... .mp4), which plays inline. Each post page is read once: a post already baked keeps its entry.
+def bake_roman_videos(prev=None):
+    import html as _h
+    known = {v['link']: v for v in ((prev or {}).get('posts') or [])}
+    items = []
+    try: items = re.findall(r'<item>(.*?)</item>', get(ROMAN_FEEDS[0]).decode('utf-8', 'replace'), re.S)[:20]
+    except Exception as e: print('  roman videos feed', e)
+    posts = []
+    for it in items:
+        g = lambda t: (re.search(r'<%s>(.*?)</%s>' % (t, t), it, re.S) or [None, ''])[1]
+        title = _h.unescape(re.sub(r'<[^>]+>', '', g('title').replace('<![CDATA[', '').replace(']]>', ''))).strip(); link = g('link').strip()
+        try: when = ms(dt.datetime.strptime(g('pubDate').strip()[:25], '%a, %d %b %Y %H:%M:%S'))
+        except Exception: when = None
+        if not link or when is None or re.fullmatch(r'(?i)(roman )?(image |video )?(gallery|news)', title): continue
+        if link in known: posts.append(known[link]); continue
+        try: pg = _h.unescape(get(link).decode('utf-8', 'replace'))
+        except Exception as e: print('  roman video page', link[-60:], e); continue
+        yt = list(dict.fromkeys(re.findall(r'youtube(?:-nocookie)?\.com/embed/([\w-]{11})', pg)))
+        mp4 = list(dict.fromkeys(re.findall(r'https://assets\.science\.nasa\.gov/content/dam/science/missions/rst/[^"\'\s<>]+\.mp4', pg)))
+        if not yt and not mp4: continue
+        og = re.search(r'<meta property="og:image" content="([^"]+)"', pg)
+        posts.append({'title': title, 'link': link, 't': when, 'yt': yt[:1], 'mp4': mp4[:2], 'poster': og.group(1) if og else ''})
+    if not posts and prev: return prev
+    posts.sort(key=lambda q: -q['t'])
+    return {'posts': posts[:12]}
+
+
 # ── PHOTOS + NEWS per observatory (user 2026-09-24: "add a tab ... for their latest photos
 #    and maybe another tab for latest news") ──────────────────────────────────────────────
 # NASA's mission blogs (public domain; each post's own lead image) and ESA/Webb's image and
@@ -1091,7 +1120,7 @@ def main():
     except Exception: pass
     out = {'built': ms(NOW)}
     # each piece is independent: one source down keeps the last good copy of that piece
-    for key, fn in (('webb', bake_webb_schedule), ('parker', bake_parker), ('roman_card', bake_roman_card), ('media', lambda: bake_media(prev.get('media') or {})),
+    for key, fn in (('webb', bake_webb_schedule), ('parker', bake_parker), ('roman_card', bake_roman_card), ('roman_videos', lambda: bake_roman_videos(prev.get('roman_videos'))), ('media', lambda: bake_media(prev.get('media') or {})),
                     ('hubble_obs', lambda: bake_mast('HST')),
                     ('chandra', lambda: bake_chandra(prev)), ('voyager', bake_voyager),
                     ('euclid', bake_euclid), ('rubin', bake_rubin), ('far', bake_far), ('solo', bake_solo), ('bepi', bake_bepi),
