@@ -34,6 +34,10 @@ with sync_playwright() as p:
         time.sleep(1)
         if pg.evaluate("() => { const i = document.querySelector('image.gen-cloud-ghFc.cloud-gpu'); return !!(i && (i.getAttribute('href') || '').length > 5000); }"): break
     rep['gh_fc_s'] = round(time.time() - t1, 1)
+    time.sleep(8)   # the quick 2-sample sky first, then the full one: save the full one, before NOW redraws anything
+    h0 = pg.evaluate("() => { const i = document.querySelector('image.gen-cloud-ghFc.cloud-gpu'); return i ? i.getAttribute('href') : '' }")
+    if h0 and h0.startswith('data:image'): open(OUT + '/ghFc_day.png', 'wb').write(base64.b64decode(h0.split(',', 1)[1]))
+    rep['engine_f16'] = pg.evaluate("() => { try { return window.bvSky3D8 && bvSky3D8.stats ? JSON.stringify(bvSky3D8.stats()).slice(0, 300) : null } catch (e) { return String(e) } }")
     pg.evaluate("() => { const n = [...document.querySelectorAll('button')].find(x => /^NOW$/.test(x.textContent.trim())); if (n) n.click(); }")
     t2 = time.time()
     for i in range(300):
