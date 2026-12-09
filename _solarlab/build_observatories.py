@@ -430,6 +430,9 @@ def esa_zoom(it):
     return it['img']
 
 
+VIDEO_CARD = re.compile(r'yt[-_]?thumb|youtube[-_]?thumb|video[-_]?thumb|[-_]yt[-_]|thumbnail[-_]?yt', re.I)   # a video's cover art, lettered
+
+
 def _items(url):
     import html as _h
     if url.startswith('esanew:'): return esa_new_items(url[7:])
@@ -467,8 +470,20 @@ def _items(url):
         except Exception: when = None
         _t = _h.unescape(re.sub(r'<[^>]+>', '', g('title'))).strip()
         if re.fullmatch(r'(?i)([\w ]{0,30} )?(image |video )?(gallery|news)', _t): continue   # a mission feed's standing pages (Roman Image Gallery, News), not posts (2026-12-07)
+        pic = enc.group(1) if enc else (img.group(1) if img else '')
+        # A VIDEO'S TITLE CARD IS NOT THE SKY (user 2026-12-09, of Roman's Beta Carinae post: "this one isnt right" -- the strip showed
+        # "Roman-Coronagraph-YT-Thumb", the YouTube cover with ROMAN FIRST IMAGES lettered on it): take the body's next picture, else
+        # the post page's other picture from the same asset folder (there: Roman-Beta-Carina-Thumb, the coronagraph image itself)
+        if pic and VIDEO_CARD.search(pic):
+            # only a picture from the video card's own asset folder: the body's other pictures can be stock stills (there: a 2023 spacecraft frame)
+            fold = re.sub(r'\?.*$', '', pic).rsplit('/', 1)[0]; same = lambda tx: [u for u in re.findall(re.escape(fold) + r'/[^"\'\s<)?]+\.(?:jpe?g|png|webp)', tx) if not VIDEO_CARD.search(u)]
+            alts = same(rawu)
+            if not alts and g('link').strip():
+                try: alts = same(_h.unescape(get(g('link').strip()).decode('utf-8', 'replace')))
+                except Exception as e: print('  video-card swap', g('link')[:60], e)
+            pic = alts[0] if alts else ''
         out.append({'title': _t, 'link': g('link').strip(), 't': when,
-                    'lead': lead, 'img': (enc.group(1) if enc else (img.group(1) if img else '')), 'credit': cr.group(1).strip() if cr else '',
+                    'lead': lead, 'img': pic, 'credit': cr.group(1).strip() if cr else '',
                     'alt': alt.group(1) if alt else '', 'desc': txt[:600]})
     return out
 
