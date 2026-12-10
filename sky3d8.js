@@ -603,8 +603,10 @@ function scene(o){ var st = o.state === 'clear-night' ? 'clear-day' : o.state;  
   var w = weatherScene(st); if (w) return w;
   if (st === 'fog') return { lay: [[7.0, 0.04, 0.6, 1.0], null, null], wx: 0, cb: 0, tilt: 0, key: 'fog' };
   var L = layersFromTypes(window._bvCloudNow), any = L[0] || L[1] || L[2];
-  if (!any){ var d = { 'clear-day': [null, null, null], mainly: [[1.1, 1.0, 2.4, 0.35], null, null], partly: [[1.0, 1.2, 3.1, 0.52], null, null], overcast: [[0.3, 1.1, 2.0, 0.8], null, null] }[st === 'clear-day' && o.code === 1 ? 'mainly' : st]; if (!d) return null; L = d; }
-  if (st === 'overcast' && !(L[0] && L[0][3] > 0.6) && !(L[1] && L[1][0] > 8.95)) L[0] = [0.3, 1.1, 2.0, 0.8];   /* the hero says overcast: there is a deck */
+  if (!any){ var d = { 'clear-day': [null, null, null], mainly: [[1.1, 1.0, 2.4, 0.35], null, null], partly: [[1.0, 1.2, 3.1, 0.52], null, null], overcast: [[0.3, 1.1, 2.0, 0.62], null, null] }[st === 'clear-day' && o.code === 1 ? 'mainly' : st]; if (!d) return null; L = d; }
+  if (st === 'overcast' && !(L[0] && L[0][3] > 0.6) && !(L[1] && L[1][0] > 8.95)){   /* the hero says overcast: there is a deck */
+    if (L[1] && L[1][3] >= 0.45) L[1] = [L[1][0], L[1][1], L[1][2], Math.max(L[1][3], 0.92)];   /* THE CLOUD THAT WAS SEEN, THICKENED (user 2026-12-10: "theres no detail, it isnt this foggy"): a 66% altocumulus reading got a flat Sc deck laid under it at 0.8, which hid it and rendered as even grey fog; the reading's own layer closed up keeps its cells */
+    else L[0] = [0.3, 1.1, 2.0, 0.62]; }   /* no reading to thicken: the Sc deck, at a cover where its lumps still show (0.8 merged them into one grey sheet) */
   var cbIn = L[0] && L[0][0] >= 5.5 && L[0][0] < 6.5;   /* a distant storm in the classification: the storm camera stands it on the horizon */
   return { lay: L, wx: 0, cb: 0, tilt: cbIn ? 0.008 : 0, key: st + '|' + JSON.stringify(L) };
 }
