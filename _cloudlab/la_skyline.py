@@ -159,7 +159,33 @@ def prep():
     while az <= ZONES[-1][1] + 4.0:
         s, c = math.sin(math.radians(az)), math.cos(math.radians(az))
         fg.append([round(az, 2)] + [round(elev(V[0] + d * c / KN, V[1] + d * s / KM) or ve, 1) for d in range(150, 3001, 50)]); az += 0.5
-    json.dump({'v': V, 'ridge': rid, 'fg': fg}, open(os.path.join(DATA, 'ridge.json'), 'w'), separators=(',', ':'))
+    # THE HILLS, SURFACE BY SURFACE (user 2026-12-11: "improve the mountain detailing"): for each column of the picture, a ray out along its bearing; every stretch of
+    # ground that rises above everything nearer is seen, and fills the angles between. Kept: those spans with their distance (for the haze) and how their slope faces
+    # the afternoon light from the southwest (a hillshade: canyons and the shaded sides of spurs darker)
+    LZ = (-0.62, -0.62, 0.48)                       # toward the light: southwest, about 29 degrees up
+    def shade(la, lo):
+        e0 = 60.0; zx = (elev(la, lo + e0 / KM) or 0) - (elev(la, lo - e0 / KM) or 0); zy = (elev(la + e0 / KN, lo) or 0) - (elev(la - e0 / KN, lo) or 0)
+        nx, ny, nz = -zx / (2 * e0), -zy / (2 * e0), 1.0; n = math.sqrt(nx * nx + ny * ny + nz * nz); return (nx * LZ[0] + ny * LZ[1] + nz * LZ[2]) / n
+    cols = []; x = XL
+    while x <= XR + 0.01:
+        lo_, hi_ = ZONES[0][0] - 6.0, ZONES[-1][1] + 6.0
+        for _ in range(40):
+            mid = (lo_ + hi_) / 2
+            if X(mid) < x: lo_ = mid
+            else: hi_ = mid
+        az = (lo_ + hi_) / 2; s_, c_ = math.sin(math.radians(az)), math.cos(math.radians(az)); A = -9.0; spans = []; d = 2500.0
+        while d <= 50000.0:
+            la = V[0] + d * c_ / KN; lo = V[1] + d * s_ / KM; z = elev(la, lo)
+            if z is not None:
+                a = math.degrees(math.atan2(z - ve - EYE - d * d / (2 * R_EARTH) * (1 - REFR), d))
+                if a > A:
+                    cl = 0 if A < -8 else (lambda h: 0 if h > 0.80 else 1 if h > 0.6 else 2 if h > 0.38 else 3)(shade(la, lo))
+                    if spans and spans[-1][3] == cl and abs(spans[-1][1] - A) < 1e-9 and d - spans[-1][4] < 400: spans[-1][1] = a; spans[-1][4] = d
+                    else: spans.append([max(A, -3.0), a, d, cl, d])
+                    A = a
+            d += 30.0 if d < 12000 else 60.0
+        cols.append([round(x, 2), [[round(p_[0], 4), round(p_[1], 4), round(p_[2]), p_[3]] for p_ in spans if p_[1] - p_[0] > 0.0015]]); x += 0.25
+    json.dump({'v': V, 'ridge': rid, 'fg': fg, 'cols': cols}, open(os.path.join(DATA, 'ridge.json'), 'w'), separators=(',', ':'))
     print('prep: %d buildings and parts (%d outlines left to their parts), ridge %d bearings, eye at %.0f m' % (len(out), skipped, len(rid), ve + EYE))
 
 if '--fetch' in sys.argv: fetch(); prep()
@@ -443,7 +469,46 @@ def lights(shift):
         band(ch[4], c_ - hw_, c_ + hw_, ch[3], ch[2], WARM, 0.7, c_, c_)
         glow(ch[4], c_, ch[3], 0.9, 1.6, WARM, 0.2)
     return ''.join(out)
-def panel(shift): return (path('j', shift) + hills_marks(shift) + path('0', shift) + facades('0', shift) + path('1', shift) + facades('1', shift) + path('2', shift) + facades('2', shift)
+# ---- THE HILLS IN LAYERS: the whole range in the farthest haze, then each nearer stretch of ridges drawn over it, less hazed; then the shaded slopes and canyons from the
+#      hillshade, fainter with distance; then Mt Lee's broadcast tower. (Built from ridge.json's cols: what each column of the picture sees, span by span.)
+HB = [('h1', 99e9), ('h2', 20000), ('h3', 12000), ('h4', 7000)]      # (tone, nearer than)
+COLS = RD['cols']; CW_ = 0.25
+def hills(shift):
+    out = []
+    for key, cut in HB:
+        prof = []
+        for x, sp in COLS:
+            v = max([q[1] for q in sp if q[2] < cut and q[1] > -2.5] or [-99.0]); prof.append((x, v * UPD * VX))
+        K_ = (1, 2, 3, 2, 1); sm = []                 # smoothed over five columns: at 2.2x height the terrain data's small bumps stood up as needles; these hills are rounded chaparral
+        for i, (x, v) in enumerate(prof):
+            nb = [(prof[j][1], K_[j - i + 2]) for j in range(i - 2, i + 3) if 0 <= j < len(prof) and prof[j][1] > -50]
+            sm.append((x, sum(a_ * w_ for a_, w_ in nb) / sum(w_ for _, w_ in nb) if v > -50 and nb else v))
+        pts = [(x, min(210.0, round(BASE - v, 2) if v > -50 else 210.0)) for x, v in sm]   # a ridge is a line through the columns, not steps (steps read as pixels)
+        pts.append((XR + 0.2, pts[-1][1]))
+        d = 'M%s 210 L' % f(pts[0][0] + shift) + ' L'.join('%s %s' % (f(px + shift), f(py)) for px, py in pts) + ' L%s 210 Z' % f(XR + 0.2 + shift)
+        hid = ' id="ghHk%s"' % ('L' if shift == 0 else 'R') if key == 'h1' else ''   # the whole range's outline: the shading is clipped to it
+        out.append('<path%s data-depth="%s" d="%s" fill="rgba(12,15,25,.96)"/>' % (hid, key, d))
+    # the shading: one path per (distance, darkness), each a set of thin column strips
+    A_ = {2: 0.2, 3: 0.34}; groups = {}; W2 = CW_ * 2   # (every other column, the faintest class dropped: 636 KB a panel became ~1/4; the blur hides the coarser strips)
+    for x, sp in COLS[::2]:
+        for a0, a1, dist, cl in sp:
+            if cl < 2 or a1 < -1.5: continue
+            k = 0 if dist >= 20000 else 1 if dist >= 12000 else 2 if dist >= 7000 else 3
+            y0, y1 = BASE - a1 * UPD * VX, BASE - max(a0, -1.5) * UPD * VX
+            if y1 - y0 < 0.1: continue
+            r1 = lambda v: ('%.1f' % v).rstrip('0').rstrip('.')   # one decimal: blurred, finer is wasted bytes
+            groups.setdefault((k, cl), []).append('M%s %sh%sv%sh-%sZ' % (f(x - W2 / 2 + shift), r1(y0), f(W2), r1(max(0.1, y1 - y0)), f(W2)))
+    fid = 'ghHB' + ('L' if shift == 0 else 'R')
+    cid = fid + 'c'; out.append('<defs><filter id="%s" x="-0.05" y="-0.2" width="1.1" height="1.4"><feGaussianBlur stdDeviation="0.22 0.12"/></filter><clipPath id="%s"><use href="#ghHk%s"/></clipPath></defs>' % (fid, cid, 'L' if shift == 0 else 'R'))   # (blurred, the shading crept over the crests)
+    for (k, cl), segs in sorted(groups.items()):
+        a = A_[cl] * (0.45, 0.65, 0.85, 1.0)[k]
+        out.append('<g clip-path="url(#%s)"><path data-keep="1" filter="url(#%s)" d="%s" fill="rgba(10,14,30,%.3f)"/></g>' % (cid, fid, ''.join(segs), a))
+    # Mt Lee's broadcast tower, on the summit above the sign
+    az, d = bearing_dist(34.13470, -118.32140); xt = X(az); yb = ridge_at(xt); ht = U(45, d) * 1.6
+    out.append('<path data-depth="h2" d="M%s %s L%s %s L%s %s L%s %s Z M%s %s h%s v0.08 h-%sZ"/>' % (f(xt - 0.09 + shift), f(BASE - yb), f(xt - 0.03 + shift), f(BASE - yb - ht), f(xt + 0.03 + shift), f(BASE - yb - ht),
+               f(xt + 0.09 + shift), f(BASE - yb), f(xt - 0.18 + shift), f(BASE - yb - ht * 0.55), f(0.36), f(0.36)))
+    return ''.join(out)
+def panel(shift): return (hills(shift) + hills_marks(shift) + path('0', shift) + facades('0', shift) + path('1', shift) + facades('1', shift) + path('2', shift) + facades('2', shift)
                           + path('3', shift) + facades('3', shift) + palms(shift) + extras(shift) + lights(shift))
 L, R = panel(0), panel(220)
 blob = json.dumps({'L': L, 'R': R}, separators=(',', ':'))
