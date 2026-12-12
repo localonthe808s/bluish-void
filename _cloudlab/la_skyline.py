@@ -24,7 +24,7 @@ DATA = os.path.join(HERE, 'la_skyline_data'); RAW = os.path.join(DATA, 'raw')
 # ---- THE VIEW ----
 V = (34.0420, -118.1950)        # where the picture is taken from: Boyle Heights, about two miles east of the river (lat, lon). Nearer (the bluff by the
                                 # 4th Street bridge, the first try) put the Arts District's Alloy tower (2024, 35 floors) 3/4 mile off: it stood over all of Downtown
-EYE = 10.0                      # the eye, meters above the ground there (a rooftop / the bridge deck)
+EYE = 25.0                      # the eye, meters above the ground there: a rooftop on the hill (at 10 m the houses on the rising ground to the north stood up into the view)
 BBOX = (34.025, -118.285, 34.075, -118.225)   # the buildings fetched: Downtown, South Park, Bunker Hill, the Civic Center, the Arts District
 BASE = 118.0                    # the horizon's y (eye level), as in NYC's drawing
 XL, XR, STEP = -10.0, 220.0, 0.1
@@ -144,15 +144,22 @@ def prep():
     # THE HILLS: for each bearing, the highest angle any ground reaches between 3 and 50 km (the curve of the earth taken off, with refraction)
     rid = []; az = ZONES[0][0] - 4.0
     while az <= ZONES[-1][1] + 4.0:
-        best, bd = -9.0, 0.0; d = 3000.0; s, c = math.sin(math.radians(az)), math.cos(math.radians(az))
+        best, bd, n12, n15 = -9.0, 0.0, -9.0, -9.0; d = 3000.0; s, c = math.sin(math.radians(az)), math.cos(math.radians(az))
         while d <= 50000.0:
             la = V[0] + d * c / KN; lo = V[1] + d * s / KM; z = elev(la, lo)
             if z is not None:
                 a = math.degrees(math.atan2(z - ve - EYE - d * d / (2 * R_EARTH) * (1 - REFR), d))
                 if a > best: best, bd = a, d
+                if d < 12500 and a > n12: n12 = a
+                if d < 15000 and a > n15: n15 = a
             d += 40.0 if d < 12000 else 80.0
-        rid.append([round(az, 2), round(best, 4), round(bd)]); az += 0.05
-    json.dump({'v': V, 'ridge': rid}, open(os.path.join(DATA, 'ridge.json'), 'w'), separators=(',', ':'))
+        rid.append([round(az, 2), round(best, 4), round(bd), round(n12, 4), round(n15, 4)]); az += 0.05
+    # THE GROUND NEAR US (Boyle Heights, falling toward the river): elevations along each bearing, 150 m to 3 km, every 50 m
+    fg = []; az = ZONES[0][0] - 4.0
+    while az <= ZONES[-1][1] + 4.0:
+        s, c = math.sin(math.radians(az)), math.cos(math.radians(az))
+        fg.append([round(az, 2)] + [round(elev(V[0] + d * c / KN, V[1] + d * s / KM) or ve, 1) for d in range(150, 3001, 50)]); az += 0.5
+    json.dump({'v': V, 'ridge': rid, 'fg': fg}, open(os.path.join(DATA, 'ridge.json'), 'w'), separators=(',', ':'))
     print('prep: %d buildings and parts (%d outlines left to their parts), ridge %d bearings, eye at %.0f m' % (len(out), skipped, len(rid), ve + EYE))
 
 if '--fetch' in sys.argv: fetch(); prep()
@@ -161,10 +168,12 @@ BD = json.load(open(os.path.join(DATA, 'buildings.json'))); RD = json.load(open(
 VE = BD['ve'] + EYE
 
 # ================= THE SILHOUETTES =================
-KEYS = ['j', '0', '1', '2']                       # back to front: the hills, the far towers (South Park, Figueroa), mid (Bunker Hill), near (the Civic Center, the Arts District)
+KEYS = ['j', '0', '1', '2', '3']                  # back to front: the hills, the far towers (South Park, Figueroa), mid (Bunker Hill), near (the Civic Center, the Arts District),
+                                                  # and 3, Boyle Heights' own roofs in front of us
 profs = {k: [-99.0] * N for k in KEYS}            # per column, the top in units above the horizon line
 def put(d, x0, x1, f):
     p = profs[d]; i0, i1 = max(0, int(round((x0 - XL) / STEP))), min(N - 1, int(round((x1 - XL) / STEP)))
+    if i0 > N - 1 or i1 < 0 or x1 < XL or x0 > XR: return
     if i1 < i0: i1 = i0                           # a mast thinner than a column still gets one
     for i in range(i0, i1 + 1):
         h = f(XL + i * STEP)
@@ -186,7 +195,7 @@ for i in range(N):
 #   style: q glass panes edge to edge, s glass with floors as light bands, w glass in vertical stripes, d diagrid; g curtain-wall grid, v vertical piers, h strip windows, p punched
 GLASS = ('G', 'GS', 'GT', 'GB', 'U', 'D', 'GK')
 NAMED = {   # OSM name (start of it) -> (material, style)
-    'Wilshire Grand': ('GS', 's'), 'U.S. Bank Tower': ('GR', 'v'), 'Aon Center': ('D', 'g'), 'Two California Plaza': ('GK', 's'), 'One California Plaza': ('GK', 's'),
+    'Wilshire Grand': ('GS', 's'), 'U.S. Bank Tower': ('GR', 'v'), 'Aon Center': ('D', 'v'), 'Two California Plaza': ('GK', 's'), 'One California Plaza': ('GK', 's'),
     'Gas Company Tower': ('GT', 's'), 'Wells Fargo Tower': ('RG', 'v'), 'Wells Fargo Center': ('RG', 'v'), 'Bank of America': ('RG', 'v'), '777 Tower': ('AL', 'h'),
     'City National Tower': ('GK', 'g'), 'Phoenix Construction': ('GK', 'g'), 'Figueroa at Wilshire': ('GR', 'v'), 'Ritz-Carlton': ('GB', 's'), 'The Ritz-Carlton': ('GB', 's'),
     'Oceanwide Plaza': ('CC', 'g'), 'Metropolis': ('GS', 'q'), 'KPMG Tower': ('GR', 'v'), 'Citigroup Center': ('GR', 'v'), 'Union Bank Plaza': ('D', 'g'),
@@ -224,7 +233,7 @@ def mix(r):
     if q < 0.80: return rs.choice(['RB', 'BB', 'BR']), 'p'
     return rs.choice(['G', 'GS']), 's'
 
-facs = {k: [] for k in KEYS}; roofs = {k: [] for k in KEYS}; tips = []
+facs = {k: [] for k in KEYS}; roofs = {k: [] for k in KEYS}; tips = []; REC = []; SAIL = []
 def depth_of(d):                                  # by distance (m)
     return '0' if d >= 5600 else '1' if d >= 4900 else '2'
 for r in BD['b']:
@@ -249,7 +258,7 @@ for r in BD['b']:
         # the spire standing at its peak, a little south of the tower's middle (seen from the east: left of it)
         sx = X(bearing_dist(34.04998, -118.2597)[0]); lo_ = U(g + 285 - VE, dn); hi_ = U(g + 305 - VE, dn)
         put(d, x0, x1, lambda x, sx=sx, x0=x0, x1=x1, lo_=lo_, hi_=hi_: hi_ - (hi_ - lo_) * min(1.0, abs(x - sx) / max(1e-6, (x1 - sx) if x > sx else (sx - x0))))
-        roofs[d].append(([(x0, lo_ - 1.2), (x0, lo_), (sx, hi_), (x1, lo_), (x1, lo_ - 1.2)], 'GS')); top_box = lo_
+        roofs[d].append(([(x0, lo_ - 1.2), (x0, lo_), (sx, hi_), (x1, lo_), (x1, lo_ - 1.2)], 'GS')); top_box = lo_; SAIL.append((d, x0, x1, sx, lo_, hi_))
     else:
         put(d, x0, x1, lambda x, top=top: top); top_box = top
     lk = look(r, la0, lo0) if la0 is not None else None
@@ -258,6 +267,89 @@ for r in BD['b']:
         roofs[d].append(([(x0, top_box), ((x0 + x1) / 2, top), (x1, top_box)], 'MB' if mt == 'TC' else ('CU' if mt in GLASS else mt)))
     if x1 - x0 >= 0.3 and top_box - max(bot, -4) >= 0.8: facs[d].append((x0, x1, top_box, max(bot, -4), st, mt))
     if h >= 190: tips.append(((x0 + x1) / 2, top, h))
+    if la0 is not None: REC.append((la0, lo0, x0, x1, top, top_box, d, h))
+
+
+# ================= THE LANDMARKS' OWN SHAPES, THE FOREGROUND, THE HILLS' LANDMARKS (round 2, user: "improve further") =================
+def az_of_x(x):
+    lo, hi = ZONES[0][0] - 6.0, ZONES[-1][1] + 6.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if X(mid) < x: lo = mid
+        else: hi = mid
+    return (lo + hi) / 2
+def lm(la, lo, rad):
+    """a landmark as drawn: (x0, x1, top, top of its box, depth) over every building and part standing within rad m of (la, lo)"""
+    rs_ = [r for r in REC if math.hypot((r[0] - la) * KN, (r[1] - lo) * KM) < rad]
+    if not rs_: return None
+    t = max(rs_, key=lambda r: r[4]); return (min(r[2] for r in rs_), max(r[3] for r in rs_), t[4], t[5], t[6], t)
+def ridge_at(x, col=1):
+    r = RD['ridge']; az = az_of_x(x); k = max(0, min(len(r) - 2, int((az - r[0][0]) / 0.05))); return r[k][col] * UPD * VX
+# ---- BOYLE HEIGHTS IN FRONT OF US: bungalows and two-story stucco blocks on the slope down toward the river. Each is projected like the towers; their roofs make the
+#      ragged line just under the horizon where the city floor begins, and they fill the strip under the info card (it showed the city's stray towers through it)
+FG = RD['fg']
+def ground(az, d):
+    k = max(0, min(len(FG) - 1, int(round((az - FG[0][0]) / 0.5)))); i = max(0, min(len(FG[k]) - 2, int((d - 150) / 50)))
+    return FG[k][1 + i]
+fr = random.Random(1923)                          # Boyle Heights' bungalows, mostly the 1910s and 1920s
+D3 = '3'
+for _ in range(2600):
+    az = fr.uniform(ZONES[0][0] - 3, ZONES[-1][1] + 3); d = 650 + 1950 * fr.random() ** 1.4   # nearer than ~650 m they filled the strip under the card with loose roofs; it is plain ground now
+    w = fr.uniform(9, 20); hh = fr.choice([4.5, 5, 5.5, 6, 6.5, 7.5, 9, 11]) * (1.6 if fr.random() < 0.06 else 1.0); g = ground(az, d)
+    top = U(g + hh - VE, d); bot = U(g - VE, d); ang = math.degrees(w / d)
+    if top < -10.5: continue                      # under the info card's lower edge (~11 units below the horizon) a house only litters the plain strip
+    cap = -0.7 - 1.6 * fr.random()
+    if top + U(2.0, d) > cap: dl_ = top + U(2.0, d) - cap; top -= dl_; bot -= dl_   # on the rising ground to the north the roofs would stand into the city: they are
+    else: dl_ = 0.0                                                                     # kept under it (an artist's liberty), so the strip under the card stays filled
+    x0 = X(az - ang / 2); x1 = X(az + ang / 2); c_ = (x0 + x1) / 2; hw_ = (x1 - x0) / 2 * WX; x0, x1 = c_ - hw_, c_ + hw_
+    gable = hh <= 7.5 and fr.random() < 0.45
+    if gable:
+        rt = U(g + hh + fr.uniform(1.0, 1.8) - VE, d) - dl_; put(D3, x0, x1, lambda x, c_=c_, hw_=hw_, top=top, rt=rt: top + (rt - top) * max(0.0, 1 - abs(x - c_) / hw_))
+        roofs[D3].append(([(x0, top), (c_, rt), (x1, top)], fr.choice(['OB', 'CU', 'OB', 'SK', 'SK', 'XS'])))   # weathered clay tile, dark composition shingle (signal red read as a field of flags)
+    else: put(D3, x0, x1, lambda x, top=top: top)
+    q = fr.random(); mt = 'XS' if q < 0.4 else 'WC' if q < 0.66 else 'OB' if q < 0.78 else 'BB' if q < 0.9 else 'GD' if q < 0.93 else 'TC'   # stucco in pale colors, a few painted bright
+    if x1 - x0 >= 0.3 and top - bot >= 0.6: facs[D3].append((x0, x1, top, bot, 'p', mt))
+# ---- PALMS: Mexican fan palms, tall and thin, in twos and threes along the streets below us (the picture of LA from its east side)
+def palm(xc, base_u, top_u, lean, seed):
+    pr = random.Random(seed); tw = 0.09 + pr.uniform(0, 0.03); pts_l, pts_r = [], []
+    for q in range(0, 11):
+        t = q / 10.0; y = base_u + (top_u - base_u) * t; x = xc + lean * t * t; w_ = tw * (1.25 - 0.45 * t)
+        pts_l.append((x - w_, BASE - y)); pts_r.append((x + w_, BASE - y))
+    d = poly_(pts_l + list(reversed(pts_r)))
+    cx, cy = xc + lean, BASE - top_u; R_ = 0.8 + pr.uniform(0, 0.3)
+    for k in range(15):                           # the fronds: a dense round head, drooping at the sides
+        a = math.radians(-180 + 12.8 * k + pr.uniform(-5, 5)); ex, ey = cx + R_ * math.cos(a) * 1.15, cy + R_ * math.sin(a) * 0.7 + (0.38 if abs(math.cos(a)) > 0.55 else 0.0)
+        mx, my = (cx + ex) / 2, (cy + ey) / 2 - 0.12; n_ = (-(ey - cy), ex - cx); L_ = math.hypot(*n_) or 1; n_ = (n_[0] / L_ * 0.12, n_[1] / L_ * 0.12)
+        d += ' ' + poly_([(cx, cy), (mx + n_[0], my + n_[1]), (ex, ey), (mx - n_[0], my - n_[1])])
+    d += ' ' + poly_([(cx - 0.16, cy), (cx - 0.12, cy + 0.42), (cx + 0.12, cy + 0.42), (cx + 0.16, cy)])   # the skirt of dead fronds under the head
+    return d
+def poly_(pts): return 'M' + ' L'.join('%s %s' % (f(x), f(y)) for x, y in pts) + ' Z'
+PALMS = []                                         # (x, distance m, height m): framing the picture, never in front of the core's towers
+for xc, d, hh in ((4.0, 760, 24), (6.2, 800, 27), (9.5, 900, 22), (31.0, 1050, 25), (33.1, 1000, 21), (118.0, 950, 26), (120.6, 1000, 23), (126.0, 1150, 27),
+                  (152.0, 900, 25), (154.4, 870, 28), (157.2, 940, 22), (176.0, 1100, 24), (205.0, 780, 26), (208.3, 820, 23), (212.0, 760, 28)):
+    az = az_of_x(xc); g = ground(az, d); PALMS.append((xc, U(g - VE, d), U(g + hh - VE, d), d))
+f = lambda v: ('%.2f' % v).rstrip('0').rstrip('.')
+def palms(shift):
+    out = []
+    for n, (xc, b, t, d) in enumerate(PALMS):
+        dd = palm(xc + shift, b, t, (0.35 if n % 3 == 0 else -0.25 if n % 3 == 1 else 0.12), 300 + n)
+        out.append('<path data-depth="g" data-sw="None" d="%s" fill="none" stroke="rgba(12,15,25,.96)" stroke-width="0.02" stroke-linecap="round" stroke-linejoin="round"/>' % dd)
+    return ''.join(out)
+# ---- ON THE HILLS: the Hollywood Sign on Mt Lee's south face, and Griffith Observatory on its spur of Mt Hollywood. Small, as they are from five and eight miles
+def hills_marks(shift):
+    out = []
+    az, d = bearing_dist(34.13410, -118.32170); xs = X(az); ws = math.degrees(137 * 0.52 / d) * ZONES[2][2] * UPD * WX * 1.9   # 137 m of letters, seen about 59 degrees off their face (drawn 1.9x: at true size nine letters merged into one block)
+    yb, yt = U(480 - VE, d), U(480 + 13.7 * 1.6 - VE, d)
+    if yt > ridge_at(xs, 3) + 0.05:               # not hidden by a nearer ridge
+        for i in range(9):
+            lx = xs - ws / 2 + ws * i / 9.0; out.append('<rect data-m="SW" x="%s" y="%s" width="%s" height="%s" fill="none"/>' % (f(lx + shift), f(BASE - yt), f(ws / 9 * 0.62), f(yt - yb)))
+    az, d = bearing_dist(34.11840, -118.30040); xo = X(az); wo = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.4; gb = U(346 - VE, d); gt = U(362 - VE, d); dt = U(378 - VE, d)
+    if gt > ridge_at(xo, 3) + 0.05:
+        out.append('<rect data-m="WC" x="%s" y="%s" width="%s" height="%s" fill="none"/>' % (f(xo - wo / 2 + shift), f(BASE - gt), f(wo), f(gt - gb)))
+        for dx_, r_ in ((0.0, 0.26), (-wo * 0.42, 0.13), (wo * 0.42, 0.13)):   # the central dome (the planetarium) and the two telescope domes
+            hgt = (dt - gt) * (1.0 if r_ > 0.1 else 0.55)
+            out.append('<path data-m="VG" d="M%s %s A%s %s 0 0 1 %s %s Z"/>' % (f(xo + dx_ - r_ + shift), f(BASE - gt), f(r_), f(max(0.05, hgt)), f(xo + dx_ + r_ + shift), f(BASE - gt)))
+    return ''.join(out)
 
 # ================= THE MARKUP (as New York's, so the page colors and lights it unchanged) =================
 f = lambda v: ('%.2f' % v).rstrip('0').rstrip('.')
@@ -272,7 +364,7 @@ def path(d, shift):
     dd = 'M%s %s L%s %s' % (f(XL + shift), f(bot), f(XL + shift), f(pts[0][1])) + ''.join(' L%s %s' % (f(x), f(y)) for x, y in pts[1:]) + ' L%s %s Z' % (f(XR + shift), f(bot))
     pid = 'ghSk%s%s' % ('L' if shift == 0 else 'R', d)
     out = '<path id="%s" data-depth="%s" d="%s" fill="rgba(12,15,25,.96)"/>' % (pid, d, dd)
-    if d in '012':
+    if d in '0123':
         out += '<clipPath id="%sc"><use href="#%s"/></clipPath>' % (pid, pid)
         for kind in ('tex', 'ao'): out += '<rect data-%s="%s" clip-path="url(#%sc)" x="%s" y="70" width="%s" height="54" fill="none"/>' % (kind, d, pid, f(XL + shift), f(XR - XL))
     return out
@@ -310,9 +402,49 @@ def extras(shift):
         tries += 1; x = wr.uniform(0, 219); i = int((x - XL) / STEP); hu = min(top[max(0, i - 3):i + 9])
         if hu < 2.4: continue
         out.append('<rect x="%s" y="%s" width="%s" height="0.5" fill="none"/>' % (f(x + shift), f(BASE - wr.uniform(0.5, hu - 0.9)), f(wr.choice([0.45, 0.5, 0.6, 0.8]))))
-    for x, t, h in tips: out.append('<circle cx="%s" cy="%s" r="0.14" fill="none"/>' % (f(x + shift), f(BASE - t - 0.25)))
+    keep = []
+    for x, t, h in sorted(tips, key=lambda q: -q[1]):   # one beacon a tower: its parts each reached 190 m and U.S. Bank wore eight
+        if all(abs(x - k[0]) > 2.2 for k in keep): keep.append((x, t))
+    for x, t in keep: out.append('<circle cx="%s" cy="%s" r="0.14" fill="none"/>' % (f(x + shift), f(BASE - t - 0.25)))
     return ''.join(out)
-def panel(shift): return (path('j', shift) + path('0', shift) + facades('0', shift) + path('1', shift) + facades('1', shift) + path('2', shift) + facades('2', shift) + extras(shift))
+def lights(shift):
+    """THE TOWERS' OWN NIGHT LIGHTING, as each is lit on an ordinary night (they change colors for occasions; that is not followed). Shown by the page after dark."""
+    out = []; CW, WARM, BLUE = '226,236,255', '255,224,170', '110,170,255'
+    def occ(d, x):
+        i = max(0, min(N - 1, int(round((x - XL) / STEP)))); ks = KEYS[KEYS.index(d) + 1:]; return max([profs[k][i] for k in ks] or [-99.0])
+    def seg(d, xa, ya, xb, yb, t, col, a):
+        if min(ya, yb) < max(occ(d, xa), occ(d, xb)) + 0.2: return
+        Ya, Yb = BASE - ya, BASE - yb; dx, dy = xb - xa, Yb - Ya; L_ = math.hypot(dx, dy) or 1; nx, ny = -dy / L_ * t / 2, dx / L_ * t / 2
+        out.append('<polygon data-nl="%s,%s" points="%s" fill="none"/>' % (col, a, ' '.join('%s,%s' % (f(x + shift), f(y)) for x, y in ((xa + nx, Ya + ny), (xb + nx, Yb + ny), (xb - nx, Yb - ny), (xa - nx, Ya - ny)))))
+    def band(d, xa, xb, y0, y1, col, a, x1a=None, x1b=None):
+        lo_ = max(y0, occ(d, (xa + xb) / 2) + 0.2)
+        if lo_ >= y1: return
+        x1a = xa if x1a is None else x1a; x1b = xb if x1b is None else x1b
+        out.append('<polygon data-nl="%s,%s" points="%s,%s %s,%s %s,%s %s,%s" fill="none"/>' % (col, a, f(xa + shift), f(BASE - lo_), f(x1a + shift), f(BASE - y1), f(x1b + shift), f(BASE - y1), f(xb + shift), f(BASE - lo_)))
+    def glow(d, x, y, rx, ry, col, a):
+        if occ(d, x) > y: return
+        out.append('<ellipse data-nlg="%s,%s" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (col, a, f(x + shift), f(BASE - y), f(rx), f(ry)))
+    # the Wilshire Grand: LED lines along the sail's two edges, the spire lit white to its tip
+    for d, x0, x1, sx, lo_, hi_ in SAIL:
+        seg(d, x0, lo_, sx, hi_, 0.1, CW, 0.9); seg(d, sx, hi_, x1, lo_, 0.1, CW, 0.9)
+        w = lm(34.0500, -118.2598, 60)
+        if w: seg(d, sx, hi_, sx, w[2], 0.07, CW, 0.5); glow(d, sx, hi_ - 0.4, 0.9, 1.4, CW, 0.22)
+    # U.S. Bank Tower: its glass crown, the top tier, lit white
+    u = lm(34.0511, -118.2544, 20)
+    if u: band(u[4], u[0] + 0.1, u[1] - 0.1, u[2] - 1.1, u[2] - 0.05, CW, 0.6); glow(u[4], (u[0] + u[1]) / 2, u[2] - 0.6, 0.9, 1.2, CW, 0.22)
+    # the Gas Company Tower: its crown lit blue, a gas flame
+    gc = lm(34.0501, -118.2533, 25)
+    if gc: band(gc[4], gc[0] + 0.1, gc[1] - 0.1, gc[2] - 0.9, gc[2] - 0.05, BLUE, 0.7); glow(gc[4], (gc[0] + gc[1]) / 2, gc[2] - 0.5, 1.0, 1.0, BLUE, 0.28)
+    # City Hall: the tower floodlit warm white from its setbacks up, the pyramid brightest
+    ch = lm(34.0537, -118.2428, 70)
+    if ch:
+        c_ = (ch[5][2] + ch[5][3]) / 2; hw_ = (ch[5][3] - ch[5][2]) / 2
+        band(ch[4], c_ - hw_ * 0.8, c_ + hw_ * 0.8, ch[3] * 0.62, ch[3], WARM, 0.62)
+        band(ch[4], c_ - hw_, c_ + hw_, ch[3], ch[2], WARM, 0.7, c_, c_)
+        glow(ch[4], c_, ch[3], 0.9, 1.6, WARM, 0.2)
+    return ''.join(out)
+def panel(shift): return (path('j', shift) + hills_marks(shift) + path('0', shift) + facades('0', shift) + path('1', shift) + facades('1', shift) + path('2', shift) + facades('2', shift)
+                          + path('3', shift) + facades('3', shift) + palms(shift) + extras(shift) + lights(shift))
 L, R = panel(0), panel(220)
 blob = json.dumps({'L': L, 'R': R}, separators=(',', ':'))
 if '--lab' in sys.argv:
