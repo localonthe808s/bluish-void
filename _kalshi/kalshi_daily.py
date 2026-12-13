@@ -735,6 +735,7 @@ def metar_today(cfg, day):
         print('metar: %s unavailable (%s)' % (icao, e))
         return {}
     out = {}
+    at = {}          # hour -> local HH:MM of the report that set out[hour] (a SPECI is not a :51 report)
     for m in (j or []):
         t = m.get('temp')
         if t is None:
@@ -765,6 +766,8 @@ def metar_today(cfg, day):
         # 78.98, and the panel then showed it as "79" -- a settled-looking
         # number that hid how far the 80 bracket really was (26.4 C).
         f = round(float(t) * 9.0 / 5.0 + 32.0, 2)
+        if f >= out.get(loc.hour, -99.0):
+            at[loc.hour] = loc.strftime('%H:%M')
         out[loc.hour] = max(out.get(loc.hour, -99.0), f)
         # the day's latest report also gives the regime the trail logs (2026-09-07):
         # wind, present weather, sky cover -- the rain-day blind spot's raw material
@@ -773,10 +776,12 @@ def metar_today(cfg, day):
             _METAR_LATEST[icao] = {'_utc': utc, 'at': loc.strftime('%H:%M'), 'wdir': m.get('wdir'), 'wspd': m.get('wspd'),
                                    'wx': m.get('wxString') or None, 'cover': (cl[-1].get('cover') if cl else None),
                                    'rain': bool(m.get('wxString') and ('RA' in str(m.get('wxString')) or 'TS' in str(m.get('wxString')) or 'DZ' in str(m.get('wxString'))))}
+    _METAR_AT[icao] = at
     return out
 
 
 _METAR_LATEST = {}
+_METAR_AT = {}
 def metar_regime(cfg):
     icao = cfg.get('icao') or ('K' + cfg['station'])
     r = dict(_METAR_LATEST.get(icao) or {})
@@ -4477,7 +4482,9 @@ def _run_market(cfg, ticker_cache=TICKER_CACHE):
         # hour outright, not only when it is an hour IEM has not reached
         if (not ob_last or _iem_d != tkey or _lh > _iem_h
                 or (_lh == _iem_h and abs(ob_last[0][1] - _mt[_lh]) < 0.5)):
-            ob_last[:] = [('%s %02d:51' % (tkey, _lh), _mt[_lh])]
+            # stamped with the report's own minute: a SPECI at 23:25 printed as "23:51" read 20 minutes in the future
+            _at = (_METAR_AT.get(cfg.get('icao') or ('K' + cfg['station'])) or {}).get(_lh) or '%02d:51' % _lh
+            ob_last[:] = [('%s %s' % (tkey, _at), _mt[_lh])]
         print('%s metar: %d hours, %s ahead of IEM%s'
               % (cfg['key'], len(_mt),
                  ('%d' % len(_new)) if _new else 'none',
