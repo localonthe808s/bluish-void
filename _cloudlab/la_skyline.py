@@ -362,17 +362,42 @@ def palms(shift):
         out.append('<path data-depth="g" data-sw="None" d="%s" fill="none" stroke="rgba(12,15,25,.96)" stroke-width="0.02" stroke-linecap="round" stroke-linejoin="round"/>' % dd)
     return ''.join(out)
 # ---- ON THE HILLS: the Hollywood Sign on Mt Lee's south face, and Griffith Observatory on its spur of Mt Hollywood. Small, as they are from five and eight miles
+def glyph(ch, x, y, w, h):
+    """a block letter in the box (x, y) w x h (y down), as one path; O and D are rings (evenodd)"""
+    t = w * 0.26; P = lambda pts: 'M' + ' L'.join('%s %s' % (f(x + px * w), f(y + py * h)) for px, py in pts) + 'Z'
+    R = lambda a, b, c, d: P([(a, b), (c, b), (c, d), (a, d)])
+    tx, ty = t / w, t / h
+    if ch == 'H': return R(0, 0, tx, 1) + R(1 - tx, 0, 1, 1) + R(0, 0.5 - ty / 2, 1, 0.5 + ty / 2)
+    if ch == 'L': return R(0, 0, tx, 1) + R(0, 1 - ty, 0.92, 1)
+    if ch == 'Y': return P([(0, 0), (tx * 1.1, 0), (0.5, 0.5), (1 - tx * 1.1, 0), (1, 0), (0.5 + tx / 2, 0.58), (0.5 + tx / 2, 1), (0.5 - tx / 2, 1), (0.5 - tx / 2, 0.58)])
+    if ch == 'W': return P([(0, 0), (tx, 0), (0.26, 0.72), (0.5 - tx / 2, 0.1), (0.5 + tx / 2, 0.1), (0.74, 0.72), (1 - tx, 0), (1, 0), (0.8, 1), (0.68, 1), (0.5, 0.42), (0.32, 1), (0.2, 1)])
+    def ring(cx, rx, ry, ix, iy, half=False):
+        if half:   # D: a straight back and a round front
+            o = 'M%s %s L%s %s A%s %s 0 0 1 %s %s L%s %sZ' % (f(x), f(y), f(x + w * 0.45), f(y), f(w * 0.55), f(h / 2), f(x + w * 0.45), f(y + h), f(x), f(y + h))
+            i_ = 'M%s %s L%s %s A%s %s 0 0 1 %s %s L%s %sZ' % (f(x + t), f(y + h * ty), f(x + w * 0.45), f(y + h * ty), f(w * 0.55 - t), f(h / 2 - h * ty), f(x + w * 0.45), f(y + h - h * ty), f(x + t), f(y + h - h * ty))
+            return o + ' ' + i_
+        cx_, cy_ = x + w / 2, y + h / 2
+        e = lambda a, b: 'M%s %s A%s %s 0 1 0 %s %s A%s %s 0 1 0 %s %sZ' % (f(cx_ - a), f(cy_), f(a), f(b), f(cx_ + a), f(cy_), f(a), f(b), f(cx_ - a), f(cy_))
+        return e(w / 2, h / 2) + ' ' + e(w / 2 - t, h / 2 - h * ty)
+    if ch == 'O': return ring(0, 0, 0, 0, 0)
+    if ch == 'D': return ring(0, 0, 0, 0, 0, True)
+    return R(0, 0, 1, 1)
 def hills_marks(shift):
     """(user 2026-12-13: "make them read better") in their own colors through the page's data-lm paint, larger than life so they read: nine separate white letters, and the
     observatory as a white building with its big middle dome and two small ones in green copper"""
-    out = []; OBS.clear(); lmk = lambda col, d: '<path data-keep="1" data-lm="%s" d="%s"/>' % (col, d)
+    out = []; OBS.clear(); SIGN.clear(); lmk = lambda col, d: '<path data-keep="1" data-lm="%s" d="%s"/>' % (col, d)
     box_ = lambda x, y, w, h: 'M%s %sh%sv%sh-%sZ' % (f(x + shift), f(y), f(w), f(h), f(w))
-    az, d = bearing_dist(34.13410, -118.32170); xs = X(az); ws = math.degrees(137 * 0.52 / d) * ZONES[2][2] * UPD * WX * 2.6   # the letters' run, seen ~59 degrees off its face, drawn 2.6x
-    yb, yt = U(480 - VE, d), U(480 + 13.7 * 2.3 - VE, d)
+    az, d = bearing_dist(34.13410, -118.32170); xs = X(az)
+    hu = U(480 + 13.7 * 2.6 - VE, d) - U(480 - VE, d); yt = U(468 - VE, d); yb = yt - hu   # hung on the slope below the summit (at its true height, drawn this tall, its tops reached the sky)
+    ws_ = hu * 0.86 * 9; SIGN[:] = [xs + ws_ / 2]   # its right end: the observatory, a degree to the right and nearer, steps clear of it (both drawn larger than life, its domes covered the LY)
+    rt = min(ridge_at(xs + dx_) for dx_ in (-ws_ / 2, -ws_ / 4, 0, ws_ / 4, ws_ / 2)) - 0.15
+    if yt > rt: yt = rt; yb = yt - hu              # and the letters' tops stay under the ridge (lowered, never squeezed)
     if yt > ridge_at(xs, 3) + 0.05:               # not hidden by a nearer ridge
-        cell = ws / 9.0; dd = ''.join(box_(xs - ws / 2 + cell * i + cell * 0.12, BASE - yt, cell * 0.66, yt - yb) for i in range(9))
-        out.append(lmk('248,246,238', dd))
-    az, d = bearing_dist(34.11840, -118.30040); xo = X(az); wo = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; gb = U(346 - VE, d); gt = gb + (U(362 - VE, d) - gb) * 2.0   # (at 3.2x wide it read as a slab)
+        # THE WORD ITSELF (user 2026-12-13: "that doesnt say hollywood"): nine bars said nothing. Block letters, each about as wide as 3/4 of its height; seen from here the
+        # sign is nearly edge-on and at true proportions the letters were slivers, so its face is drawn as if turned toward us
+        cell = hu * 0.86; ws = cell * 9; x0 = xs - ws / 2; dd = ''.join(glyph(ch, x0 + cell * i + cell * 0.1, BASE - yt, cell * 0.76, hu) for i, ch in enumerate('HOLLYWOOD'))
+        out.append(lmk('248,246,238', dd).replace('<path ', '<path fill-rule="evenodd" '))
+    az, d = bearing_dist(34.11840, -118.30040); xo = X(az); wo_ = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; xo = max(xo, (SIGN[0] if SIGN else -99) + 0.35 + wo_ / 2); wo = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; gb = U(346 - VE, d); gt = gb + (U(362 - VE, d) - gb) * 2.0   # (at 3.2x wide it read as a slab)
     if gt > ridge_at(xo, 3) + 0.05:
         out.append(lmk('238,234,224', box_(xo - wo / 2, BASE - gt, wo, gt - gb)))
         dm = ''
@@ -380,7 +405,7 @@ def hills_marks(shift):
             dm += 'M%s %s A%s %s 0 0 1 %s %sZ' % (f(xo + dx_ - r_ + shift), f(BASE - gt + 0.01), f(r_), f(r_ * hk), f(xo + dx_ + r_ + shift), f(BASE - gt + 0.01))
         out.append(lmk('112,150,128', dm)); OBS.append((xo, wo, gb, gt))
     return ''.join(out)
-OBS = []
+OBS = []; SIGN = []
 
 # ================= THE MARKUP (as New York's, so the page colors and lights it unchanged) =================
 f = lambda v: ('%.2f' % v).rstrip('0').rstrip('.')
