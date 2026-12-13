@@ -363,19 +363,24 @@ def palms(shift):
     return ''.join(out)
 # ---- ON THE HILLS: the Hollywood Sign on Mt Lee's south face, and Griffith Observatory on its spur of Mt Hollywood. Small, as they are from five and eight miles
 def hills_marks(shift):
-    out = []
-    az, d = bearing_dist(34.13410, -118.32170); xs = X(az); ws = math.degrees(137 * 0.52 / d) * ZONES[2][2] * UPD * WX * 1.9   # 137 m of letters, seen about 59 degrees off their face (drawn 1.9x: at true size nine letters merged into one block)
-    yb, yt = U(480 - VE, d), U(480 + 13.7 * 1.6 - VE, d)
+    """(user 2026-12-13: "make them read better") in their own colors through the page's data-lm paint, larger than life so they read: nine separate white letters, and the
+    observatory as a white building with its big middle dome and two small ones in green copper"""
+    out = []; OBS.clear(); lmk = lambda col, d: '<path data-keep="1" data-lm="%s" d="%s"/>' % (col, d)
+    box_ = lambda x, y, w, h: 'M%s %sh%sv%sh-%sZ' % (f(x + shift), f(y), f(w), f(h), f(w))
+    az, d = bearing_dist(34.13410, -118.32170); xs = X(az); ws = math.degrees(137 * 0.52 / d) * ZONES[2][2] * UPD * WX * 2.6   # the letters' run, seen ~59 degrees off its face, drawn 2.6x
+    yb, yt = U(480 - VE, d), U(480 + 13.7 * 2.3 - VE, d)
     if yt > ridge_at(xs, 3) + 0.05:               # not hidden by a nearer ridge
-        for i in range(9):
-            lx = xs - ws / 2 + ws * i / 9.0; out.append('<rect data-m="SW" x="%s" y="%s" width="%s" height="%s" fill="none"/>' % (f(lx + shift), f(BASE - yt), f(ws / 9 * 0.62), f(yt - yb)))
-    az, d = bearing_dist(34.11840, -118.30040); xo = X(az); wo = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.4; gb = U(346 - VE, d); gt = U(362 - VE, d); dt = U(378 - VE, d)
+        cell = ws / 9.0; dd = ''.join(box_(xs - ws / 2 + cell * i + cell * 0.12, BASE - yt, cell * 0.66, yt - yb) for i in range(9))
+        out.append(lmk('248,246,238', dd))
+    az, d = bearing_dist(34.11840, -118.30040); xo = X(az); wo = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; gb = U(346 - VE, d); gt = gb + (U(362 - VE, d) - gb) * 2.0   # (at 3.2x wide it read as a slab)
     if gt > ridge_at(xo, 3) + 0.05:
-        out.append('<rect data-m="WC" x="%s" y="%s" width="%s" height="%s" fill="none"/>' % (f(xo - wo / 2 + shift), f(BASE - gt), f(wo), f(gt - gb)))
-        for dx_, r_ in ((0.0, 0.26), (-wo * 0.42, 0.13), (wo * 0.42, 0.13)):   # the central dome (the planetarium) and the two telescope domes
-            hgt = (dt - gt) * (1.0 if r_ > 0.1 else 0.55)
-            out.append('<path data-m="VG" d="M%s %s A%s %s 0 0 1 %s %s Z"/>' % (f(xo + dx_ - r_ + shift), f(BASE - gt), f(r_), f(max(0.05, hgt)), f(xo + dx_ + r_ + shift), f(BASE - gt)))
+        out.append(lmk('238,234,224', box_(xo - wo / 2, BASE - gt, wo, gt - gb)))
+        dm = ''
+        for dx_, r_, hk in ((0.0, wo * 0.2, 1.0), (-wo * 0.4, wo * 0.1, 0.6), (wo * 0.4, wo * 0.1, 0.6)):   # the planetarium's dome and the two telescope domes
+            dm += 'M%s %s A%s %s 0 0 1 %s %sZ' % (f(xo + dx_ - r_ + shift), f(BASE - gt + 0.01), f(r_), f(r_ * hk), f(xo + dx_ + r_ + shift), f(BASE - gt + 0.01))
+        out.append(lmk('112,150,128', dm)); OBS.append((xo, wo, gb, gt))
     return ''.join(out)
+OBS = []
 
 # ================= THE MARKUP (as New York's, so the page colors and lights it unchanged) =================
 f = lambda v: ('%.2f' % v).rstrip('0').rstrip('.')
@@ -438,7 +443,7 @@ def lights(shift):
     """THE TOWERS' OWN NIGHT LIGHTING, as each is lit on an ordinary night (they change colors for occasions; that is not followed). Shown by the page after dark."""
     out = []; CW, WARM, BLUE = '226,236,255', '255,224,170', '110,170,255'
     def occ(d, x):
-        i = max(0, min(N - 1, int(round((x - XL) / STEP)))); ks = KEYS[KEYS.index(d) + 1:]; return max([profs[k][i] for k in ks] or [-99.0])
+        i = max(0, min(N - 1, int(round((x - XL) / STEP)))); ks = KEYS[KEYS.index(d) + 1:] if d in KEYS else [k for k in KEYS if k != 'j']; return max([profs[k][i] for k in ks] or [-99.0])
     def seg(d, xa, ya, xb, yb, t, col, a):
         if min(ya, yb) < max(occ(d, xa), occ(d, xb)) + 0.2: return
         Ya, Yb = BASE - ya, BASE - yb; dx, dy = xb - xa, Yb - Ya; L_ = math.hypot(dx, dy) or 1; nx, ny = -dy / L_ * t / 2, dx / L_ * t / 2
@@ -469,6 +474,9 @@ def lights(shift):
         band(ch[4], c_ - hw_ * 0.8, c_ + hw_ * 0.8, ch[3] * 0.62, ch[3], WARM, 0.62)
         band(ch[4], c_ - hw_, c_ + hw_, ch[3], ch[2], WARM, 0.7, c_, c_)
         glow(ch[4], c_, ch[3], 0.9, 1.6, WARM, 0.2)
+    # Griffith Observatory, floodlit warm white until late (open to 10 PM): its walls and domes a soft glow on the dark hill (the sign itself is not lit at night)
+    for xo, wo, gb, gt in OBS[:1]:
+        band('h2', xo - wo / 2, xo + wo / 2, gb, gt, WARM, 0.55); glow('h2', xo, gt, wo * 0.7, (gt - gb) * 1.2, WARM, 0.25)
     return ''.join(out)
 # ---- THE HILLS IN LAYERS: the whole range in the farthest haze, then each nearer stretch of ridges drawn over it, less hazed; then the shaded slopes and canyons from the
 #      hillshade, fainter with distance; then Mt Lee's broadcast tower. (Built from ridge.json's cols: what each column of the picture sees, span by span.)
