@@ -395,7 +395,7 @@ def hills_marks(shift):
     if yt > ridge_at(xs, 3) + 0.05:               # not hidden by a nearer ridge
         # THE WORD ITSELF (user 2026-12-13: "that doesnt say hollywood"): nine bars said nothing. Block letters, each about as wide as 3/4 of its height; seen from here the
         # sign is nearly edge-on and at true proportions the letters were slivers, so its face is drawn as if turned toward us
-        cell = hu * 0.86; ws = cell * 9; x0 = xs - ws / 2; dd = ''.join(glyph(ch, x0 + cell * i + cell * 0.1, BASE - yt, cell * 0.76, hu) for i, ch in enumerate('HOLLYWOOD'))
+        cell = hu * 0.86; ws = cell * 9; x0 = xs - ws / 2; dd = ''.join(glyph(ch, x0 + shift + cell * i + cell * 0.1, BASE - yt, cell * 0.76, hu) for i, ch in enumerate('HOLLYWOOD'))
         out.append(lmk('248,246,238', dd).replace('<path ', '<path fill-rule="evenodd" '))
     az, d = bearing_dist(34.11840, -118.30040); xo = X(az); wo_ = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; xo = max(xo, (SIGN[0] if SIGN else -99) + 0.35 + wo_ / 2); wo = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; gb = U(346 - VE, d); gt = gb + (U(362 - VE, d) - gb) * 2.0   # (at 3.2x wide it read as a slab)
     if gt > ridge_at(xo, 3) + 0.05:
