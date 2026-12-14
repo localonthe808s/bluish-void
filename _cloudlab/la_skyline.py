@@ -390,7 +390,7 @@ def hills_marks(shift):
     out = []; OBS.clear(); SIGN.clear(); lmk = lambda col, d: '<path data-keep="1" data-lc="%s" d="%s"/>' % (col, d)
     box_ = lambda x, y, w, h: 'M%s %sh%sv%sh-%sZ' % (f(x + shift), f(y), f(w), f(h), f(w))
     az, d = bearing_dist(34.13410, -118.32170); xs = X(az)
-    hu = U(480 + 13.7 * 2.6 - VE, d) - U(480 - VE, d); yt = U(468 - VE, d); yb = yt - hu   # hung on the slope below the summit (at its true height, drawn this tall, its tops reached the sky)
+    hu = U(480 + 13.7 * 1.95 - VE, d) - U(480 - VE, d); yt = U(468 - VE, d); yb = yt - hu   # (2.6x read as oversized, user 2026-12-13: a quarter smaller)   # hung on the slope below the summit (at its true height, drawn this tall, its tops reached the sky)
     ws_ = hu * 0.86 * 9; SIGN[:] = [xs + ws_ / 2]   # its right end: the observatory, a degree to the right and nearer, steps clear of it (both drawn larger than life, its domes covered the LY)
     rt = min(ridge_at(xs + dx_) for dx_ in (-ws_ / 2, -ws_ / 4, 0, ws_ / 4, ws_ / 2)) - 0.15
     if yt > rt: yt = rt; yb = yt - hu              # and the letters' tops stay under the ridge (lowered, never squeezed)
@@ -437,6 +437,7 @@ def hills_marks(shift):
             pts.append((x_ + shift, BASE - (gb + hgt - H * 0.08)))
         dd = 'M%s %s L' % (f(xa + shift), f(BASE - gb + 1.2)) + ' L'.join('%s %s' % (f(px), f(py)) for px, py in pts) + ' L%s %sZ' % (f(xb + shift), f(BASE - gb + 1.2))
         out.append('<path data-depth="h2" d="%s" fill="rgba(12,15,25,.96)"/>' % dd)
+        out.append('<path data-keep="1" d="%s" fill="rgba(10,14,30,0.15)"/>' % dd)   # in the hillside's shade there: in the plain hill color it showed as a paler block
         OBS.append((xo, wo, gb, gt))
     return ''.join(out)
 OBS = []; SIGN = []
