@@ -581,6 +581,9 @@ def hills(shift):
     az, d = bearing_dist(34.13470, -118.32140); xt = X(az); yb = ridge_at(xt); ht = U(45, d) * 1.6
     out.append('<path data-depth="h2" d="M%s %s L%s %s L%s %s L%s %s Z M%s %s h%s v0.08 h-%sZ"/>' % (f(xt - 0.09 + shift), f(BASE - yb), f(xt - 0.03 + shift), f(BASE - yb - ht), f(xt + 0.03 + shift), f(BASE - yb - ht),
                f(xt + 0.09 + shift), f(BASE - yb), f(xt - 0.18 + shift), f(BASE - yb - ht * 0.55), f(0.36), f(0.36)))
+    # its red aviation light at the tip, after dark (user 2026-12-13: "yes add the red light"), a soft red halo around it
+    out.append('<ellipse data-nlg="255,60,50,0.35" cx="%s" cy="%s" rx="0.32" ry="0.32" fill="none"/>' % (f(xt + shift), f(BASE - yb - ht - 0.04)))
+    out.append('<ellipse data-nl="255,60,50,1" cx="%s" cy="%s" rx="0.1" ry="0.1" fill="none"/>' % (f(xt + shift), f(BASE - yb - ht - 0.04)))
     return ''.join(out)
 def panel(shift): return (hills(shift) + hills_marks(shift) + path('0', shift) + facades('0', shift) + path('1', shift) + facades('1', shift) + path('2', shift) + facades('2', shift)
                           + path('3', shift) + facades('3', shift) + palms(shift) + extras(shift) + lights(shift))
