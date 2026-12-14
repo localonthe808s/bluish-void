@@ -418,6 +418,16 @@ def hills_marks(shift):
             x_ = L_ + W_ * cx_; rr = W_ * r_; dm += 'M%s %s A%s %s 0 0 1 %s %sZ' % (f(x_ - rr + shift), f(Y(ft) + 0.01), f(rr), f(rr * hk), f(x_ + rr + shift), f(Y(ft) + 0.01))
         out.append(lmk('112,150,128', dm))
         out.append(lmk('84,116,98', 'M%s %s A%s %s 0 0 1 %s %s L%s %sZ' % (f(xo + shift), f(Y(1.0) - W_ * 0.19 * 1.25 + 0.01), f(W_ * 0.19), f(W_ * 0.19 * 1.25), f(xo + W_ * 0.19 + shift), f(Y(1.0) + 0.01), f(xo + shift), f(Y(1.0) + 0.01))))   # the big dome's shaded half (east, away from the afternoon sun)
+        # ITS FOOT IS HIDDEN (user 2026-12-13: "is it entirely flat from that view? theres not obscurities to the view of the foundation?"): seen from below and eight miles off, the
+        # spur's own shoulder and its pines and brush cover the base; the walls and domes rise out of them. A rounded line of hillside and treetops in the hill's color
+        tr_ = random.Random(1935); pts = []; xa, xb = L_ - 0.45, L_ + W_ + 0.45; n_ = 46
+        tufts = [(L_ + W_ * u, W_ * tr_.uniform(0.05, 0.09), H * tr_.uniform(0.16, 0.34)) for u in (-0.06, 0.04, 0.17, 0.26, 0.36, 0.63, 0.74, 0.85, 0.95, 1.05)]
+        for i in range(n_ + 1):
+            x_ = xa + (xb - xa) * i / n_; edge = min(1.0, (x_ - xa) / 0.4, (xb - x_) / 0.4)
+            hgt = H * (0.13 + 0.05 * math.sin(i * 1.7)) * max(0.0, edge) + max([th * math.exp(-((x_ - tx) / tw) ** 2) for tx, tw, th in tufts])
+            pts.append((x_ + shift, BASE - (gb + hgt - H * 0.08)))
+        dd = 'M%s %s L' % (f(xa + shift), f(BASE - gb + 1.2)) + ' L'.join('%s %s' % (f(px), f(py)) for px, py in pts) + ' L%s %sZ' % (f(xb + shift), f(BASE - gb + 1.2))
+        out.append('<path data-depth="h2" d="%s" fill="rgba(12,15,25,.96)"/>' % dd)
         OBS.append((xo, wo, gb, gt))
     return ''.join(out)
 OBS = []; SIGN = []
@@ -519,7 +529,8 @@ def lights(shift):
         H = gt - gb; L_ = xo - wo / 2   # the walls lit piece by piece, the colonnades' openings and the windows left dark (one lit rectangle hid the building)
         for a_, b_, fb, ft in ((0.30, 0.41, 0, 0.92), (0.58, 0.70, 0, 0.92), (0.41, 0.58, 0.72, 0.92), (0.41, 0.58, 0, 0.16), (0.08, 0.30, 0.46, 0.62), (0.70, 0.92, 0.46, 0.62),
                                (0.08, 0.30, 0, 0.1), (0.70, 0.92, 0, 0.1), (0.0, 0.03, 0, 0.8), (0.09, 0.12, 0, 0.8), (0.88, 0.91, 0, 0.8), (0.97, 1.0, 0, 0.8), (0.0, 0.12, 0.6, 0.8), (0.88, 1.0, 0.6, 0.8)):
-            band('h2', L_ + wo * a_, L_ + wo * b_, gb + H * fb, gb + H * ft, WARM, 0.62)
+            fb = max(fb, 0.3)                          # the lit walls start above the brush and trees that hide the foot (lights draw over everything)
+            if ft > fb: band('h2', L_ + wo * a_, L_ + wo * b_, gb + H * fb, gb + H * ft, WARM, 0.62)
         glow('h2', xo, gt + wo * 0.12, wo * 0.3, wo * 0.2, WARM, 0.18)
     return ''.join(out)
 # ---- THE HILLS IN LAYERS: the whole range in the farthest haze, then each nearer stretch of ridges drawn over it, less hazed; then the shaded slopes and canyons from the
