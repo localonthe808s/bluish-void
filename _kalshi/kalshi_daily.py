@@ -2970,6 +2970,30 @@ def withheld(rows, ps, leg='lock'):
     return dict(b, why='against') if gate_leg(b, rows, ps, leg).endswith('-against') else b
 
 
+# THE FAVORITE WE AGREE WITH, ON PAPER (2026-12-14, user: "yes set it up", after the noon-high review). On the bake trail
+# 09-07..12-13, one bet a day at the first chance 8 AM-1 PM -- the market's favorite at 50-75c, only when it is also OUR
+# pick -- won 77% on 73 days, +0.23 per $1 +- 0.08, every month positive; at each single hour +0.19..+0.21, at nearby prices
+# +0.19..+0.33; the same bet when we disagree lost 0.12, and the favorite with no model made +0.10. It rides Kalshi's
+# favorite-longshot lean (cheap ranges overpriced, favorites under) where our model agrees. Eight rules were tried on that
+# sample, so it is recorded FORWARD here, on paper, before any money: written once a day into the entry as `fav`, graded at
+# settlement by report.py as its own leg, its court printed each run (edge_court on 'fav'). It never names a bet.
+FAV_H0, FAV_H1, FAV_LO, FAV_HI = 8, 13, 0.50, 0.75
+
+
+def fav_bet(rows, ps):
+    """the market's favorite, if it is also our pick and its live ask is 50-75c: a paper YES at that ask"""
+    mk = [(_mkt_p(r), i) for i, r in enumerate(rows) if _mkt_p(r) is not None]
+    op = our_pick(rows, ps)
+    if len(mk) < 2 or not op:
+        return None
+    i = max(mk)[1]; r = rows[i]; a = r.get('ask')
+    if r['label'] != op or a is None or not (FAV_LO <= float(a) < FAV_HI) or not (r.get('ysize') or 0):
+        return None
+    a = float(a)
+    return {'dir': 'for', 'label': r['label'], 'price': a, 'q': round(float(ps[i]), 4) if ps[i] is not None else None,
+            'fee': fee_of(a), 'mkt': r.get('mid')}
+
+
 def best_bet(rows, ps, leg='lock'):
     """The bet to name, or None: see the edge court and picks_agree."""
     return shadow_bet(rows, ps) if bet_allowed(rows, ps, leg) else None
@@ -4329,7 +4353,7 @@ def _run_market(cfg, ticker_cache=TICKER_CACHE):
             _TWC_DEAD.update(_td)
     except Exception:
         pass
-    for _leg, _ag, _dis in (('lock', False, None), ('lock-against', True, None), ('lock-disagree', False, True), ('eve', False, None), ('eve-against', True, None)):
+    for _leg, _ag, _dis in (('lock', False, None), ('lock-against', True, None), ('lock-disagree', False, True), ('eve', False, None), ('eve-against', True, None), ('fav', False, None)):
         EDGE_GATE[(cfg['key'], _leg)] = edge_court(_h0, _leg.split('-')[0], _ag, _dis)
         _g = EDGE_GATE[(cfg['key'], _leg)]
         print('%s edge court, %s: %s -- %d graded bets, %d won, return %s per $1 (needs %d and at least %s)'
@@ -5374,6 +5398,15 @@ def _run_market(cfg, ticker_cache=TICKER_CACHE):
             print('%s LOCKED %s (as of %s): %s (%.0f%%), market %s (%.0f%%)'
                   % (cfg['key'], tkey, L['as_of'], L['pick'], 100 * L['p'],
                      L['market_pick'], 100 * L['market_p']))
+    if cfg.get('kind') != 'low' and 'fav' not in entry and FAV_H0 <= now.hour < FAV_H1:
+        try:
+            _fb = fav_bet(rows, ps)
+        except Exception as _e:
+            _fb = None; print('%s fav paper bet: %s' % (cfg['key'], _e))
+        if _fb:
+            entry['fav'] = {'at': now.strftime('%Y-%m-%dT%H:%M') + ' ' + cfg.get('tzlabel', 'ET'), 'pick': _fb['label'],
+                            'market_pick': _fb['label'], 'shadow': _fb}
+            print('%s PAPER fav %s: YES %s at %.2f (ours %s, market %s)' % (cfg['key'], tkey, _fb['label'], _fb['price'], _fb['q'], _fb['mkt']))
     if 'final' not in entry and now.hour >= FINAL_HOUR:
         F = make_lock(FINAL_HOUR)
         if F:

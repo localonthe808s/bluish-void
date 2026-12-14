@@ -35,8 +35,8 @@ MARKETS = [
     ('ny_low',   'kalshi_low_ny.json',  'New York low',   'low',  'New York'),
 ]
 # the leg a bet is made on: a high at the noon lock, a low the evening before
-BET_LEGS = {'high': ('lock', 'eve'), 'low': ('eve', 'lock')}
-LEG_NAME = {('high', 'lock'): 'noon', ('high', 'eve'): 'evening before',
+BET_LEGS = {'high': ('lock', 'eve', 'fav'), 'low': ('eve', 'lock')}   # fav: the paper favorite-we-agree-with bet (kalshi_daily.fav_bet, 2026-12-14)
+LEG_NAME = {('high', 'lock'): 'noon', ('high', 'eve'): 'evening before', ('high', 'fav'): 'favorite we agree with, 8 AM to 1 PM (paper)',
             ('low', 'lock'): '8 AM', ('low', 'eve'): 'evening before'}
 
 
