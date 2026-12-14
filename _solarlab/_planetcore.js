@@ -1571,10 +1571,10 @@
             /* the penumbra, then the umbra */
             '<path d="M '+EX+' '+(EY - ER)+' L 280 '+(EY - ER - 13)+' L 280 '+(EY + ER + 13)+' L '+EX+' '+(EY + ER)+' Z" fill="rgba(0,0,0,.22)"/>'+
             '<path d="M '+EX+' '+(EY - ER)+' L 280 '+(EY - uw(280)).toFixed(1)+' L 280 '+(EY + uw(280)).toFixed(1)+' L '+EX+' '+(EY + ER)+' Z" fill="url(#umb-'+_lid+')"/>'+
-            '<text x="192" y="'+(EY + 1.8)+'" text-anchor="middle" font-size="4.6" font-style="italic" fill="rgba(255,255,255,.42)" style="fill:rgba(255,255,255,.42);">Earth’s shadow</text>'+
+            '<text x="192" y="'+(EY + 1.8)+'" text-anchor="middle" font-size="4.6" font-style="italic" fill="rgba(255,255,255,.42)" style="fill:rgba(255,255,255,.42);">Earth’s shadow (umbra)</text>'+
             bent(-1) + bent(1) + blue(-1) + blue(1) +
-            '<text x="176" y="'+(EY - ER - 6.5)+'" text-anchor="middle" font-size="4.4" fill="rgba(255,150,110,.85)" style="fill:rgba(255,150,110,.85);">red light bent in</text>'+
-            '<text x="126" y="'+(EY - ER - 7)+'" text-anchor="middle" font-size="4.4" fill="rgba(150,195,255,.85)" style="fill:rgba(150,195,255,.85);">blue scattered</text>'+
+            '<text x="201" y="'+(EY - ER - 6.5)+'" text-anchor="middle" font-size="4.4" fill="rgba(255,150,110,.85)" style="fill:rgba(255,150,110,.85);">the red left over bends into the shadow</text>'+
+            '<text x="119" y="'+(EY - ER - 7)+'" text-anchor="middle" font-size="4.4" fill="rgba(150,195,255,.85)" style="fill:rgba(150,195,255,.85);">Earth’s air scatters the blue</text>'+
             _ph(window._IMG_SUN, 22, EY, 14, window._SUN_FILL, 'sun-'+_lid)+
             '<circle cx="22" cy="'+EY+'" r="14" fill="none" stroke="rgba(255,190,90,.35)" stroke-width="1"/>'+
             '<text x="22" y="62" text-anchor="middle" font-size="7" fill="rgba(255,255,255,.7)" style="fill:rgba(255,255,255,.7);">Sun</text>'+
