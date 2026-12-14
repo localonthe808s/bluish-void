@@ -385,7 +385,7 @@ def glyph(ch, x, y, w, h):
 def hills_marks(shift):
     """(user 2026-12-13: "make them read better") in their own colors through the page's data-lm paint, larger than life so they read: nine separate white letters, and the
     observatory as a white building with its big middle dome and two small ones in green copper"""
-    out = []; OBS.clear(); SIGN.clear(); lmk = lambda col, d: '<path data-keep="1" data-lm="%s" d="%s"/>' % (col, d)
+    out = []; OBS.clear(); SIGN.clear(); lmk = lambda col, d: '<path data-keep="1" data-lc="%s" d="%s"/>' % (col, d)
     box_ = lambda x, y, w, h: 'M%s %sh%sv%sh-%sZ' % (f(x + shift), f(y), f(w), f(h), f(w))
     az, d = bearing_dist(34.13410, -118.32170); xs = X(az)
     hu = U(480 + 13.7 * 2.6 - VE, d) - U(480 - VE, d); yt = U(468 - VE, d); yb = yt - hu   # hung on the slope below the summit (at its true height, drawn this tall, its tops reached the sky)
@@ -397,6 +397,13 @@ def hills_marks(shift):
         # sign is nearly edge-on and at true proportions the letters were slivers, so its face is drawn as if turned toward us
         cell = hu * 0.86; ws = cell * 9; x0 = xs - ws / 2; dd = ''.join(glyph(ch, x0 + shift + cell * i + cell * 0.1, BASE - yt, cell * 0.76, hu) for i, ch in enumerate('HOLLYWOOD'))
         out.append(lmk('248,246,238', dd).replace('<path ', '<path fill-rule="evenodd" '))
+        # LIT AT NIGHT (user 2026-12-13, with a night photo: "the hollywood sign is lit at night"): floodlights at the letters' feet light them white, brightest low; a row of warm
+        # lamps along the base, and their light spilling onto the brush beneath
+        out.append('<path data-keep="1" data-nl="250,246,236,0.92" fill-rule="evenodd" d="%s"/>' % dd)
+        for i in range(9):
+            lx_ = x0 + shift + cell * i + cell * 0.48
+            out.append('<ellipse data-nlg="255,214,150,0.55" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (f(lx_), f(BASE - yb + 0.04), f(cell * 0.42), f(hu * 0.16)))
+        out.append('<ellipse data-nlg="255,220,170,0.22" cx="%s" cy="%s" rx="%s" ry="%s" fill="none"/>' % (f(xs + shift), f(BASE - yb + hu * 0.25), f(ws * 0.58), f(hu * 0.55)))
     az, d = bearing_dist(34.11840, -118.30040); xo = X(az); wo_ = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; xo = max(xo, (SIGN[0] if SIGN else -99) + 0.35 + wo_ / 2); wo = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; gb = U(346 - VE, d); gt = gb + (U(362 - VE, d) - gb) * 2.0   # (at 3.2x wide it read as a slab)
     if gt > ridge_at(xo, 3) + 0.05:
         # GRIFFITH OBSERVATORY FROM THE SOUTH (user 2026-12-13: "add details to this white block"): the Art Deco building as it stands. A taller central block on a drum under the
