@@ -2869,7 +2869,19 @@ def against_pick(b, pick):
     return (b.get('dir') == 'against') == (b['label'] == pick)
 
 
-def edge_court(history, leg='lock', against=None):
+# THE NOON BET ON A DISAGREEING DAY, ITS OWN COURT (2026-12-14, user: "focus on whats working with the noon high"). picks_agree
+# (10-07) blocked every high bet on a day our top range was not the market's, on 7 such noon bets that had won 2. Its own shadow
+# record since then turned the other way: 12 noon bets with our pick on disagreeing days, 9 won, +0.69 per $1 +- 0.28 (October
+# 11 of 12; one since, lost). So for the NOON leg a disagreeing day is no longer a flat no: its bets answer to `lock-disagree`,
+# a court of their own under the same rule as every other (20 graded, return at least its margin) -- 19 graded, 11 won, +0.43
+# +- 0.28 on 12-14, so it opens only when the next one is graded and the record still holds, and shuts again when it slips.
+# The evening leg keeps the flat rule: on its disagreeing days it is 30 graded, 13 won, -0.02. Bets against our pick, any day,
+# keep their own court. A disagreeing day is one whose block's pick is not its market_pick, or a shadow marked why='disagree'.
+def disagree_day(blk, b):
+    return (isinstance(b, dict) and b.get('why') == 'disagree') or bool(blk.get('market_pick') and blk.get('pick') and blk['market_pick'] != blk['pick'])
+
+
+def edge_court(history, leg='lock', against=None, disagree=None):
     rows = []
     for h in sorted((x for x in (history or []) if not x.get('backtest') and x.get('actual_bracket') is not None),
                     key=lambda x: x['date']):
@@ -2877,7 +2889,10 @@ def edge_court(history, leg='lock', against=None):
         b = blk.get('bet') or blk.get('shadow')
         if not isinstance(b, dict) or b.get('price') is None or not b.get('label'):
             continue
-        if b.get('why') == 'disagree':          # withheld by picks_agree, not by this court: not its evidence
+        if disagree is None:
+            if b.get('why') == 'disagree':      # withheld by picks_agree, not by this court: not its evidence
+                continue
+        elif disagree_day(blk, b) != disagree:
             continue
         if against is not None and against_pick(b, blk.get('pick')) != against:
             continue
@@ -2887,7 +2902,7 @@ def edge_court(history, leg='lock', against=None):
         rows.append((h['date'], price, ((1.0 - price) if won else -price) - fee, bool(won)))
     rows = rows[-EDGE_WINDOW:]
     n = len(rows)
-    out = {'open': False, 'leg': leg + ('-against' if against else ''), 'n': n, 'won': sum(1 for r in rows if r[3]),
+    out = {'open': False, 'leg': leg + ('-against' if against else '') + ('-disagree' if disagree else ''), 'n': n, 'won': sum(1 for r in rows if r[3]),
            'ret': None, 'se': None, 'need_n': EDGE_MIN_N, 'window': EDGE_WINDOW}
     if n:
         stake = sum(r[1] for r in rows)
@@ -2935,7 +2950,11 @@ def gate_leg(b, rows, ps, leg='lock'):
 
 def bet_allowed(rows, ps, leg='lock', b=None):
     if not picks_agree(rows, ps):
-        return False
+        if leg != 'lock':                        # the evening leg keeps the flat rule
+            return False
+        if b is None:
+            b = shadow_bet(rows, ps)             # the noon bet with our pick answers to its own court (see disagree_day)
+        return bool(b) and not gate_leg(b, rows, ps, leg).endswith('-against') and gate_open('lock-disagree')
     if b is None:
         b = shadow_bet(rows, ps)
     return gate_open(gate_leg(b, rows, ps, leg)) if b else gate_open(leg)
@@ -4310,8 +4329,8 @@ def _run_market(cfg, ticker_cache=TICKER_CACHE):
             _TWC_DEAD.update(_td)
     except Exception:
         pass
-    for _leg, _ag in (('lock', False), ('lock-against', True), ('eve', False), ('eve-against', True)):
-        EDGE_GATE[(cfg['key'], _leg)] = edge_court(_h0, _leg.split('-')[0], _ag)
+    for _leg, _ag, _dis in (('lock', False, None), ('lock-against', True, None), ('lock-disagree', False, True), ('eve', False, None), ('eve-against', True, None)):
+        EDGE_GATE[(cfg['key'], _leg)] = edge_court(_h0, _leg.split('-')[0], _ag, _dis)
         _g = EDGE_GATE[(cfg['key'], _leg)]
         print('%s edge court, %s: %s -- %d graded bets, %d won, return %s per $1 (needs %d and at least %s)'
               % (cfg['key'], _leg, 'OPEN' if _g['open'] else 'closed, no bet is named', _g['n'], _g['won'],
