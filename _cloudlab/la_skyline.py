@@ -399,11 +399,26 @@ def hills_marks(shift):
         out.append(lmk('248,246,238', dd).replace('<path ', '<path fill-rule="evenodd" '))
     az, d = bearing_dist(34.11840, -118.30040); xo = X(az); wo_ = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; xo = max(xo, (SIGN[0] if SIGN else -99) + 0.35 + wo_ / 2); wo = math.degrees(60.0 / d) * ZONES[2][2] * UPD * WX * 2.2; gb = U(346 - VE, d); gt = gb + (U(362 - VE, d) - gb) * 2.0   # (at 3.2x wide it read as a slab)
     if gt > ridge_at(xo, 3) + 0.05:
-        out.append(lmk('238,234,224', box_(xo - wo / 2, BASE - gt, wo, gt - gb)))
+        # GRIFFITH OBSERVATORY FROM THE SOUTH (user 2026-12-13: "add details to this white block"): the Art Deco building as it stands. A taller central block on a drum under the
+        # planetarium's big copper dome; lower wings either side, their colonnades a row of shadowed openings; at each end a tower under a small telescope dome; tall windows
+        # in the central block, a cornice along every roof
+        H = gt - gb; L_ = xo - wo / 2; W_ = wo; Y = lambda fr: BASE - (gb + H * fr)    # fr: a fraction of the building's height, up from its foot
+        def bx(a, b, fb, ft): return box_(L_ + W_ * a, Y(ft), W_ * (b - a), Y(fb) - Y(ft))
+        walls = bx(0.30, 0.70, 0, 0.92) + bx(0.08, 0.92, 0, 0.62) + bx(0.0, 0.12, 0, 0.80) + bx(0.88, 1.0, 0, 0.80) + bx(0.33, 0.67, 0.92, 1.0)   # center, wings, end towers, the drum
+        out.append(lmk('238,234,224', walls))
+        sh_ = ''                                       # what is in shadow: the colonnades' openings, the central windows, the line under each cornice
+        for i in range(5): a = 0.135 + i * 0.033; sh_ += bx(a, a + 0.018, 0.1, 0.46)            # west colonnade
+        for i in range(5): a = 0.715 + i * 0.033; sh_ += bx(a, a + 0.018, 0.1, 0.46)            # east colonnade
+        for a in (0.41, 0.475, 0.54): sh_ += bx(a, a + 0.04, 0.16, 0.72)                          # the central block's tall windows
+        sh_ += bx(0.30, 0.70, 0.86, 0.885) + bx(0.08, 0.30, 0.565, 0.585) + bx(0.70, 0.92, 0.565, 0.585) + bx(0.0, 0.12, 0.74, 0.76) + bx(0.88, 1.0, 0.74, 0.76)   # under the cornices
+        sh_ += bx(0.03, 0.09, 0.12, 0.6) + bx(0.91, 0.97, 0.12, 0.6)                              # the towers' tall slots
+        out.append(lmk('132,130,124', sh_))
         dm = ''
-        for dx_, r_, hk in ((0.0, wo * 0.2, 1.0), (-wo * 0.4, wo * 0.1, 0.6), (wo * 0.4, wo * 0.1, 0.6)):   # the planetarium's dome and the two telescope domes
-            dm += 'M%s %s A%s %s 0 0 1 %s %sZ' % (f(xo + dx_ - r_ + shift), f(BASE - gt + 0.01), f(r_), f(r_ * hk), f(xo + dx_ + r_ + shift), f(BASE - gt + 0.01))
-        out.append(lmk('112,150,128', dm)); OBS.append((xo, wo, gb, gt))
+        for cx_, r_, hk, ft in ((0.5, 0.19, 1.25, 1.0), (0.06, 0.055, 0.9, 0.80), (0.94, 0.055, 0.9, 0.80)):   # the planetarium's dome on its drum, the two telescope domes on the towers
+            x_ = L_ + W_ * cx_; rr = W_ * r_; dm += 'M%s %s A%s %s 0 0 1 %s %sZ' % (f(x_ - rr + shift), f(Y(ft) + 0.01), f(rr), f(rr * hk), f(x_ + rr + shift), f(Y(ft) + 0.01))
+        out.append(lmk('112,150,128', dm))
+        out.append(lmk('84,116,98', 'M%s %s A%s %s 0 0 1 %s %s L%s %sZ' % (f(xo + shift), f(Y(1.0) - W_ * 0.19 * 1.25 + 0.01), f(W_ * 0.19), f(W_ * 0.19 * 1.25), f(xo + W_ * 0.19 + shift), f(Y(1.0) + 0.01), f(xo + shift), f(Y(1.0) + 0.01))))   # the big dome's shaded half (east, away from the afternoon sun)
+        OBS.append((xo, wo, gb, gt))
     return ''.join(out)
 OBS = []; SIGN = []
 
@@ -501,7 +516,11 @@ def lights(shift):
         glow(ch[4], c_, ch[3], 0.9, 1.6, WARM, 0.2)
     # Griffith Observatory, floodlit warm white until late (open to 10 PM): its walls and domes a soft glow on the dark hill (the sign itself is not lit at night)
     for xo, wo, gb, gt in OBS[:1]:
-        band('h2', xo - wo / 2, xo + wo / 2, gb, gt, WARM, 0.55); glow('h2', xo, gt, wo * 0.7, (gt - gb) * 1.2, WARM, 0.25)
+        H = gt - gb; L_ = xo - wo / 2   # the walls lit piece by piece, the colonnades' openings and the windows left dark (one lit rectangle hid the building)
+        for a_, b_, fb, ft in ((0.30, 0.41, 0, 0.92), (0.58, 0.70, 0, 0.92), (0.41, 0.58, 0.72, 0.92), (0.41, 0.58, 0, 0.16), (0.08, 0.30, 0.46, 0.62), (0.70, 0.92, 0.46, 0.62),
+                               (0.08, 0.30, 0, 0.1), (0.70, 0.92, 0, 0.1), (0.0, 0.03, 0, 0.8), (0.09, 0.12, 0, 0.8), (0.88, 0.91, 0, 0.8), (0.97, 1.0, 0, 0.8), (0.0, 0.12, 0.6, 0.8), (0.88, 1.0, 0.6, 0.8)):
+            band('h2', L_ + wo * a_, L_ + wo * b_, gb + H * fb, gb + H * ft, WARM, 0.62)
+        glow('h2', xo, gt + wo * 0.12, wo * 0.3, wo * 0.2, WARM, 0.18)
     return ''.join(out)
 # ---- THE HILLS IN LAYERS: the whole range in the farthest haze, then each nearer stretch of ridges drawn over it, less hazed; then the shaded slopes and canyons from the
 #      hillshade, fainter with distance; then Mt Lee's broadcast tower. (Built from ridge.json's cols: what each column of the picture sees, span by span.)
