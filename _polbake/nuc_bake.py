@@ -28,6 +28,54 @@ LM = 'https://gems.lm.doe.gov/arcgis/rest/services/Site_Features/MapServer/11/qu
 # North Korea, Punggye-ri (41.28 N, 129.08 E): yields from seismic estimates, which differ widely between agencies
 NK = [('20061009', 0.5, 2, 'FIRST TEST'), ('20090525', 2, 5.4, 'SECOND TEST'), ('20130212', 6, 16, 'THIRD TEST'),
       ('20160106', 7, 16, 'FOURTH TEST'), ('20160909', 10, 25, 'FIFTH TEST'), ('20170903', 70, 280, 'SIXTH TEST')]
+# DOWNWIND (user 2026-12-13: "fallout shouldnt be dots, make a radius or county drawing like weather uses"): the areas the Radiation Exposure
+# Compensation Act names as downwind of the Nevada tests (and Trinity), as the Justice Department lists them after Public Law 119-21 (July 4, 2025):
+# all of Idaho, New Mexico and Utah; in Arizona Apache, Coconino, Gila, Mohave, Navajo, Yavapai; in Nevada Eureka, Lander, Lincoln, Nye, White Pine,
+# and Clark County townships 13-16 S, ranges 63-71 E (drawn as an approximate block). Shapes: US Census counties via us-atlas (public domain).
+ATLAS = 'https://cdn.jsdelivr.net/npm/us-atlas@3/counties-10m.json'
+DW_STATES = {'16': 'Idaho', '35': 'New Mexico', '49': 'Utah'}
+DW_COUNTIES = {'04001': 'Apache County, AZ', '04005': 'Coconino County, AZ', '04007': 'Gila County, AZ', '04015': 'Mohave County, AZ', '04017': 'Navajo County, AZ', '04025': 'Yavapai County, AZ',
+               '32011': 'Eureka County, NV', '32015': 'Lander County, NV', '32017': 'Lincoln County, NV', '32023': 'Nye County, NV', '32033': 'White Pine County, NV'}
+# Mount Diablo meridian survey: T13S-T16S lie 72-96 miles south of the base line (37.8817 N), R63E-R71E 372-426 miles east of the meridian (121.9131 W)
+CLARK_BLOCK = [[36.84, -115.22], [36.84, -114.24], [36.49, -114.24], [36.49, -115.22]]
+
+def topo_rings(j, geom):
+    tr = j['transform']; sx, sy = tr['scale']; tx, ty = tr['translate']; A = j['arcs']; cache = {}
+    def arc(i):
+        if i in cache: return cache[i]
+        a = A[i if i >= 0 else ~i]; x = y = 0; pts = []
+        for dx, dy in a: x += dx; y += dy; pts.append((round(y * sy + ty, 4), round(x * sx + tx, 4)))
+        if i < 0: pts = pts[::-1]
+        cache[i] = pts; return pts
+    def ring(ids):
+        out = []
+        for i in ids: seg = arc(i); out.extend(seg if not out else seg[1:])
+        return out
+    polys = geom['arcs'] if geom['type'] == 'MultiPolygon' else [geom['arcs']]
+    return [ring(p[0]) for p in polys]   # outer rings (holes do not matter at this scale)
+
+def simplify(pts, tol=0.01):
+    if len(pts) < 4: return pts
+    def rdp(a, b):
+        (ya, xa), (yb, xb) = pts[a], pts[b]; dx, dy = xb - xa, yb - ya; L = (dx * dx + dy * dy) ** .5 or 1e-12; best, bi = 0, -1
+        for i in range(a + 1, b):
+            y, x = pts[i]; d = abs(dy * x - dx * y + xb * ya - yb * xa) / L
+            if d > best: best, bi = d, i
+        return rdp(a, bi)[:-1] + rdp(bi, b) if best > tol else [pts[a], pts[b]]
+    if pts[0] == pts[-1]:   # a closed ring: its ends coincide, so split it at the point farthest from them
+        y0, x0 = pts[0]; far = max(range(len(pts)), key=lambda i: (pts[i][0] - y0) ** 2 + (pts[i][1] - x0) ** 2)
+        return rdp(0, far)[:-1] + rdp(far, len(pts) - 1)
+    return rdp(0, len(pts) - 1)
+
+def downwind():
+    j = json.loads(get(ATLAS)); D = []
+    for g in j['objects']['states']['geometries']:
+        if g['id'] in DW_STATES: D.append([DW_STATES[g['id']], 'S', [[list(p) for p in simplify(r, 0.02)] for r in topo_rings(j, g)]])
+    for g in j['objects']['counties']['geometries']:
+        if g['id'] in DW_COUNTIES: D.append([DW_COUNTIES[g['id']], 'C', [[list(p) for p in simplify(r)] for r in topo_rings(j, g)]])
+    D.append(['Part of Clark County, NV (townships 13\u201316, ranges 63\u201371)', 'P', [CLARK_BLOCK]])
+    return D
+
 SSFL = [34.2318, -118.7027, 'Santa Susana Field Laboratory, CA', 'SSFL', 0, 'https://www.energy.gov/em/etec']
 
 def num(v):
@@ -58,7 +106,8 @@ def main(out):
         S.append([round(a['latitude'], 5), round(a['longitude'], 5), a['name'], a.get('regulatoryDriver') or '', a.get('transferYear') or 0, m.group(1) if m else 'https://www.energy.gov/lm/office-legacy-management'])
     S.append(SSFL)
     os.makedirs(out, exist_ok=True); p = os.path.join(out, 'nuc_v1.json')
-    json.dump({'t': T, 's': S, 'src': src, 'n': len(T), 'noloc': nloc[0]}, open(p, 'w'), separators=(',', ':'))
-    print('wrote', p, len(T), 'tests,', len(S), 'sites,', os.path.getsize(p) // 1024, 'KB')
+    W = downwind()
+    json.dump({'t': T, 's': S, 'w': W, 'src': src, 'n': len(T), 'noloc': nloc[0]}, open(p, 'w'), separators=(',', ':'))
+    print('wrote', p, len(T), 'tests,', len(S), 'sites,', len(W), 'downwind areas,', os.path.getsize(p) // 1024, 'KB')
 
 if __name__ == '__main__': main(sys.argv[1] if len(sys.argv) > 1 else 'out')
