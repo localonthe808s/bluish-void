@@ -367,8 +367,10 @@ def glyph(ch, x, y, w, h):
     t = w * 0.26; P = lambda pts: 'M' + ' L'.join('%s %s' % (f(x + px * w), f(y + py * h)) for px, py in pts) + 'Z'
     R = lambda a, b, c, d: P([(a, b), (c, b), (c, d), (a, d)])
     tx, ty = t / w, t / h
-    if ch == 'H': return R(0, 0, tx, 1) + R(1 - tx, 0, 1, 1) + R(0, 0.5 - ty / 2, 1, 0.5 + ty / 2)
-    if ch == 'L': return R(0, 0, tx, 1) + R(0, 1 - ty, 0.92, 1)
+    # H and L as ONE outline each (user 2026-12-13: "fix the H and Ls, theyre missing white in spots"): built of overlapping bars, the word's evenodd fill (for O and D's holes)
+    # cancelled the paint where the bars crossed
+    if ch == 'H': return P([(0, 0), (tx, 0), (tx, 0.5 - ty / 2), (1 - tx, 0.5 - ty / 2), (1 - tx, 0), (1, 0), (1, 1), (1 - tx, 1), (1 - tx, 0.5 + ty / 2), (tx, 0.5 + ty / 2), (tx, 1), (0, 1)])
+    if ch == 'L': return P([(0, 0), (tx, 0), (tx, 1 - ty), (0.92, 1 - ty), (0.92, 1), (0, 1)])
     if ch == 'Y': return P([(0, 0), (tx * 1.1, 0), (0.5, 0.5), (1 - tx * 1.1, 0), (1, 0), (0.5 + tx / 2, 0.58), (0.5 + tx / 2, 1), (0.5 - tx / 2, 1), (0.5 - tx / 2, 0.58)])
     if ch == 'W': return P([(0, 0), (tx, 0), (0.26, 0.72), (0.5 - tx / 2, 0.1), (0.5 + tx / 2, 0.1), (0.74, 0.72), (1 - tx, 0), (1, 0), (0.8, 1), (0.68, 1), (0.5, 0.42), (0.32, 1), (0.2, 1)])
     def ring(cx, rx, ry, ix, iy, half=False):
