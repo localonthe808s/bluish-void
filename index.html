@@ -785,6 +785,24 @@ window._bvTileRect = function(M, ly, t){
   var K = function(z){ return z == null ? 1 : z < 6 ? .3 : z < 8 ? .6 : 1; };
   var halos = function(r, k){ return [[r * (1 + .9 * k) + 1, .11], [r * (1 + .4 * k) + .6, .26]]; };
   window._bvGlowK = K; window._bvGlowHalos = halos;
+  /* BRIGHTER, WITH A WHITE-HOT MIDDLE (user 2026-12-14: "other tabs that have dots on the map dont have the same glow too, all maps should be now", after the
+     nuclear tests' glow): the two faint halos became one cached halo image in the dot's color, about three dots wide, and a small white-hot core drawn over
+     the dot; zoomed out it still thins (K). Rings, outlines, invisible tap targets and anything bigger than a dot (r > 16 px) are left alone. */
+  var SPR = {}, norm = document.createElement('canvas').getContext('2d');
+  var rgbOf = function(col){ try { norm.fillStyle = '#000'; norm.fillStyle = col; var v = norm.fillStyle; if (v[0] === '#') { var h = parseInt(v.slice(1), 16); return (h >> 16 & 255) + ',' + (h >> 8 & 255) + ',' + (h & 255); } var m = /rgba?\(([^)]+)\)/.exec(v); return m ? m[1].split(',').slice(0, 3).join(',') : null; } catch(e){ return null; } };
+  var spr = function(col){ var c = SPR[col]; if (c !== undefined) return c; var rgb = rgbOf(col); if (!rgb){ SPR[col] = null; return null; } var n = 64; c = document.createElement('canvas'); c.width = c.height = n; var g = c.getContext('2d'), gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+    gr.addColorStop(0, 'rgba(' + rgb + ',.9)'); gr.addColorStop(.3, 'rgba(' + rgb + ',.55)'); gr.addColorStop(.6, 'rgba(' + rgb + ',.16)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); return (SPR[col] = c); };
+  var CORE = (function(){ var n = 32, c = document.createElement('canvas'); c.width = c.height = n; var g = c.getContext('2d'), gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(.45, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); return c; })();
+  var haloAt = function(ctx, x, y, r, col, k, op){ var im = spr(col); if (!im) return; var R = r * (1.3 + 1.7 * k) + 1.5; ctx.globalAlpha = Math.min(1, (op == null ? 1 : op)); ctx.drawImage(im, x - R, y - R, R * 2, R * 2); };
+  var coreAt = function(ctx, x, y, r, op){ if (r < 2.4) return; var R = r * .62; ctx.globalAlpha = Math.min(1, (op == null ? 1 : op) * .95); ctx.drawImage(CORE, x - R, y - R, R * 2, R * 2); };
+  window._bvGlowSpr = spr; window._bvGlowHalo = haloAt; window._bvGlowCore = coreAt;
+  /* NO BLACK RINGS (user 2026-12-14: "no black rings"): a glowing dot loses its dark outline (near black); a white or colored edge, which says something, stays */
+  var DK = {}, dark = function(col){ if (!col) return false; if (DK[col] !== undefined) return DK[col]; var rgb = rgbOf(col), v = rgb ? rgb.split(',').map(Number) : null; return (DK[col] = !!v && (v[0] * .3 + v[1] * .55 + v[2] * .15) < 70); };
+  window._bvGlowDark = dark;
+  try { if (window.L && L.Canvas && !L.Canvas.prototype._bvNoRing){ var fs = L.Canvas.prototype._fillStroke; L.Canvas.prototype._bvNoRing = true;
+    L.Canvas.prototype._fillStroke = function(ctx, layer){ var o = layer && layer.options;
+      if (o && layer instanceof L.CircleMarker && o.fill !== false && o.fillOpacity !== 0 && o.stroke !== false && (layer._radius || 0) <= 16 && dark(o.color)){ o.stroke = false; try { return fs.apply(this, arguments); } finally { o.stroke = true; } }
+      return fs.apply(this, arguments); }; } } catch(e){}
   /* FRONTS GLOW TOO, LEANING FORWARD (user 2026-11-13: "can pressure fronts on maps now have the same glow that dots do but have them
      glow subtly hinting at their direction forward"): the dots' two halos (11% and 26%) laid along the line in the front's color,
      the wide one shifted toward the pip side -- the side the front advances on -- and the narrow one half as far, so the light
@@ -838,14 +856,15 @@ window._bvTileRect = function(M, ly, t){
   };
   try { if (window.L && L.Canvas && !L.Canvas.prototype._bvGlow){ var up = L.Canvas.prototype._updateCircle; L.Canvas.prototype._bvGlow = true;
     L.Canvas.prototype._updateCircle = function(layer){ try { var c = this._ctx, p = layer._point, o = layer.options || {}, col = o.fillColor || o.color, r = Math.max(layer._radius || 0, 1);
-        if (c && p && col && o.fill !== false && o.fillOpacity !== 0 && o.glow !== false && !(layer._empty && layer._empty())){ var k = K(this._map ? this._map.getZoom() : null), op = o.fillOpacity == null ? 1 : Math.min(1, o.fillOpacity * 1.2);
-          c.save(); c.fillStyle = col; halos(r, k).forEach(function(h){ c.globalAlpha = h[1] * op; c.beginPath(); c.arc(p.x, p.y, h[0], 0, 6.2832); c.fill(); }); c.restore(); } } catch(e){}
+        if (c && p && col && o.fill !== false && o.fillOpacity !== 0 && o.glow !== false && r <= 16 && (o.opacity !== 0 || o.fillOpacity) && !(layer._empty && layer._empty())){ var k = K(this._map ? this._map.getZoom() : null), op = o.fillOpacity == null ? 1 : Math.min(1, o.fillOpacity * 1.2);
+          c.save(); haloAt(c, p.x, p.y, r, col, k, op); c.restore(); var out = up.apply(this, arguments); if (op >= .5){ c.save(); coreAt(c, p.x, p.y, r, op); c.restore(); } return out; } } catch(e){}
       return up.apply(this, arguments); }; } } catch(e){}
   try { if (window.L && L.SVG && !L.SVG.prototype._bvGlow){ var us = L.SVG.prototype._updateStyle; L.SVG.prototype._bvGlow = true;
     L.SVG.prototype._updateStyle = function(layer){ var out = us.apply(this, arguments);
       try { if (layer instanceof L.CircleMarker && layer._path){ var o = layer.options || {}, col = o.fillColor || o.color;
           if (col && o.fill !== false && o.fillOpacity !== 0 && o.glow !== false){ var r = Math.max(o.radius || 0, 1), a = /^#[0-9a-f]{6}$/i.test(col) ? col + '73' : col;
-            layer._path.style.filter = 'drop-shadow(0 0 ' + (r * .7 + 1.5).toFixed(1) + 'px ' + a + ')'; } else layer._path.style.filter = ''; } } catch(e){}
+            if (r <= 16 && o.stroke !== false && dark(o.color)) layer._path.setAttribute('stroke', 'none');
+            var a2 = /^#[0-9a-f]{6}$/i.test(col) ? col + 'cc' : col; layer._path.style.filter = r > 16 ? '' : 'drop-shadow(0 0 ' + (r * .5 + 1).toFixed(1) + 'px ' + a2 + ') drop-shadow(0 0 ' + (r * 1.6 + 2).toFixed(1) + 'px ' + a + ')'; } else layer._path.style.filter = ''; } } catch(e){}
       return out; }; } } catch(e){}
   /* HTML MARKER DOTS (user 2026-11-10: "make the storm centers and city markers glow too"): a marker built from HTML (a storm's
      center, a city's dot beside its name) gets the same glow on its small round colored element: a glow in the dot's own color,
@@ -859,7 +878,7 @@ window._bvTileRect = function(M, ly, t){
       if (!w || w > 24 || Math.abs(w - h) > 2 || !bg || bg === 'transparent' || /rgba\(.*,\s*0\)$/.test(bg) || parseFloat(cs.borderTopLeftRadius) < w / 2 - .5) return null;
       var m = bg.match(/rgba?\(([^)]+)\)/), c = m ? m[1].split(',').slice(0, 3).join(',') : null; if (!c) return null;
       return { c: c, r: Math.max(3, w / 2), sh: (cs.boxShadow && cs.boxShadow !== 'none') ? cs.boxShadow + ', ' : '' }; } catch(e){ return null; } };   /* a tiny city dot still shows its glow */
-  var glowWrite = function(el, g){ el.style.boxShadow = g.sh + '0 0 ' + (g.r * .9 + 1).toFixed(1) + 'px ' + (g.r * .3).toFixed(1) + 'px rgba(' + g.c + ',.42), 0 0 ' + (g.r * 1.9 + 2).toFixed(1) + 'px ' + (g.r * .5).toFixed(1) + 'px rgba(' + g.c + ',.18)'; };
+  var glowWrite = function(el, g){ el.style.boxShadow = g.sh + 'inset 0 0 ' + (g.r * .7 + .5).toFixed(1) + 'px rgba(255,255,255,.55), 0 0 ' + (g.r * .9 + 1.5).toFixed(1) + 'px ' + (g.r * .35).toFixed(1) + 'px rgba(' + g.c + ',.62), 0 0 ' + (g.r * 2.4 + 3).toFixed(1) + 'px ' + (g.r * .6).toFixed(1) + 'px rgba(' + g.c + ',.3)'; };
   var glowEl = function(el){ if (!el || el._bvGlow) return; el._bvGlow = 1; var g = glowRead(el); if (g) glowWrite(el, g); };
   window._bvGlowEl = glowEl;
   var GQ = [], gRaf = 0;
@@ -874,9 +893,9 @@ window._bvTileRect = function(M, ly, t){
   var pm = function(){ var P = window.protomapsL; if (!P || !P.CircleSymbolizer) return false; if (P.CircleSymbolizer.prototype._bvGlow) return true;
     var dr = P.CircleSymbolizer.prototype.draw; P.CircleSymbolizer.prototype._bvGlow = true;
     P.CircleSymbolizer.prototype.draw = function(ctx, geom, z, f){ try { var rad = this.radius && this.radius.get(z, f), col = this.fill && this.fill.get(z, f), op = this.opacity ? this.opacity.get(z, f) : 1;
-        if (rad && col && op !== 0){ var k = K(z); ctx.save(); ctx.fillStyle = col;
-          halos(rad, k).forEach(function(h){ ctx.globalAlpha = h[1] * (op == null ? 1 : op); ctx.beginPath(); (geom || []).forEach(function(ring){ (ring || []).forEach(function(pt){ ctx.moveTo(pt.x + h[0], pt.y); ctx.arc(pt.x, pt.y, h[0], 0, 6.2832); }); }); ctx.fill(); });
-          ctx.restore(); } } catch(e){}
+        var sc = this.stroke && this.stroke.get ? this.stroke.get(z, f) : null, w0 = this.width; if (rad && rad <= 16 && dark(sc)) this.width = { get: function(){ return 0; } };
+        try { if (rad && col && op !== 0 && rad <= 16){ var k = K(z); ctx.save(); (geom || []).forEach(function(ring){ (ring || []).forEach(function(pt){ haloAt(ctx, pt.x, pt.y, rad, col, k, op); }); }); ctx.restore();
+          var out = dr.apply(this, arguments); if ((op == null ? 1 : op) >= .5){ ctx.save(); (geom || []).forEach(function(ring){ (ring || []).forEach(function(pt){ coreAt(ctx, pt.x, pt.y, rad, op); }); }); ctx.restore(); } return out; } return dr.apply(this, arguments); } finally { this.width = w0; } } catch(e){}
       return dr.apply(this, arguments); }; return true; };
   if (!pm()){ var n = 0, t = setInterval(function(){ if (pm() || ++n > 240) clearInterval(t); }, 250); }
 })();
@@ -113294,21 +113313,22 @@ function closeAlertModal(){
       else if (sh === 't'){ g.moveTo(x, y - r * 1.25); g.lineTo(x + r * 1.15, y + r * .8); g.lineTo(x - r * 1.15, y + r * .8); g.closePath(); }
       else g.arc(x, y, r, 0, Math.PI * 2); };
     PLD.Grid = L.GridLayer.extend({ createTile: function(c){ var cv = document.createElement('canvas'), dp = Math.min(2, window.devicePixelRatio || 1); cv.width = cv.height = 256 * dp; cv.style.width = cv.style.height = '256px';
-        var g = cv.getContext('2d'); g.scale(dp, dp); var k = this.options.set, S = PLD.SETS[k], m = this._map, z = c.z, s = PLD.k(z), pad = S.glow ? 46 : 16;   /* a halo reaches past its tile */
+        var g = cv.getContext('2d'); g.scale(dp, dp); var k = this.options.set, S = PLD.SETS[k], m = this._map, z = c.z, s = PLD.k(z), pad = 46;   /* a halo reaches past its tile (every set glows since 2026-12-14) */
         var nw = m.unproject([c.x * 256 - pad, c.y * 256 - pad], z), se = m.unproject([c.x * 256 + 256 + pad, c.y * 256 + 256 + pad], z), b = L.latLngBounds(se, nw), ox = c.x * 256, oy = c.y * 256;
         /* ZOOMED OUT, CLUSTERS (same request, "readable when zoomed out"): from zoom 6 out the big sets are counted on a 14 px grid of the
            whole world (so neighbor tiles agree) and each cell draws one dot, its size the count, its color the commonest kind */
         if (z <= 6 && S.agg){ var CL = PLD.CELL, Cm = {}, b2 = L.latLngBounds(m.unproject([c.x * 256 + 256 + 40, c.y * 256 + 256 + 40], z), m.unproject([c.x * 256 - 40, c.y * 256 - 40], z));
           PLD.each(k, b2, function(r){ var lk = S.look(r); if (!lk) return; var p = m.project(S.ll(r), z), gx = Math.floor(p.x / CL), gy = Math.floor(p.y / CL), q = Cm[gx + ',' + gy] || (Cm[gx + ',' + gy] = { n: 0, x: gx, y: gy, sx: 0, sy: 0, f: {} }); q.n++; q.sx += p.x; q.sy += p.y; q.f[lk.f] = (q.f[lk.f] || 0) + 1; });
           Object.keys(Cm).forEach(function(key){ var q = Cm[key], x = q.sx / q.n - ox, y = q.sy / q.n - oy, rr = PLD.cr(q.n), col = Object.keys(q.f).sort(function(a, b){ return q.f[b] - q.f[a]; })[0];
-            if (x < -30 || y < -30 || x > 286 || y > 286) return; if (S.glow){ var R0 = rr * 2.6; g.globalAlpha = .95; g.drawImage(PLD.glowS(col, true), x - R0, y - R0, R0 * 2, R0 * 2); return; } g.globalAlpha = .85; PLD.shape(g, 'c', x, y, rr); g.fillStyle = col; g.fill(); g.lineWidth = 1; g.strokeStyle = 'rgba(8,10,16,.85)'; g.stroke(); });
+            if (x < -30 || y < -30 || x > 286 || y > 286) return; if (S.glow){ var R0 = rr * 2.6; g.globalAlpha = .95; g.drawImage(PLD.glowS(col, true), x - R0, y - R0, R0 * 2, R0 * 2); return; } if (window._bvGlowHalo){ g.save(); window._bvGlowHalo(g, x, y, rr, col, .6, .85); g.restore(); } g.globalAlpha = .85; PLD.shape(g, 'c', x, y, rr); g.fillStyle = col; g.fill(); if (window._bvGlowCore){ g.save(); window._bvGlowCore(g, x, y, rr, .85); g.restore(); } });
           return cv; }
         PLD.each(k, b, function(r){ var lk = S.look(r); if (!lk) return; var ll = S.ll(r), p = m.project(ll, z), x = p.x - ox, y = p.y - oy, rr = Math.max(1.6, lk.r * s);
           if (x < -pad || y < -pad || x > 256 + pad || y > 256 + pad) return;
+          if (!lk.glow && window._bvGlowHalo){ g.save(); window._bvGlowHalo(g, x, y, rr, lk.f, z <= 6 ? .5 : 1, (lk.a == null ? 1 : lk.a) * (lk.ring ? .6 : .9)); g.restore(); }   /* every POLLUTION dot glows like the rest of the site's (2026-12-14) */
           if (lk.glow){ var R1 = rr * (lk.glow === 2 ? 3 : 2.6); g.globalAlpha = (lk.a == null ? 1 : lk.a) * (lk.glow === 2 ? 1 : .8); g.drawImage(PLD.glowS(lk.f, lk.glow === 2), x - R1, y - R1, R1 * 2, R1 * 2); return; }
           g.globalAlpha = lk.a == null ? 1 : lk.a; PLD.shape(g, lk.sh, x, y, rr);
           if (lk.ring){ g.fillStyle = 'rgba(11,15,24,.55)'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = lk.f; g.stroke(); }
-          else { g.fillStyle = lk.f; g.fill(); g.lineWidth = lk.e ? 1.6 : 1; g.strokeStyle = lk.e || 'rgba(8,10,16,.85)'; g.stroke(); } });
+          else { g.fillStyle = lk.f; g.fill(); if (lk.e){ g.lineWidth = 1.6; g.strokeStyle = lk.e; g.stroke(); } if (lk.sh === 'c' && window._bvGlowCore){ g.save(); window._bvGlowCore(g, x, y, rr, lk.a == null ? 1 : lk.a); g.restore(); } } });
         return cv; } });
     PLD.layer = function(k, pane){ var l = PLD.L[k]; if (l) return l; GB.pane(pane, pane === 'lcPolX' ? 450 : 447); l = PLD.L[k] = new PLD.Grid({ pane: pane, set: k, tileSize: 256, minZoom: 3, maxZoom: 19, updateWhenZooming: false, keepBuffer: 1 }); return l; };
     /* the live sets: one query per view from their zoom in (EPA's own service, 2,000 rows a page; more than that in view says so) */
