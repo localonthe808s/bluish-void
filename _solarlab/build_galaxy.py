@@ -41,6 +41,12 @@ def unit(lon, lat):
     return np.array([math.cos(lat)*math.cos(lon), math.cos(lat)*math.sin(lon), math.sin(lat)])
 def eq_to_gal_xyz(ra, dec, d):
     return EQ2GAL.dot(unit(ra, dec)) * d
+def star_vel(r):
+    """HYG's heliocentric velocity (vx, vy, vz: equatorial, parsecs per year; tangential only where no radial velocity is known)
+    turned to Galactic axes, in light-years per million years"""
+    try: v = np.array([float(r['vx']), float(r['vy']), float(r['vz'])])
+    except (ValueError, KeyError): return [0, 0, 0]
+    return [round(float(c), 1) for c in EQ2GAL.dot(v) * PC_LY * 1e6]
 def gal_lb_xyz(l, b, d):
     return unit(l, b) * d
 # supergalactic: north pole at (l 47.37, b +6.32), origin at (l 137.37, b 0)
@@ -66,8 +72,9 @@ with open(os.path.join(SRC, 'hyg.csv'), newline='') as f:
         x, y, z = eq_to_gal_xyz(float(r['ra']) * 15, float(r['dec']), d) * PC_LY
         try: ci = float(r['ci'])
         except ValueError: ci = 0.6
-        stars.append([r1(x), r1(y), r1(z), round(mag, 1), round(ci, 2)])
-        if r['proper']: named.append([r['proper'], r1(x), r1(y), r1(z), round(mag, 1)])
+        vg = star_vel(r)   # WATCH THE SKY CHANGE (2026-12-14): its motion relative to the Sun, light-years per million years
+        stars.append([r1(x), r1(y), r1(z), round(mag, 1), round(ci, 2)] + vg)
+        if r['proper']: named.append([r['proper'], r1(x), r1(y), r1(z), round(mag, 1)] + vg)
 clusters = []
 for c in jload('clusters.json'):
     if c['dist50'] is None or c['N'] is None: continue
