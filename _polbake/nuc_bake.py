@@ -102,7 +102,7 @@ def main(out):
     j = json.loads(get(LM)); S = []
     for f in j['features']:
         a = f['attributes']; m = re.search(r'href="([^"]+)"', a.get('factSheet') or '') or re.search(r'href="([^"]+)"', a.get('webPage') or '')
-        if not a.get('regulatoryDriver') or a['regulatoryDriver'] == 'State Water Quality Standards': continue   # calibration pads and a geothermal plant: not nuclear contamination
+        if not a.get('regulatoryDriver') or a['regulatoryDriver'] == 'State Water Quality Standards' or 'Records Focused' in (a.get('name') or ''): continue   # (a records program pinned at LM's Grand Junction office is not a place: user 2026-12-14)   # calibration pads and a geothermal plant: not nuclear contamination
         S.append([round(a['latitude'], 5), round(a['longitude'], 5), a['name'], a.get('regulatoryDriver') or '', a.get('transferYear') or 0, m.group(1) if m else 'https://www.energy.gov/lm/office-legacy-management'])
     S.append(SSFL)
     os.makedirs(out, exist_ok=True); p = os.path.join(out, 'nuc_v1.json')
