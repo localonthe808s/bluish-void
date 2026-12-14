@@ -165,7 +165,7 @@ var FRAMES = {
   localgroup: { file:'localgroup.json', unit:'kpc', radius:1000, tab:'universe', title:'THE LOCAL GROUP',
     short:'118 galaxies, two of them giants. Andromeda is falling toward us at 70 miles a second. Whether the two giants merge in the next 10 billion years is about a coin flip; press SEE THE FUTURE for one likely path.',
     caption:'118 galaxies, two of them giants. Andromeda is falling toward us at 70 miles a second. Whether the two giants merge in the next 10 billion years is about a coin flip; press SEE THE FUTURE for one likely path.',
-    credit:'Local Volume Database, Pace 2024 (CC0) · Andromeda’s approach: HST proper motions, van der Marel+ 2012 · center of mass: Andromeda ~1.5× the Milky Way', draw: drawLocalGroup },
+    credit:'Local Volume Database, Pace 2024 (CC0) · Andromeda’s approach: HST proper motions, van der Marel+ 2012 · the future: a restricted N-body run computed in your browser (Toomre & Toomre 1972’s method; first pass ~31 kpc, van der Marel+ 2012; the LMC sinks in ~2.4 Gyr, Cautun+ 2019) · center of mass: Andromeda ~1.5× the Milky Way', draw: drawLocalGroup },
   laniakea: { file:'laniakea_cf4.json', unit:'Mpc', radius:135, tab:'universe', title:'LANIAKEA',
     short:'Every dot is a group of galaxies at a measured distance. The moving specks show which way matter is falling; the green outline, Laniakea, is our supercluster, 100,000 galaxies draining toward the Great Attractor. Newer maps suggest it may be one lobe of the even larger Shapley basin.',
     caption:'Every dot is a group of galaxies at a measured distance. The moving specks show which way matter is falling; the green outline, Laniakea, is our supercluster, 100,000 galaxies draining toward the Great Attractor. Newer maps suggest it may be one lobe of the even larger Shapley basin.',
@@ -1094,8 +1094,96 @@ function lgPlanes(d, mwC, m31){
   ms.forEach(function(g){ var r = sub([g[1], g[2], g[3]], mwC); if (Math.abs(dot3(r, bb.n)) < 20 && Math.hypot(r[0], r[1], r[2]) < 280) Bm.mem[g[0]] = 1; });
   LG_PLANES = { m31: A, mw: Bm }; return LG_PLANES; }
 /* one likely future: the M31-MW separation (fraction of today's) and its swing (rad) against Gyr ahead */
-var LG_KEYS = [[0, 1, 0], [2, .72, .03], [3.5, .36, .12], [4.5, .07, .9], [5.3, .24, 2.2], [6.1, .2, 3.0], [6.9, .06, 4.2], [7.6, 0, 5.0], [9, 0, 5.0]];
-function lgSep(t){ for (var i = 1; i < LG_KEYS.length; i++){ if (t <= LG_KEYS[i][0]){ var A = LG_KEYS[i - 1], B = LG_KEYS[i], f = (t - A[0]) / (B[0] - A[0]); f = f * f * (3 - 2 * f); return [A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f]; } } return [0, 5]; }
+var LG_KEYS = [[0, 1, 0], [2, .72, .03], [3.5, .36, .12], [4.5, .04, .9], [5.3, .24, 2.2], [6.1, .2, 3.0], [6.9, .06, 4.2], [7.6, 0, 5.0], [9, 0, 5.0]];   /* first pass ~31 kpc, van der Marel+ 2012 */
+/* SMOOTH (2026-12-14): a cubic Hermite curve through the keys with Catmull-Rom slopes, so the giants never stop dead at a key the
+   way a smoothstep between keys made them (the stars of the simulation feel this motion, so it must be continuous) */
+function lgSep(t){ var K = LG_KEYS; if (t <= 0) return [1, 0]; if (t >= 7.6) return [0, 5];
+  var i = 1; while (t > K[i][0]) i++; var A = K[i - 1], B = K[i], h = B[0] - A[0], u = (t - A[0]) / h, u2 = u * u, u3 = u2 * u;
+  var tan = function(j, c){ if (K[j][0] === 7.6) return 0; var P = K[Math.max(0, j - 1)], Q = K[Math.min(K.length - 1, j + 1)]; return (Q[c] - P[c]) / (Q[0] - P[0]); };
+  var hm = function(c){ return (2 * u3 - 3 * u2 + 1) * A[c] + (u3 - 2 * u2 + u) * tan(i - 1, c) * h + (-2 * u3 + 3 * u2) * B[c] + (u3 - u2) * tan(i, c) * h; };
+  return [Math.max(0, hm(1)), hm(2)]; }
+/* THE COLLISION, SIMULATED (user 2026-12-14: "it should be a realer collision and galactic cannibalism"). A restricted N-body
+   run (Toomre & Toomre 1972's method): the Milky Way and Andromeda are two dark-matter halos (Hernquist profiles, 1.0 and 1.5
+   trillion suns) that follow the same likely path as before (lgPath), and thousands of massless stars feel both of them. Each
+   giant starts as a rotating disc of stars plus a bulge, laid in its real plane; each dwarf as a small clump. Nothing is
+   scripted after that: the tails, the bridge, the shells of the merged remnant and the dwarfs torn into streams all come out
+   of the orbits. Dwarfs sink by dynamical friction (Chandrasekhar's drag, scaled by each dwarf's light), the brightest fastest,
+   so the Magellanic Clouds go first. Computed a little ahead of the playback, frame by frame, kept for scrubbing. */
+var LGS_G = 4.498e-6;   /* kpc^3 / (Msun Gyr^2) */
+function lgSimMake(o){
+  /* o: { path(t) -> [mwPos, m31Pos], mw:{M,a,c,n,Rd,Rmax}, m31:{...}, dwarfs:[{p:[x,y,z], host:'MW'|'M31'|'', L}], seed } */
+  var rnd = (function(s){ return function(){ s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; })(o.seed || 7);
+  var gau = function(){ var u = Math.max(1e-9, rnd()), v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  var H = [o.mw, o.m31], P = [], V = [], OWN = [], KIND = [], DF = [], CL = [];
+  var acc = function(x, y, z, t, out){ var C = o.path(t), ax = 0, ay = 0, az = 0;
+    for (var h = 0; h < 2; h++){ var c = C[h], dx = x - c[0], dy = y - c[1], dz = z - c[2], r = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-3, k = LGS_G * H[h].M / (r * (r + H[h].a) * (r + H[h].a)); ax -= k * dx; ay -= k * dy; az -= k * dz; }
+    out[0] = ax; out[1] = ay; out[2] = az; return C; };
+  var hostVel = function(h, t){ var a = o.path(t - .01)[h], b = o.path(t + .01)[h]; return [(b[0] - a[0]) / .02, (b[1] - a[1]) / .02, (b[2] - a[2]) / .02]; };
+  var vcirc = function(h, r){ return Math.sqrt(LGS_G * H[h].M * r) / (r + H[h].a); };
+  var cross = function(a, b){ return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; };
+  var nrm = function(a){ var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  var C0 = o.path(0);
+  /* the two discs and bulges */
+  [0, 1].forEach(function(h){ var G = H[h], c = C0[h], hv = hostVel(h, 0), n = nrm(G.n), e1 = nrm(cross(n, Math.abs(n[2]) < .9 ? [0, 0, 1] : [1, 0, 0])), e2 = cross(n, e1);
+    for (var i = 0; i < G.count; i++){ var bulge = i < G.count * G.fb, x, v;
+      if (bulge){ var rb = G.rb * Math.pow(rnd(), .6) * 2, d = nrm([gau(), gau(), gau()]); x = [d[0] * rb, d[1] * rb, d[2] * rb]; var s = vcirc(h, Math.max(.5, rb)) * .62; v = [gau() * s, gau() * s, gau() * s]; }
+      else { var R; do { R = -G.Rd * Math.log(Math.max(1e-9, rnd() * rnd())); } while (R > G.Rmax || R < .6); var th = rnd() * 6.2832, z = gau() * .25 * (1 + R / G.Rmax);
+        x = [0, 1, 2].map(function(k){ return R * (Math.cos(th) * e1[k] + Math.sin(th) * e2[k]) + z * n[k]; });
+        var vc = vcirc(h, R) * G.spin, tdir = [0, 1, 2].map(function(k){ return -Math.sin(th) * e1[k] + Math.cos(th) * e2[k]; }), sg = vc * .07; v = [0, 1, 2].map(function(k){ return vc * tdir[k] + gau() * sg; }); }
+      P.push(c[0] + x[0], c[1] + x[1], c[2] + x[2]); V.push(hv[0] + v[0], hv[1] + v[1], hv[2] + v[2]); OWN.push(h); KIND.push(bulge ? 1 : 0); DF.push(0); CL.push(-1); } });
+  /* the dwarfs: small clumps on their own orbits round their host, dragged by dynamical friction in proportion to their light */
+  o.dwarfs.forEach(function(D, di){ var h = D.host === 'M31' ? 1 : D.host === 'MW' ? 0 : -1, c = h < 0 ? null : C0[h], hv = h < 0 ? [0, 0, 0] : hostVel(h, 0);
+    var rel = c ? [D.p[0] - c[0], D.p[1] - c[1], D.p[2] - c[2]] : [0, 0, 0], r = Math.hypot(rel[0], rel[1], rel[2]) || 1, vd = [0, 0, 0];
+    if (c){ var tdir = nrm(cross(rel, D.tilt || nrm([gau(), gau(), gau()]))), vc = vcirc(h, r) * (D.vf || (.75 + .25 * rnd())), vr = (D.vr == null ? gau() * .25 : D.vr) * vc;
+      vd = [0, 1, 2].map(function(k){ return vc * tdir[k] + vr * rel[k] / r; }); }
+    var n = D.n, rs = D.rs, sv = D.sv, df = h < 0 ? 0 : Math.min(o.dfmax || 3, (o.dfm || 1.4e-11) * (D.m || 100 * D.L));   /* friction grows with the dwarf's mass */
+    for (var i = 0; i < n; i++){ var dd = nrm([gau(), gau(), gau()]), rr = rs * Math.pow(rnd(), .5);
+      P.push(D.p[0] + dd[0] * rr, D.p[1] + dd[1] * rr, D.p[2] + dd[2] * rr); V.push(hv[0] + vd[0] + gau() * sv, hv[1] + vd[1] + gau() * sv, hv[2] + vd[2] + gau() * sv); OWN.push(h < 0 ? 2 : h); KIND.push(2); DF.push(df); CL.push(di); } });
+  var N = OWN.length, X = new Float64Array(P), Vv = new Float64Array(V), DFa = new Float32Array(DF), DT = o.dt || .004, FR = o.frame || .05, t = 0, frames = [new Float32Array(X)], a = [0, 0, 0];
+  /* dynamical friction needs each clump's own centre and velocity: the drag acts on the clump as a whole, so it sinks without being torn by the drag itself */
+  var NC = o.dwarfs.length, CI = new Int32Array(CL), CM = o.dwarfs.map(function(D){ return D.m || 0; }), CB = o.dwarfs.map(function(D){ return D.rs; });
+  var step = function(){ var i, j, k, q, h2 = DT / 2;
+    for (i = 0; i < N * 3; i++) X[i] += Vv[i] * h2;   /* drift half a step first, so the clumps' centres below are measured where the stars now are */
+    var cx = new Float64Array(NC * 6), cn = new Float64Array(NC), sm = new Float64Array(NC * 3);
+    for (i = 0; i < N; i++){ q = CI[i]; if (q < 0) continue; cn[q]++; for (k = 0; k < 3; k++){ cx[q * 6 + k] += X[i * 3 + k]; cx[q * 6 + 3 + k] += Vv[i * 3 + k]; } }
+    for (q = 0; q < NC; q++) if (cn[q]) for (k = 0; k < 6; k++) cx[q * 6 + k] /= cn[q];
+    var sg = function(i, q, out){ var sx = X[i * 3] - cx[q * 6], sy = X[i * 3 + 1] - cx[q * 6 + 1], sz = X[i * 3 + 2] - cx[q * 6 + 2], s2 = sx * sx + sy * sy + sz * sz + CB[q] * CB[q], sk = LGS_G * CM[q] / (s2 * Math.sqrt(s2)); out[0] = -sk * sx; out[1] = -sk * sy; out[2] = -sk * sz; }, sgv = [0, 0, 0];
+    /* the clump's own pull must not move the clump: its mean over the clump is taken out */
+    for (i = 0; i < N; i++){ q = CI[i]; if (q < 0 || !CM[q]) continue; sg(i, q, sgv); sm[q * 3] += sgv[0] / cn[q]; sm[q * 3 + 1] += sgv[1] / cn[q]; sm[q * 3 + 2] += sgv[2] / cn[q]; }
+    var tm = t + h2, Cn = o.path(tm), hvA = [hostVel(0, tm), hostVel(1, tm)];
+    for (i = 0; i < N; i++){ j = i * 3; acc(X[j], X[j + 1], X[j + 2], tm, a); q = CI[i];
+      if (q >= 0 && CM[q] > 0){ sg(i, q, sgv); a[0] += sgv[0] - sm[q * 3]; a[1] += sgv[1] - sm[q * 3 + 1]; a[2] += sgv[2] - sm[q * 3 + 2]; }   /* the dwarf's own gravity (a Plummer sphere): it holds together until the tides beat it */
+      if (q >= 0 && DFa[i] > 0){ /* Chandrasekhar-like friction on the clump as a whole: ~ host density at it, against its motion through the host */
+        var best = 0, bd = 1e9; for (var h = 0; h < 2; h++){ var dx = cx[q * 6] - Cn[h][0], dy = cx[q * 6 + 1] - Cn[h][1], dz = cx[q * 6 + 2] - Cn[h][2], dr = Math.sqrt(dx * dx + dy * dy + dz * dz); if (dr < bd){ bd = dr; best = h; } }
+        var ah = H[best].a, rho = ah / (bd * Math.pow(bd + ah, 3)) * 1e4, ux = cx[q * 6 + 3] - hvA[best][0], uy = cx[q * 6 + 4] - hvA[best][1], uz = cx[q * 6 + 5] - hvA[best][2], u = Math.sqrt(ux * ux + uy * uy + uz * uz) + 30;
+        var f = Math.min(o.dfcap || 4, DFa[i] * rho * (o.dfk || 4e8) / (u * u * u)); a[0] -= f * ux; a[1] -= f * uy; a[2] -= f * uz; }
+      Vv[j] += a[0] * DT; Vv[j + 1] += a[1] * DT; Vv[j + 2] += a[2] * DT; }
+    for (i = 0; i < N * 3; i++) X[i] += Vv[i] * h2;
+    t += DT; };
+  return { N: N, own: new Uint8Array(OWN), kind: new Uint8Array(KIND), clump: CI, frames: frames, FR: FR,
+    run: function(tGoal){ while (frames.length * FR <= tGoal + 1e-9 && frames.length * FR <= (o.tmax || 9) + 1e-9){ var tn = frames.length * FR; while (t < tn - 1e-9) step(); frames.push(new Float32Array(X)); } },
+    at: function(tq, out){ var f = Math.min(frames.length - 1, tq / FR), i0 = Math.floor(f), i1 = Math.min(frames.length - 1, i0 + 1), w = f - i0, A = frames[i0], B = frames[i1];
+      for (var i = 0; i < A.length; i++) out[i] = A[i] + (B[i] - A[i]) * w; return out; } };
+}
+
+/* the run itself, built once from the catalogue the first time the future plays */
+var LGSIM = null, LGBUF = null;
+function lgSimFor(d, B3, fr, R0, dh, ph, m310){
+  if (LGSIM) return LGSIM;
+  var path = function(t){ var sq = lgSep(t), rl = [0, 1, 2].map(function(i){ return R0 * sq[0] * (Math.cos(sq[1]) * dh[i] + Math.sin(sq[1]) * ph[i]); });
+    return [[0, 1, 2].map(function(i){ return B3[i] - fr * rl[i]; }), [0, 1, 2].map(function(i){ return B3[i] + (1 - fr) * rl[i]; })]; };
+  var ax = lgDiscAxes(m310, LG_GIANTS.Andromeda.pa, LG_GIANTS.Andromeda.inc), cr = function(a, b){ return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; };
+  var discN = {}; d.discs.forEach(function(x){ discN[x.name] = 1; });
+  var dw = d.galaxies.filter(function(g){ return g[0] !== 'Andromeda' && g[0] !== 'Milky Way' && (!discN[g[0]] || g[0] === 'LMC' || g[0] === 'SMC' || g[0] === 'Triangulum'); }).map(function(g){
+    var nm = g[0], L = Math.pow(10, (4.83 - g[4]) / 2.5), D = { name: nm, p: [g[1], g[2], g[3]], host: g[6] === 'Rest' ? '' : g[6], L: L,
+      n: nm === 'Triangulum' ? 260 : nm === 'LMC' ? 160 : nm === 'SMC' ? 70 : 10, rs: nm === 'Triangulum' ? 7 : nm === 'LMC' ? 4 : nm === 'SMC' ? 2 : .6,
+      vf: nm === 'LMC' ? 1.2 : nm === 'SMC' ? 1.1 : undefined, vr: (nm === 'LMC' || nm === 'SMC') ? 0 : undefined };
+    /* masses: dwarfs are mostly dark matter, ~60 times their light (floored and capped); the big three from the literature */
+    D.m = nm === 'LMC' ? 1.2e11 : nm === 'SMC' ? 6e9 : nm === 'Triangulum' ? 4e11 : Math.min(2e10, Math.max(3e8, 60 * L)); D.sv = .55 * Math.sqrt(LGS_G * D.m / (2 * D.rs)); return D; });
+  LGSIM = lgSimMake({ path: path, seed: 11, dfk: 5e8, dwarfs: dw,
+    mw:  { M: 1.0e12, a: 22, n: [0, 0, 1], count: 1500, fb: .15, rb: 1.2, Rd: 3.5, Rmax: 25, spin: -1 },   /* the Milky Way turns clockwise seen from the north Galactic pole */
+    m31: { M: 1.5e12, a: 26, n: cr(ax[0], ax[1]), count: 2000, fb: .18, rb: 1.6, Rd: 5.5, Rmax: 36, spin: 1 } });
+  LGSIM.names = dw.map(function(x){ return x.name; }); LGBUF = new Float32Array(LGSIM.N * 3); return LGSIM; }
 /* FLY TO A GALAXY (item 1): the camera glides to it until its disc fills about half the view, true scale kept; tapping empty
    space or double-clicking glides back out to the whole group */
 function lgFly(target, zoom){ var f0 = L3.focus ? L3.focus.slice() : null, z0 = L3.zoom, t0 = performance.now(), B = lgFly.B3;
@@ -1118,7 +1206,12 @@ function drawLocalGroup(d, v0){
   var byName = {}; d.discs.forEach(function(x){ byName[x.name] = x; }); var G3 = {}; d.galaxies.forEach(function(g){ G3[g[0]] = g; });
   var mw = byName['Milky Way'], fr = d.barycentre_frac || 0.58, mwC = [mw.cx, mw.cy, 0], m31g = G3['Andromeda'], m310 = [m31g[1], m31g[2], m31g[3]];
   var B3 = [mwC[0] + (m310[0] - mwC[0]) * fr, mwC[1] + (m310[1] - mwC[1]) * fr, mwC[2] + (m310[2] - mwC[2]) * fr]; lgFly.B3 = B3;
-  var s = v0.s * (L3.zoom || 1), FC = L3.focus || B3, zoomed = L3.zoom > 1.05;
+  /* THE CAMERA FOLLOWS THE COLLISION (2026-12-14): while the future plays, it eases in as the giants close, so the tails and streams are
+     big enough to see, and back out after; a galaxy the reader flew to keeps the reader's view */
+  if (LF.t > .02 && !L3.focus && !L3.flying){ var sepK = lgSep(LF.t)[0] * Math.hypot(m310[0] - mwC[0], m310[1] - mwC[1], m310[2] - mwC[2]), zT = Math.max(1, Math.min(7, .44 * Math.min(W, H) / (v0.s * (sepK + 110))));
+    L3.zoom = (L3.zoom || 1) + (zT - (L3.zoom || 1)) * .08; L3.lfz = true; }
+  else if (LF.t <= .02 && L3.lfz && !L3.focus){ L3.zoom = 1; L3.lfz = false; }
+  var s = v0.s * (L3.zoom || 1), FC = L3.focus || B3, zoomed = L3.zoom > 1.05 && !L3.lfz;
   var cp = Math.cos(L3.yaw), sp = Math.sin(L3.yaw), ct = Math.cos(L3.tilt), st = Math.sin(L3.tilt), flat = L3.tilt < .03 && Math.abs(L3.yaw) < .03;
   var LV = function(r){ var x1 = r[0] * cp - r[1] * sp, y1 = r[0] * sp + r[1] * cp; return [-y1 * s, -(x1 * ct + r[2] * st) * s, -x1 * st + r[2] * ct]; };
   var LP = function(p){ var q = LV([p[0] - FC[0], p[1] - FC[1], p[2] - FC[2]]); return [v0.cx + q[0], v0.cy + q[1], q[2]]; };
@@ -1129,17 +1222,22 @@ function drawLocalGroup(d, v0){
   var mwT = [0, 1, 2].map(function(i){ return B3[i] - fr * rl[i]; }), m31T = [0, 1, 2].map(function(i){ return B3[i] + (1 - fr) * rl[i]; });
   var dMW = [0, 1, 2].map(function(i){ return mwT[i] - mwC[i]; }), dM31 = [0, 1, 2].map(function(i){ return m31T[i] - m310[i]; });
   var cloudF = Math.min(1, t / 2.4); cloudF = cloudF * cloudF * (3 - 2 * cloudF); var merged = Math.max(0, Math.min(1, (t - 7.0) / 1.0)); merged = merged * merged * (3 - 2 * merged);
+  /* the simulation takes over from the photos in the first 0.3 billion years of the future */
+  var simF = Math.max(0, Math.min(1, t / .3)); simF = simF * simF * (3 - 2 * simF); var SIM = null, SP = null;
+  if (t > .001){ SIM = lgSimFor(d, B3, fr, R0, dh, ph, m310); SIM.run(Math.min(9, t + (LF.on ? .35 : 0))); SP = SIM.at(Math.min(t, (SIM.frames.length - 1) * SIM.FR), LGBUF); }
+  var simC = function(name){ if (!SIM) return null; var q = SIM.names.indexOf(name), n = 0, c = [0, 0, 0]; if (q < 0) return null; for (var i = 0; i < SIM.N; i++) if (SIM.clump[i] === q){ c[0] += SP[i * 3]; c[1] += SP[i * 3 + 1]; c[2] += SP[i * 3 + 2]; n++; } return n ? [c[0] / n, c[1] / n, c[2] / n] : null; };
   var posOf = function(g){ var p = [g[1], g[2], g[3]], off = g[6] === 'MW' ? dMW : g[6] === 'M31' ? dM31 : [0, 0, 0]; p = [p[0] + off[0], p[1] + off[1], p[2] + off[2]];
     if (g[0] === 'LMC' || g[0] === 'SMC') p = [0, 1, 2].map(function(i){ return p[i] + (mwT[i] - p[i]) * cloudF; }); return p; };
   /* a quiet starfield behind everything, as the other space frames have (user 2026-11-22: "whered the stars go?") -- scenery, cached;
      the data on top stays real */
   blit(layer('sky|' + W + 'x' + H + '@' + DPR, function(){ starfield(20261010, Math.round(W * H / 480)); }));
+  if (LF.t > .001){ var dimF = Math.min(1, LF.t / .3); ctx.fillStyle = 'rgba(0,0,0,' + (.72 * dimF) + ')'; ctx.fillRect(0, 0, W, H); }   /* the scenery's stars step back so the simulated ones read */
   /* THE REAL BACKGROUND (item 5): galaxies 1.1-5 Mpc away from the Local Volume Database, in 3D, coloured by their motion; the
      random smudges that stood in for them are gone. The next groups out get a pointer at the frame's edge. */
   var MO = lgMotion();
   if (MO){ var grp = {};
     MO.far.forEach(function(f){ var q = LP([f[1], f[2], f[3]]); if (f[5]){ var G2 = grp[f[5]] = grp[f[5]] || { n: 0, x: 0, y: 0, z: 0, v: 0, nv: 0 }; G2.n++; G2.x += f[1]; G2.y += f[2]; G2.z += f[3]; if (f[4] != null){ G2.v += f[4]; G2.nv++; } }
-      if (q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H) return; dot(q[0], q[1], 1.1, lgVcol(f[4]), .6); PICKS.push({ x: q[0], y: q[1], html: lgFarCard(f) }); });
+      if (q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H || LF.t > .3) return; dot(q[0], q[1], 1.1, lgVcol(f[4]), .6 * (1 - Math.min(1, LF.t / .3))); PICKS.push({ x: q[0], y: q[1], html: lgFarCard(f) }); });   /* the galaxies beyond step out while the future plays */
     var GN = { ngc_5128: 'CENTAURUS A GROUP', m_081: 'M81 GROUP', ngc_0253: 'SCULPTOR GROUP', ic_0342: 'IC 342 GROUP', m_083: 'M83 GROUP' };
     if (!zoomed && LF.t < .02) Object.keys(GN).forEach(function(k){ var G2 = grp[k]; if (!G2 || G2.n < 4) return; var c = [G2.x / G2.n, G2.y / G2.n, G2.z / G2.n], q = LP(c), dx = q[0] - v0.cx, dy = q[1] - v0.cy;
       if (q[0] > 40 && q[0] < W - 40 && q[1] > TOPPAD + 40 && q[1] < H - 70) return;
@@ -1150,10 +1248,10 @@ function drawLocalGroup(d, v0){
   /* the soft edge of the group's pull (~1 Mpc round the centre of mass), unlabeled */
   var Bq = LP(B3), g0 = ctx.createRadialGradient(Bq[0], Bq[1], 700 * s, Bq[0], Bq[1], 1100 * s); g0.addColorStop(0, 'rgba(120,180,255,0)'); g0.addColorStop(.75, 'rgba(120,180,255,.06)'); g0.addColorStop(1, 'rgba(120,180,255,0)'); ctx.fillStyle = g0; ctx.fillRect(0, 0, W, H);
   /* each giant's reach (~300 kpc), riding with it */
-  if (!zoomed) [[mwT, C.gold], [m31T, 'rgba(255,224,180,']].forEach(function(h){ var q = LP(h[0]), r = 300 * s, hg = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], r); hg.addColorStop(0, h[1] + '.10)'); hg.addColorStop(.7, h[1] + '.045)'); hg.addColorStop(1, h[1] + '0)'); ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, Math.PI * 2); ctx.fill(); });
+  if (!zoomed && LF.t < .3) [[mwT, C.gold], [m31T, 'rgba(255,224,180,']].forEach(function(h){ var q = LP(h[0]), r = 300 * s, hg = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], r); hg.addColorStop(0, h[1] + '.10)'); hg.addColorStop(.7, h[1] + '.045)'); hg.addColorStop(1, h[1] + '0)'); ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, Math.PI * 2); ctx.fill(); });
   /* the planes of satellites (item 3): soft sheets, riding with their hosts */
   var PL = lgPlanes(d, mwC, m310);
-  [[PL.m31, dM31, 'rgba(242,217,168,', 230], [PL.mw, dMW, 'rgba(130,215,160,', 210]].forEach(function(pq){ var P = pq[0], c = [P.c[0] + pq[1][0], P.c[1] + pq[1][1], P.c[2] + pq[1][2]], h = pq[3];
+  if (LF.t < .3) [[PL.m31, dM31, 'rgba(242,217,168,', 230], [PL.mw, dMW, 'rgba(130,215,160,', 210]].forEach(function(pq){ var P = pq[0], c = [P.c[0] + pq[1][0], P.c[1] + pq[1][1], P.c[2] + pq[1][2]], h = pq[3];
     var cn = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(function(k){ return LP([c[0] + (k[0] * P.e1[0] + k[1] * P.e2[0]) * h, c[1] + (k[0] * P.e1[1] + k[1] * P.e2[1]) * h, c[2] + (k[0] * P.e1[2] + k[1] * P.e2[2]) * h]); });
     ctx.save(); ctx.beginPath(); cn.forEach(function(q, i){ if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.closePath(); if (!zoomed){ ctx.fillStyle = pq[2] + '.05)'; ctx.fill(); } ctx.strokeStyle = pq[2] + '.22)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.stroke(); ctx.restore(); P.corner = cn; });
   claim(Bq[0], Bq[1] + 14, 100, 11);   /* the centre of mass's words are placed later; hold their spot */
@@ -1167,14 +1265,14 @@ function drawLocalGroup(d, v0){
   /* the dwarfs (item 5: each tappable), tinted by whose they are; nearer ones brighter when turned */
   var tint = { 'MW': '#bfe0ff', 'M31': '#f2e7cf', 'Rest': '#c9d3e3' }, names = [];
   d.galaxies.forEach(function(gx){ if (byName[gx[0]] || gx[0] === 'Andromeda' || gx[0] === 'Triangulum') return; var p = posOf(gx), q = LP(p), M = gx[4], r = Math.min(3.4, Math.max(.9, (M + 6) * -0.27));   /* smaller than before: the bright dwarfs round Andromeda buried its photo */
-    var a = q[2] < -250 ? .55 : q[2] > 250 ? 1 : .85; if (gx[0] === 'LMC' || gx[0] === 'SMC') return;
+    var a = (q[2] < -250 ? .55 : q[2] > 250 ? 1 : .85) * (1 - simF); if (gx[0] === 'LMC' || gx[0] === 'SMC' || a < .02) return;
     var vg = MO && MO.v ? MO.v[gx[0]] : null; dot(q[0], q[1], r, MO ? lgVcol(vg) : (tint[gx[6]] || tint.Rest), a); var inP = (gx[6] === 'M31' && PL.m31.mem[gx[0]]) || (gx[6] === 'MW' && PL.mw.mem[gx[0]]); if (inP) ring(q[0], q[1], r + 2.2, gx[6] === 'M31' ? '#f2d9a8' : '#9fe0b2', .8, .55);
     PICKS.push({ x: q[0], y: q[1], html: lgCard(gx, p, inP) });
     if (M <= -11.5 && !LF.on) names.push([q[0], q[1] + r + 10, gx[0].toUpperCase()]); });
   /* the giants as photos (item 2), each on its own disc; a glow under them, since at true size they are small */
   var drawDisc = function(img, C3, ax, rx, dep, alpha, halfPx){ var u = LV(ax[0]), w = LV(ax[1]), q = LP(C3), k = rx / halfPx;
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = alpha; ctx.transform(u[0] * k, u[1] * k, w[0] * k * dep, w[1] * k * dep, q[0], q[1]); ctx.drawImage(img, -img.width / 2, -img.height / 2); ctx.restore(); };
-  Object.keys(LG_GIANTS).forEach(function(nm){ var Gm = LG_GIANTS[nm], g = G3[nm]; if (!g) return; var p = posOf(g), q = LP(p), R = (byName[nm] || { R: 10 }).R, fade = nm === 'LMC' || nm === 'SMC' ? 1 - .92 * cloudF : 1 - merged;
+  Object.keys(LG_GIANTS).forEach(function(nm){ var Gm = LG_GIANTS[nm], g = G3[nm]; if (!g) return; var p = posOf(g), q = LP(p), R = (byName[nm] || { R: 10 }).R, fade = (1 - simF) * (nm === 'LMC' || nm === 'SMC' ? 1 - .92 * cloudF : 1 - merged);
     if (fade < .02) return; glow(q[0], q[1], Math.max(6, R * s * 1.3), 'rgba(235,225,255,', .14 * fade);
     var img = lgImg(Gm.k, Gm.url); if (img){ if (!Gm.ax) Gm.ax = lgDiscAxes([g[1], g[2], g[3]], Gm.pa, Gm.inc); if (R * Gm.pad * s > 60 && LG_IMG[Gm.k].full) img = LG_IMG[Gm.k].full;   /* flown in: the full 512 px photo */
       drawDisc(img, p, Gm.ax, R * Gm.pad, Gm.dep, fade, img.width / 2); if (R * s < 40) drawDisc(img, p, Gm.ax, R * Gm.pad, Gm.dep, .45 * fade, img.width / 2); }   /* small: twice, additive, for the light */
@@ -1183,17 +1281,24 @@ function drawLocalGroup(d, v0){
   /* the Milky Way: the Gaia render, face-on to the Galactic pole, at its true size */
   var mwq = LP(mwT), mwImg = milkyWayPicture(); glow(mwq[0], mwq[1], Math.max(7, 20 * s * 1.2), 'rgba(225,230,255,', .14 * (1 - merged));   /* item 6: no longer the brightest thing in the frame */
   if (mwImg && merged < .98){ if (!LG_IMG.mw){ var cm = document.createElement('canvas'); cm.width = cm.height = 256; cm.getContext('2d').drawImage(mwImg, 0, 0, 256, 256); LG_IMG.mw = { ok: true, c: cm }; }
-    var mwc = 20 * s > 60 ? mwImg : LG_IMG.mw.c; drawDisc(mwc, mwT, [[0, -1, 0], [-1, 0, 0]], 20, 1, .9 * (1 - merged), mwc.width / 2); }
+    var mwc = 20 * s > 60 ? mwImg : LG_IMG.mw.c; drawDisc(mwc, mwT, [[0, -1, 0], [-1, 0, 0]], 20, 1, .9 * (1 - merged) * (1 - simF), mwc.width / 2); }
   PICKS.push({ x: mwq[0], y: mwq[1], fly: [mwT, Math.min(60, .24 * Math.min(W, H) / (20 * v0.s))], html: '<span class="k">OUR GALAXY</span><b>THE MILKY WAY</b>A BARRED SPIRAL OF 100 TO 400 BILLION STARS, 100,000 LIGHT-YEARS ACROSS · THE SUN IS INSIDE IT, 26,000 LIGHT-YEARS FROM THE CENTER' });
   /* after the merger: one giant elliptical, a soft warm ball */
-  if (merged > .01){ var mq2 = LP(mwT); glow(mq2[0], mq2[1], Math.max(16, 55 * s * merged), 'rgba(255,226,190,', .8 * merged); glow(mq2[0], mq2[1], Math.max(6, 18 * s), 'rgba(255,240,215,', .9 * merged); }
+  if (merged > .01){ var mq2 = LP(mwT); glow(mq2[0], mq2[1], Math.max(16, 55 * s * merged), 'rgba(255,226,190,', .3 * merged); glow(mq2[0], mq2[1], Math.max(6, 14 * s), 'rgba(255,240,215,', .45 * merged); }
+  /* THE STARS (the simulation): each giant's disc and bulge, and the dwarfs, drawn as light; colors say where each star started */
+  if (SP && simF > .01){ var COLS = [['rgba(200,255,205,', 'rgba(255,240,205,'], ['rgba(255,222,186,', 'rgba(255,240,215,'], ['rgba(160,190,255,', 'rgba(160,190,255,']], pz = Math.max(.9, Math.min(2.2, .7 + s * .9));
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (var o2 = 0; o2 < 3; o2++) for (var kb = 0; kb < 3; kb++){ var col = o2 < 2 ? COLS[o2][kb === 1 ? 1 : 0] : COLS[2][0], al = kb === 2 ? .2 : kb === 1 ? .26 : .3; ctx.fillStyle = col + (al * simF) + ')';
+      for (var i = 0; i < SIM.N; i++){ var ow = SIM.own[i], kk = SIM.kind[i]; if ((ow === 2 ? 2 : ow) !== o2 && !(o2 === 2 && kk === 2)) continue; if (o2 < 2 && kk === 2) continue; if (kk !== kb) continue;
+        var q = LP([SP[i * 3], SP[i * 3 + 1], SP[i * 3 + 2]]); if (q[0] < -4 || q[1] < -4 || q[0] > W + 4 || q[1] > H + 4) continue; var z2 = kk === 2 ? pz * 1.5 : pz;   /* a dwarf: a faint blue smudge, not a sharp point */ ctx.fillRect(q[0] - z2 / 2, q[1] - z2 / 2, z2, z2); } }
+    ctx.restore(); }
   /* the centre of mass: a small cross and two words */
   ctx.save(); ctx.strokeStyle = 'rgba(214,230,255,.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Bq[0] - 5, Bq[1]); ctx.lineTo(Bq[0] + 5, Bq[1]); ctx.moveTo(Bq[0], Bq[1] - 5); ctx.lineTo(Bq[0], Bq[1] + 5); ctx.stroke(); ctx.restore();
   PICKS.push({ x: Bq[0], y: Bq[1], html: '<span class="k">THE GROUP’S CENTER OF MASS</span><b>A LITTLE PAST HALFWAY TO ANDROMEDA</b>ANDROMEDA IS THE HEAVIER OF THE TWO GIANTS, SO THE BALANCE POINT SITS NEARER IT · EVERYTHING IN THE GROUP FALLS ROUND HERE' });
   /* words: the giants' names, then the bright dwarfs where there is room */
   var gl = function(nm, p, dy, txt, big){ if (!p) return; var q = LP(p); label(q[0], q[1] + dy, txt, {size: big ? 10.5 : 9.5, weight:700, color:C.title, alpha:.95, ls:.12}); claim(q[0], q[1] + dy, txt.length * 7 + 10, 14); };
   if (merged < .5){ ring(mwq[0], mwq[1], zoomed ? Math.max(9, 20 * s * .2) : 7, '#05DB32', 1.2, .75); label(mwq[0], mwq[1] + 20, 'THE MILKY WAY', {color:'#05DB32', size:10, weight:700, alpha:.95, ls:.12}); claim(mwq[0], mwq[1] + 20, 120, 14);
-    if (LF.t < .05){ label(mwq[0], mwq[1] + 33, 'US', {color:'#05DB32', size:8, alpha:.7, ls:.14}); claim(mwq[0], mwq[1] + 33, 30, 12); } gl('Andromeda', m31T, -18, 'ANDROMEDA', true); gl('Triangulum', posOf(G3['Triangulum']), 16, 'TRIANGULUM'); }
+    if (LF.t < .05){ label(mwq[0], mwq[1] + 33, 'US', {color:'#05DB32', size:8, alpha:.7, ls:.14}); claim(mwq[0], mwq[1] + 33, 30, 12); } gl('Andromeda', m31T, -18, 'ANDROMEDA', true); var tq = simF > .5 ? simC('Triangulum') : null; if (!tq || Math.hypot(tq[0] - m31T[0], tq[1] - m31T[1], tq[2] - m31T[2]) > 25) gl('Triangulum', tq || posOf(G3['Triangulum']), 16, 'TRIANGULUM'); }   /* once Andromeda has swallowed it, its name goes */
   else { var mq3 = LP(mwT); label(mq3[0], mq3[1] - 22, 'MILKOMEDA', {size:10.5, weight:700, color:C.title, alpha:.95 * merged, ls:.14}); claim(mq3[0], mq3[1] - 22, 100, 14); }
   if (cloudF < .6){ var lq = LP(posOf(G3['LMC'])); if (free(lq[0] + 70, lq[1] - 10, 150, 13)){ label(lq[0] + 12, lq[1] - 10, 'THE MAGELLANIC CLOUDS', {size:8.5, color:'#ffe6c8', alpha:.8, align:'left', ls:.12}); claim(lq[0] + 82, lq[1] - 10, 150, 13); } }
   label(Bq[0], Bq[1] + 14, 'CENTER OF MASS', {size:7.5, alpha:.5, ls:.14}); claim(Bq[0], Bq[1] + 14, 100, 11);
@@ -1204,7 +1309,7 @@ function drawLocalGroup(d, v0){
   /* the Milky Way through the group, when the frame is laid flat and today */
   if (CENTURY && flat && !LF.t){ var am0 = LP(m310); eonLine(mwq[0], mwq[1], am0[0] - mwq[0], am0[1] - mwq[1], Math.round(109.3 * fr * 2236.94 / 100) * 100, s / 3261.56, 'THE MILKY WAY, THROUGH THE LOCAL GROUP', SPAN_YR > 1e8 ? 'TOWARD ANDROMEDA, FROM THE GROUP’S CENTER OF MASS. THE FALL HAS BEEN SPEEDING UP, SO THE REAL PATH WAS SHORTER.' : 'TOWARD ANDROMEDA, FROM THE GROUP’S CENTER OF MASS'); }
   /* the future's readout */
-  if (LF.t > .02){ var Tt = LF.t, st2 = Tt < 2.4 ? 'THE MAGELLANIC CLOUDS FALL INTO THE MILKY WAY' : Tt < 4.0 ? 'ANDROMEDA CLOSES IN' : Tt < 5.1 ? 'THE FIRST CLOSE PASS · MEANWHILE THE SUN SWELLS INTO A RED GIANT' : Tt < 7.0 ? 'THEY SWING APART, THEN FALL BACK TOGETHER' : 'ONE GALAXY: A GIANT ELLIPTICAL, SOMETIMES CALLED MILKOMEDA';
+  if (LF.t > .02){ var Tt = LF.t, st2 = Tt < 2.6 ? 'THE MILKY WAY EATS THE MAGELLANIC CLOUDS · FRICTION WITH ITS DARK MATTER DRAGS THEM IN' : Tt < 4.0 ? 'ANDROMEDA CLOSES IN · DWARFS THAT DIVE TOO DEEP ARE TORN INTO STREAMS' : Tt < 5.1 ? 'THE FIRST CLOSE PASS · TIDES FLING OUT TAILS OF STARS · MEANWHILE THE SUN SWELLS INTO A RED GIANT' : Tt < 7.0 ? 'THEY SWING APART TRAILING STARS, THEN FALL BACK TOGETHER' : 'ONE GALAXY: A GIANT ELLIPTICAL, SOMETIMES CALLED MILKOMEDA · ITS DWARFS ARE EATEN ONE BY ONE';
     label(W / 2, TOPPAD + 48, 'IN ' + Tt.toFixed(1) + ' BILLION YEARS', {color:'#05DB32', size:13, weight:700, alpha:.95, ls:.14}); label(W / 2, TOPPAD + 65, st2, {color:'#05DB32', size:9, alpha:.85, ls:.12});
     label(W / 2, TOPPAD + 79, 'ONE LIKELY FUTURE · NEW WORK (SAWALA+ 2025) GIVES ABOUT EVEN ODDS OF A MERGER WITHIN 10 BILLION YEARS', {size:7.5, alpha:.6, ls:.08}); claim(W / 2, TOPPAD + 63, 520, 48); }
   var SB = [[1e6, '1 MILLION LIGHT-YEARS'], [5e5, '500,000 LIGHT-YEARS'], [2e5, '200,000 LIGHT-YEARS'], [1e5, '100,000 LIGHT-YEARS'], [5e4, '50,000 LIGHT-YEARS'], [2e4, '20,000 LIGHT-YEARS'], [1e4, '10,000 LIGHT-YEARS']].filter(function(b){ return b[0] / LY_KPC * s <= 170; })[0];
