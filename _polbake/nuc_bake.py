@@ -10,7 +10,7 @@ One small file, pol/nuc_v1.json (the page's PLD module, sets nt and ns):
   s  the US Department of Energy's Office of Legacy Management sites (its public site pins: gems.lm.doe.gov Site_Features/11),
      the places the bomb was made, milled or tested that are now in cleanup or long-term care, plus the Santa Susana Field
      Laboratory (its 1959 reactor accident; cleanup run by DOE and California, so not on LM's list).
-     row: [lat, lon, name, program, transfer_year, url]
+     row: [lat, lon, name, program, transfer_year, url, former_name, where, street_address]   (the last three from each site's fact sheet)
 
 The test list is history and the site list changes a few times a year: run by hand.
     python3 _polbake/nuc_bake.py OUTDIR            then rclone OUTDIR/nuc_v1.json to r2:bluishvoid-bg/pol/
@@ -76,6 +76,63 @@ def downwind():
     D.append(['Part of Clark County, NV (townships 13\u201316, ranges 63\u201371)', 'P', [CLARK_BLOCK]])
     return D
 
+# WHICH BUILDING (user 2026-12-14: "can this not be more specific on location?"): LM names every site by its town ("New York, NY, Site"), so the
+# card could only say the town. Each site's own fact sheet (the PDF its factSheet link serves) opens with the specific place: "The New York,
+# New York, Site (formerly known as the Baker and Williams Warehouses site) is located ... at 513-519, 521-527, and 529-535 West 20th Street".
+# Read from that first paragraph: the former name, the "is located ..." clause, and a street address. Needs pypdf; without it the rows
+# simply carry no detail. Where a sheet opens another way, WHERE_FIX holds a phrase taken from later in the same sheet.
+WHERE_FIX = {
+    'Center for Energy and Environmental Research, PR, Site': 'At the Puerto Rico Nuclear Center’s two facilities: on the University of Puerto Rico Mayagüez campus, and in Río Piedras, about 2 miles south of San Juan',
+    'General Atomics Hot Cell Facility, CA, Site': 'in a 60-acre complex 13 miles northwest of downtown San Diego, 1 mile inland from the Pacific Ocean',
+    'Missouri University Research Reactor, MO, Site': 'in the Alpha Laboratory at the Missouri University Research Reactor facility in Columbia, Missouri',
+    'Rocky Flats, CO, Site': '16 miles northwest of Denver, on a plateau at the eastern edge of the Rocky Mountains Front Range',
+    'Ashtabula, OH, Site': 'adjacent to the city of Ashtabula, about 55 miles east of Cleveland',
+    'BONUS, PR, Decommissioned Reactor Site': 'northwest of Rincón, Puerto Rico',
+    'Oxnard, CA, Site': 'in an industrial section of Oxnard, California, about 50 miles northwest of Los Angeles',
+}
+_ABBR = r'(?:St|Ave|Blvd|Rd|Dr|E|W|N|S|No|Co|Inc|Corp|Mt|Ft|U\.S|approx|Hwy|Pkwy|Ln)'
+def _sentence(t, i):
+    j = i
+    while True:
+        k = t.find('. ', j)
+        if k < 0: return t[i:]
+        w = re.search(r'(\b\w+)$', t[i:k]); prev = w.group(1) if w else ''
+        if re.fullmatch(_ABBR, prev) or (len(prev) == 1 and prev.isupper()): j = k + 2; continue
+        return t[i:k]
+_LOC = r'(?:at|in|on|within|near|about|approximately|along|adjacent|north|south|east|west|northeast|northwest|southeast|southwest|\d)'
+_ADDR = re.compile(r'\b(\d[\d–,\- and]*\s+(?:(?:[NSEW]\.|North|South|East|West)\s+)?(?:\d+(?:st|nd|rd|th)|[A-Z][\w.]*)(?:\s+[A-Z][\w.]*)*\s+(?:Street|Avenue|Road|Drive|Place|Boulevard|Highway|Lane|Way)(?:\s+(?:SW|SE|NW|NE))?)')
+def site_detail(url):
+    """(former name, where, street address) from a site's LM fact sheet, or Nones"""
+    try:
+        import io, logging; from pypdf import PdfReader; logging.getLogger('pypdf').setLevel(logging.ERROR)
+        b = get(url)
+        if not b.startswith(b'%PDF'): return None, None, None
+        t = PdfReader(io.BytesIO(b)).pages[0].extract_text() or ''
+    except Exception as e:
+        print('  fact sheet unread:', url, str(e)[:80]); return None, None, None
+    t = re.sub(r'-\n(?=[a-z])', '', t); t = re.sub(r'\s+', ' ', t)
+    t = re.sub(r'^.*?Site Information and History\W*(Info-square\W*)?(Book-open\W*)?', '', t).strip()
+    s1 = _sentence(t, 0); s2 = _sentence(t, len(s1) + 2) if len(s1) + 2 < len(t) else ''
+    former = None
+    head = re.split(r'\s(?:is|are)\s', s1, maxsplit=1)[0]     # the site's own name: a former name never comes from later in the sentence
+    m = re.search(r'\((?:also )?(?:formerly|former|previously|also)(?: known as| called| referred to as)?\s+(?:the\s+)?([^)]+?)\)', head) or \
+        re.search(r',\s+(?:formerly|also called|also known as)(?: known as)?\s+(?:the\s+)?([^,]+?),', s1)
+    if m:
+        former = re.split(r' and as the | or ', m.group(1))[0].strip().rstrip(',')
+        former = re.sub(r'\s*\([A-Z]+\)$', '', re.sub(r'\s+[Ss]ite$', '', former.strip())) if not re.search(r'Test Site$', former) else former.strip()
+    where = None
+    for sent in (s1, s2):
+        m = re.search(r'\b(?:is|are|lies)\s+(?:(?:located|situated)\s+)?(' + _LOC + r'.*)', sent) or re.search(r'\blocated\s+(' + _LOC + r'\b.*)', sent) or \
+            (re.search(r'\b(?:facility|mill|land|site|tract of land)\s+((?:in|within|adjacent to)\b.*)', sent) if sent is s1 else None)
+        if m:
+            where = re.split(r',? and (?:consists|includes|is |totals|covers|comprises)|, which (?:is|was|consists)| and is (?:surrounded|bordered)', m.group(1))[0].strip().rstrip(',;')
+            if re.match(r'on approximately [\d.]+ acres', where): where = None; continue
+            while len(where) > 130 and ', ' in where: where = where.rsplit(', ', 1)[0]   # a card line, not a paragraph
+            break
+    a = _ADDR.search(s1 + ' ' + s2); addr = a.group(1).strip() if a else None
+    if addr and where and addr in where: addr = None
+    return former, where, addr
+
 SSFL = [34.2318, -118.7027, 'Santa Susana Field Laboratory, CA', 'SSFL', 0, 'https://www.energy.gov/em/etec']
 
 def num(v):
@@ -103,8 +160,12 @@ def main(out):
     for f in j['features']:
         a = f['attributes']; m = re.search(r'href="([^"]+)"', a.get('factSheet') or '') or re.search(r'href="([^"]+)"', a.get('webPage') or '')
         if not a.get('regulatoryDriver') or a['regulatoryDriver'] == 'State Water Quality Standards' or 'Records Focused' in (a.get('name') or ''): continue   # (a records program pinned at LM's Grand Junction office is not a place: user 2026-12-14)   # calibration pads and a geothermal plant: not nuclear contamination
-        S.append([round(a['latitude'], 5), round(a['longitude'], 5), a['name'], a.get('regulatoryDriver') or '', a.get('transferYear') or 0, m.group(1) if m else 'https://www.energy.gov/lm/office-legacy-management'])
-    S.append(SSFL)
+        u = m.group(1) if m else 'https://www.energy.gov/lm/office-legacy-management'
+        fm, wh, ad = site_detail(u) if '/articles/' in u else (None, None, None)
+        wh = WHERE_FIX.get(a['name'], wh)
+        wh = wh[0].upper() + wh[1:] if wh else ''
+        S.append([round(a['latitude'], 5), round(a['longitude'], 5), a['name'], a.get('regulatoryDriver') or '', a.get('transferYear') or 0, u, fm or '', wh, ad or ''])
+    S.append(SSFL + ['', 'Area IV of the laboratory, in the Simi Hills about 30 miles northwest of downtown Los Angeles', ''])
     os.makedirs(out, exist_ok=True); p = os.path.join(out, 'nuc_v1.json')
     W = downwind()
     json.dump({'t': T, 's': S, 'w': W, 'src': src, 'n': len(T), 'noloc': nloc[0]}, open(p, 'w'), separators=(',', ':'))
