@@ -59,7 +59,7 @@ async function dispatch(env, workflow, inputs) {
       'Accept': 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
       // GitHub rejects API requests without one
-      'User-Agent': 'bluishvoid-kalshi-cron'
+      'User-Agent': 'bluishvoid-cron'
     },
     body: JSON.stringify(inputs ? { ref: REF, inputs } : { ref: REF })
   });
@@ -153,7 +153,7 @@ async function kalshiGet(env, path, query) {
         'KALSHI-ACCESS-TIMESTAMP': s.ts,
         'KALSHI-ACCESS-SIGNATURE': s.sig,
         'Accept': 'application/json',
-        'User-Agent': 'bluishvoid-kalshi-cron'
+        'User-Agent': 'bluishvoid-cron'
       }
     });
     if (res.status === 401 && s.reused) { console.log(`[kalshi] reused signature refused on ${path}; signing fresh`); _kSig.delete(path); continue; }
@@ -372,7 +372,7 @@ const OBS_MARKETS = [
 //   - NEWEST FIRST, and timestamps are UTC. Both are inverted/converted here
 //     so the rest of the worker keeps seeing oldest-last readings stamped in
 //     the market's own zone, which is what every caller already assumes.
-const NWS_UA = 'bluishvoid-kalshi (bluishvoid.com)';   /* the project only, never a personal address (standing rule 2026-10-28) */
+const NWS_UA = 'bluishvoid.com';   /* the project only, never a personal address (standing rule 2026-10-28) */
 // IOWA STATE'S MESONET, ALONGSIDE (2026-10-22). On 10-22 api.weather.gov stopped updating every New York station at
 // 9:15 AM (KNYC's newest at 12:51Z, KLGA's 13:15Z) while IEM, which takes the same METARs and 5-minute rows off the
 // wire, had them through the afternoon -- the panel's lines stopped at 9 AM. IEM's obhistory carries the raw ob, so the
@@ -421,7 +421,7 @@ async function amnhNow(fresh) {
   const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 8000);
   try {
     const r = await fetch(`https://www.weatherlink.com/map/data/station/${AMNH_ID}?aqiSchemeId=10&woodsmokeEnabled=false`, { signal: ac.signal,
-      headers: { 'User-Agent': 'bluishvoid-kalshi', 'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://www.weatherlink.com/map' } });
+      headers: { 'User-Agent': 'bluishvoid.com', 'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://www.weatherlink.com/map' } });
     if (!r.ok) return null;
     const j = await r.json();
     const f = parseFloat(j.temperature), ts = Number(j.lastTimestamp);
@@ -839,7 +839,7 @@ const WATCHED = [
 const FAILED_RX = /^\S+Z (\S+) FAILED: (.+)$/gm;
 async function logFailures(env, runId) {
   const H = { 'Authorization': `Bearer ${env.GH_TOKEN}`, 'Accept': 'application/vnd.github+json',
-              'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'bluishvoid-kalshi-cron' };
+              'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'bluishvoid-cron' };
   const jr = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/actions/runs/${runId}/jobs`, { headers: H });
   if (!jr.ok) return { err: `jobs api ${jr.status}` };
   const hits = [];
@@ -879,7 +879,7 @@ async function jobWatch(env) {
       try {
         const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/actions/workflows/${w.wf}/runs?per_page=1`,
           { headers: { 'Authorization': `Bearer ${env.GH_TOKEN}`, 'Accept': 'application/vnd.github+json',
-                       'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'bluishvoid-kalshi-cron' } });
+                       'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'bluishvoid-cron' } });
         if (!res.ok) { apiErr = `api ${res.status}`; continue; }
         apiErr = null;
         r = ((await res.json()).workflow_runs || [])[0] || null;
@@ -1732,7 +1732,7 @@ export default {
           { headers: {
               'Authorization': `Bearer ${env.GH_TOKEN}`,
               'Accept': 'application/vnd.github+json',
-              'User-Agent': 'bluishvoid-kalshi-cron'
+              'User-Agent': 'bluishvoid-cron'
           } });
         healthy = r.ok;
         token = r.ok ? 'valid'

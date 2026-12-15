@@ -56,7 +56,7 @@ def fetch(station, sts, ets, tz='America/New_York'):
     q = urllib.parse.urlencode({
         'station': station, 'vars': 'tmpf', 'sts': sts, 'ets': ets,
         'sample': '1min', 'what': 'view', 'tz': tz})
-    req = urllib.request.Request(IEM + '?' + q, headers={'User-Agent': 'bluishvoid.com kalshi post-mortem'})
+    req = urllib.request.Request(IEM + '?' + q, headers={'User-Agent': 'bluishvoid.com post-mortem'})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
