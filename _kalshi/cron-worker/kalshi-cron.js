@@ -404,6 +404,63 @@ async function iemRecent(stid, days) {
   if (cache) { try { await cache.put(key, new Response(JSON.stringify(rows), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=60' } })); } catch (e) { /* fine */ } }
   return rows;
 }
+// THE MUSEUM ROOF (user 2026-12-14: "focus on the amnh station", "include the amnh in the line graph temps"). The
+// American Museum of Natural History's exhibition-roof station, 0.33 mi WNW of the park's Belvedere Castle sensor -- the
+// closest station on public property (MADIS lists it as DVI016855 / NGC06, but neither is in MADIS's public files).
+// WeatherLink's public map is the only open read: its current reading, whole degrees F, no history -- so the worker
+// keeps its own, one reading per 5-minute tick under amnh:<NY date> (120 days), both for the panel's line and for the
+// study: after 30-40 days it is scored against the park's official highs like the CWOP backtest of 2026-12-14
+// (summer CWOP/York Prep: a small real signal, RMS .65 -> .62 F, overlapping the airports). On a roof, so it can run
+// warm in sun; it never settles anything. Generic user agent: no contact address goes to WeatherLink.
+const AMNH_ID = '680b0bc3-2c93-4ffe-9590-83f758496650';
+async function amnhNow() {
+  const key = new Request('https://amnh-cache.bluishvoid.invalid/now');
+  let cache = null;
+  try { cache = caches.default; const hit = await cache.match(key); if (hit) return await hit.json(); } catch (e) { /* no cache: fetch */ }
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 8000);
+  try {
+    const r = await fetch(`https://www.weatherlink.com/map/data/station/${AMNH_ID}?aqiSchemeId=10&woodsmokeEnabled=false`, { signal: ac.signal,
+      headers: { 'User-Agent': 'bluishvoid-kalshi', 'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://www.weatherlink.com/map' } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const f = parseFloat(j.temperature), ts = Number(j.lastTimestamp);
+    /* Fahrenheit only, and fresh: a station that stopped reporting keeps serving its last value */
+    if (!isFinite(f) || !isFinite(ts) || !/F/.test(String(j.temperatureUnit || '')) || Date.now() / 1000 - ts > 1800) return null;
+    const out = { f, ts };
+    if (cache) { try { await cache.put(key, new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=60' } })); } catch (e) { /* fine */ } }
+    return out;
+  } catch (e) { return null; } finally { clearTimeout(timer); }
+}
+const _amnhDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const _amnhHM = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const _amnhMin = (d) => { const hm = _amnhHM.format(d); return Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5)); };
+/* the 5-minute tick: append the reading to the day's series (one point per minute of reading, never a repeat) */
+async function amnhLog(env) {
+  const now = await amnhNow();
+  if (!now || !env.OBS) return null;
+  const d = new Date(now.ts * 1000), day = _amnhDay.format(d), m = _amnhMin(d), k = `amnh:${day}`;
+  const ser = (await env.OBS.get(k, { type: 'json' })) || [];
+  if (!ser.length || ser[ser.length - 1][0] < m) {
+    ser.push([m, now.f]);
+    await env.OBS.put(k, JSON.stringify(ser), { expirationTtl: 60 * 60 * 24 * 120 });
+  }
+  return { f: now.f, at: d.toISOString().replace(/\.\d+Z$/, 'Z') };
+}
+/* the panel's line: today's logged series plus the live reading, in the shape readSensors gives the other stations */
+async function amnhSensor(env) {
+  const today = _amnhDay.format(new Date());
+  let ser = [];
+  try { ser = (env.OBS && (await env.OBS.get(`amnh:${today}`, { type: 'json' }))) || []; } catch (e) { /* live only */ }
+  const now = await amnhNow();
+  if (now) { const d = new Date(now.ts * 1000), m = _amnhMin(d);
+    if (_amnhDay.format(d) === today && (!ser.length || ser[ser.length - 1][0] < m)) ser = ser.concat([[m, now.f]]); }
+  if (!ser.length) return null;
+  const hm = (m) => ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
+  let mx = null, mxAt = null;
+  for (const [m, v] of ser) if (m >= 420 && (mx == null || v > mx)) { mx = v; mxAt = hm(m); }
+  const last = ser[ser.length - 1];
+  return { max7: mx, maxAt: mxAt, last: last[1], at: hm(last[0]), n: ser.length, series: ser };
+}
 async function readSensors(recentMin, withSeries) {
   const out = {};
   const tzOf = {};
@@ -626,6 +683,10 @@ function foldLead(sum, snap) {
 async function logObs(env) {
   if (!env.OBS) return 'no KV binding';
   const snap = await obsSnapshot(env);
+  /* the museum roof rides on the New York row of the trail (the study reads it from there) and keeps its own day series */
+  let amnh = null;
+  try { amnh = await amnhLog(env); } catch (e) { /* the tick stands without it */ }
+  { const nyr = snap.rows.find((r) => r.key === 'ny_high'); if (nyr && amnh) nyr.amnh = amnh; }
   try {
     const prev = await env.OBS.get(LEAD_KEY, { type: 'json' });
     await env.OBS.put(LEAD_KEY, JSON.stringify(foldLead(prev, snap)));
@@ -638,7 +699,7 @@ async function logObs(env) {
   const ny = snap.rows.find((r) => r.key === 'ny_high');
   const apt = ny && ny.apt5 ? ' apt5 ' + Object.keys(ny.apt5).map((k) => `${k}:${ny.apt5[k].max7}`).join(' ') : ' apt5 none';
   const lead = snap.rows.filter((r) => r.max7 != null && r.iem != null && r.max7 > r.iem);
-  return `${snap.rows.length} rows` + apt + (lead.length
+  return `${snap.rows.length} rows` + apt + (amnh ? ` amnh ${amnh.f}` : ' amnh none') + (lead.length
     ? `, max7 above iem: ${lead.map((r) => `${r.key} +${(r.max7 - r.iem).toFixed(1)}`).join(' ')}`
     : '');
 }
@@ -1623,6 +1684,7 @@ export default {
       // 26 HOURS, not 18 (2026-10-17): the panel's chart now runs midnight to midnight, and an 18-hour window lost the
       // overnight hours -- the 1 AM climate-day boundary among them -- from 6 PM on
       try { sens = await readSensors(1560, true); } catch (e) { /* empty */ }
+      try { const am = await amnhSensor(env); if (am) sens.AMNH = am; } catch (e) { /* the airports stand alone */ }
       return new Response(JSON.stringify({ at: new Date().toISOString(), s: sens }), {
         headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors(ALLOWED) } });
     }
