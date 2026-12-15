@@ -407,16 +407,17 @@ async function iemRecent(stid, days) {
 // THE MUSEUM ROOF (user 2026-12-14: "focus on the amnh station", "include the amnh in the line graph temps"). The
 // American Museum of Natural History's exhibition-roof station, 0.33 mi WNW of the park's Belvedere Castle sensor -- the
 // closest station on public property (MADIS lists it as DVI016855 / NGC06, but neither is in MADIS's public files).
-// WeatherLink's public map is the only open read: its current reading, whole degrees F, no history -- so the worker
-// keeps its own, one reading per 5-minute tick under amnh:<NY date> (120 days), both for the panel's line and for the
+// WeatherLink's public map is the only open read: its current reading, whole degrees F, no history (its station page
+// with tenths and the console's own daily high is not public; checked 2026-12-14) -- so the worker keeps its own, one
+// reading per MINUTE (the station's own cadence) under amnh:<NY date> (120 days), both for the panel's line and for the
 // study: after 30-40 days it is scored against the park's official highs like the CWOP backtest of 2026-12-14
 // (summer CWOP/York Prep: a small real signal, RMS .65 -> .62 F, overlapping the airports). On a roof, so it can run
 // warm in sun; it never settles anything. Generic user agent: no contact address goes to WeatherLink.
 const AMNH_ID = '680b0bc3-2c93-4ffe-9590-83f758496650';
-async function amnhNow() {
+async function amnhNow(fresh) {
   const key = new Request('https://amnh-cache.bluishvoid.invalid/now');
   let cache = null;
-  try { cache = caches.default; const hit = await cache.match(key); if (hit) return await hit.json(); } catch (e) { /* no cache: fetch */ }
+  try { cache = caches.default; if (!fresh) { const hit = await cache.match(key); if (hit) return await hit.json(); } } catch (e) { /* no cache: fetch */ }
   const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 8000);
   try {
     const r = await fetch(`https://www.weatherlink.com/map/data/station/${AMNH_ID}?aqiSchemeId=10&woodsmokeEnabled=false`, { signal: ac.signal,
@@ -426,7 +427,10 @@ async function amnhNow() {
     const f = parseFloat(j.temperature), ts = Number(j.lastTimestamp);
     /* Fahrenheit only, and fresh: a station that stopped reporting keeps serving its last value */
     if (!isFinite(f) || !isFinite(ts) || !/F/.test(String(j.temperatureUnit || '')) || Date.now() / 1000 - ts > 1800) return null;
-    const out = { f, ts };
+    /* humidity and wind ride along for the study (user 2026-12-14, "do 1 and 2"): a roof reads warm on calm sunny
+       afternoons and wind mixes it away, so the scoring needs them to tell a real peak from a baked roof */
+    const num = (x) => { const v = parseFloat(x); return isFinite(v) ? v : null; };
+    const out = { f, ts, rh: num(j.humidity), ws: /mph/i.test(String(j.windSpeedUnit || '')) ? num(j.windSpeed) : null, wd: num(j.windDirection) };
     if (cache) { try { await cache.put(key, new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=60' } })); } catch (e) { /* fine */ } }
     return out;
   } catch (e) { return null; } finally { clearTimeout(timer); }
@@ -434,14 +438,16 @@ async function amnhNow() {
 const _amnhDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 const _amnhHM = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const _amnhMin = (d) => { const hm = _amnhHM.format(d); return Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5)); };
-/* the 5-minute tick: append the reading to the day's series (one point per minute of reading, never a repeat) */
+/* EVERY MINUTE (user 2026-12-14, "do 1 and 2"): the station refreshes each 60 s, and the park's hidden high is a short
+   peak between its hourly reports, so the one-minute tick appends each new reading to the day's series -- one point per
+   minute of reading, never a repeat: [minute, F, humidity %, wind mph, wind from deg]. Read fresh, past the edge cache. */
 async function amnhLog(env) {
-  const now = await amnhNow();
+  const now = await amnhNow(true);
   if (!now || !env.OBS) return null;
   const d = new Date(now.ts * 1000), day = _amnhDay.format(d), m = _amnhMin(d), k = `amnh:${day}`;
   const ser = (await env.OBS.get(k, { type: 'json' })) || [];
   if (!ser.length || ser[ser.length - 1][0] < m) {
-    ser.push([m, now.f]);
+    ser.push([m, now.f, now.rh, now.ws, now.wd]);
     await env.OBS.put(k, JSON.stringify(ser), { expirationTtl: 60 * 60 * 24 * 120 });
   }
   return { f: now.f, at: d.toISOString().replace(/\.\d+Z$/, 'Z') };
@@ -455,6 +461,7 @@ async function amnhSensor(env) {
   if (now) { const d = new Date(now.ts * 1000), m = _amnhMin(d);
     if (_amnhDay.format(d) === today && (!ser.length || ser[ser.length - 1][0] < m)) ser = ser.concat([[m, now.f]]); }
   if (!ser.length) return null;
+  ser = ser.map((p) => [p[0], p[1]]);   /* the line needs minute and degrees only */
   const hm = (m) => ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
   let mx = null, mxAt = null;
   for (const [m, v] of ser) if (m >= 420 && (mx == null || v > mx)) { mx = v; mxAt = hm(m); }
@@ -684,8 +691,8 @@ async function logObs(env) {
   if (!env.OBS) return 'no KV binding';
   const snap = await obsSnapshot(env);
   /* the museum roof rides on the New York row of the trail (the study reads it from there) and keeps its own day series */
-  let amnh = null;
-  try { amnh = await amnhLog(env); } catch (e) { /* the tick stands without it */ }
+  let amnh = null;   /* read, not logged: the one-minute tick owns the series (two writers would race on the key) */
+  try { const n = await amnhNow(); if (n) amnh = { f: n.f, at: new Date(n.ts * 1000).toISOString().replace(/\.\d+Z$/, 'Z'), rh: n.rh, ws: n.ws }; } catch (e) { /* the tick stands without it */ }
   { const nyr = snap.rows.find((r) => r.key === 'ny_high'); if (nyr && amnh) nyr.amnh = amnh; }
   try {
     const prev = await env.OBS.get(LEAD_KEY, { type: 'json' });
@@ -1544,6 +1551,8 @@ export default {
        Routed by event.cron, which is the trigger's expression exactly as written in wrangler.toml. */
     const sched = event.scheduledTime || Date.now();
     if (event.cron === DARK_CRON){
+      /* the museum roof, every minute including the fifth (the obs tick only reads it) */
+      ctx.waitUntil((async () => { try { await amnhLog(env); } catch (e) { console.log(`[amnh] FAILED ${e}`); } })());
       if (new Date(sched).getUTCMinutes() % 5 !== 0) ctx.waitUntil((async () => {
         try { console.log(`[dark] ${new Date().toISOString()} ${await darkTick(env, sched)}`); }
         catch (e) { console.log(`[dark] FAILED ${e}`); }
