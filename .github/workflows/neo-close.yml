@@ -1,0 +1,39 @@
+name: Bake asteroids passing Earth
+
+# The solar map's PASSING EARTH card: neo_bake.py reads JPL CNEOS's close-approach list (next 30 days, within 0.05 AU) and
+# writes cdn.bluishvoid.com/solar/neo/close.json. JPL's API has no CORS header, so the page reads this copy. Twice a day; a new
+# discovery can appear and pass within days. If JPL is down the last good file stays (Freshness watch alarms if it lasts).
+#
+# Requires the same three repo secrets as moon-frame.yml: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
+
+on:
+  schedule:
+    - cron: '41 5,17 * * *'
+  workflow_dispatch: {}
+
+concurrency:
+  group: neo-close
+  cancel-in-progress: false
+
+jobs:
+  bake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: neo_bake.py
+          sparse-checkout-cone-mode: false
+      - name: Bake and upload
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          python3 neo_bake.py out || { echo "::warning::JPL unreachable after 3 tries; keeping the last good file"; exit 0; }
+          python3 -c "import json; d=json.load(open('out/close.json')); assert 'rows' in d"
+          E="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws s3 cp out/close.json s3://bluishvoid-bg/solar/neo/close.json --endpoint-url "$E" --content-type application/json --cache-control "public, max-age=1800" --only-show-errors
+          echo "Published solar/neo/close.json"

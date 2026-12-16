@@ -33,7 +33,8 @@ ROWS = [
     ('moon/current.jpg',              'moon-frame.yml',     6,  24, None),   # every 4 h
     ('ice/greenland_aws.json',        'greenland.yml',      9,  30, None),   # every 3 h
     ('lsr/recent.json',               'lsr.yml',            9,  30, None),   # every 6 h
-    ('solar/helio/meta.json',         'helio.yml',          9,  72, None),   # every 6 h; JSOC goes out for a day at a time
+    ('solar/helio/meta.json',         'helio.yml',          9,  72, None),
+    ('solar/neo/close.json',          'neo-close.yml',     14,  48, None),   # twice a day (PASSING EARTH)   # every 6 h; JSOC goes out for a day at a time
     ('argo/latest.json',              'argo.yml',          30,  54, None),   # daily from here down
     ('earth/globe/epic.json',         'epic_globe.yml',    30,  78, None),   # EPIC itself skips days
     ('gw/gw.json',                    'gw.yml',            30,  54, None),
