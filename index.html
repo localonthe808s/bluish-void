@@ -27843,6 +27843,41 @@ function dayRangeAround(d, days){
     
     return windows;
   }
+  /* the planet bands (see ONE SMOOTH BAND PER BODY): altitude sampled every 4 minutes across the timeline, then per pixel:
+     t = 0 below 0.5 deg, rising smoothly to full at ~45 deg; thickness 1.2 -> 5.5 px and alpha .25 -> 1 with it; the top 8% of the
+     day's own peak lightens toward white; the sun's height dims planets in daylight. A blurred copy underneath is the glow. */
+  function tlSunAltDeg(dt, lat, lon){ var d = dt.getTime() / 864e5 + 2440587.5 - 2451545, g = (357.529 + .98560028 * d) * Math.PI / 180, q = 280.459 + .98564736 * d,
+      L = (q + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * Math.PI / 180, e = (23.439 - .00000036 * d) * Math.PI / 180,
+      ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L)), gmst = (18.697374558 + 24.06570982441908 * d) % 24,
+      ha = (gmst * 15 + lon) * Math.PI / 180 - ra, la = lat * Math.PI / 180;
+    return Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha)) * 180 / Math.PI; }
+  function tlDrawPlanetBands(root, t0, t1, lat, lon){ try {
+    if (!root || !(t1 > t0)) return; var cvs = root.querySelectorAll('canvas.tl-pl-band'); if (!cvs.length) return;
+    var dpr = Math.min(2, window.devicePixelRatio || 1), span = t1 - t0, STEP = 4 * 60000, ns = Math.ceil(span / STEP) + 1;
+    var sun = new Float32Array(ns); for (var k = 0; k < ns; k++) sun[k] = tlSunAltDeg(new Date(t0 + k * STEP), lat, lon);
+    var probe = document.createElement('canvas').getContext('2d');
+    [].forEach.call(cvs, function(cv){
+      var bar = cv.parentElement, W = bar.clientWidth, H = 18; if (!W) return;
+      cv.style.cssText = 'position:absolute;left:0;top:50%;width:' + W + 'px;height:' + H + 'px;margin-top:' + (-H / 2) + 'px;pointer-events:none;';
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      var body = cv.getAttribute('data-body'); probe.fillStyle = decodeURIComponent(cv.getAttribute('data-color') || '') || '#ccc'; var c = probe.fillStyle, rgb;
+      if (c[0] === '#'){ rgb = [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; } else { var m = c.match(/[\d.]+/g) || [200, 200, 200]; rgb = [+m[0], +m[1], +m[2]]; }
+      var alt = new Float32Array(ns), mx = -90;
+      for (k = 0; k < ns; k++){ var tt = new Date(t0 + k * STEP), rd = body === 'moon' ? moonRaDec(tt) : planetRaDec(body, tt); alt[k] = deg(altAz(rd.ra, rd.dec, tt, lat, lon).alt); if (alt[k] > mx) mx = alt[k]; }
+      if (mx < 0.5) return;
+      var sm = function(a, b, x){ x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+      var mid = H / 2, cols = [];
+      for (var x = 0; x <= W; x += 1){ var f = x / W * (ns - 1), i0 = Math.floor(f), i1 = Math.min(ns - 1, i0 + 1), u = f - i0, a = alt[i0] + (alt[i1] - alt[i0]) * u, sa = sun[i0] + (sun[i1] - sun[i0]) * u;
+        var up = sm(0.5, 6, a) * (0.25 + 0.75 * sm(0, 45, a)), day = sm(-6, 2, sa) * (body === 'moon' ? .35 : .72), A = up * (1 - day);
+        var pk = sm(mx * .92, mx, a) * sm(5, 15, mx), th = 1.2 + 3.4 * sm(0, 45, a) + 0.9 * pk;
+        cols.push([x, A, th, pk]); }
+      /* the glow: the band blurred under itself; then the band, column by column */
+      var draw = function(scale, alphaK){ for (var q = 0; q < cols.length; q++){ var C = cols[q]; if (C[1] < .01) continue; var w = C[3], r = Math.round(rgb[0] + (255 - rgb[0]) * w * .6), gg = Math.round(rgb[1] + (255 - rgb[1]) * w * .6), b = Math.round(rgb[2] + (255 - rgb[2]) * w * .6);
+        g.fillStyle = 'rgba(' + r + ',' + gg + ',' + b + ',' + (C[1] * alphaK).toFixed(3) + ')'; var hh = C[2] * scale; g.fillRect(C[0] - .5, mid - hh / 2, 1.6, hh); } };
+      if ('filter' in g){ g.filter = 'blur(2px)'; draw(1.6, .42); g.filter = 'blur(0.4px)'; } else draw(1.6, .2);   /* (a close glow: rows must not bleed into each other) */
+      draw(1, .95); g.filter = 'none';
+    }); } catch(e){} }
 
   /* =========================================================
      SOLAR MATH (NOAA-style approx) for sunbar
@@ -42523,31 +42558,17 @@ function dayRangeAround(d, days){
         }
         planetsHtml += '<div class="today-tl-planet-bar">';
         
-        if (w && w.segments && w.segments.length > 0){
-          for (var si = 0; si < w.segments.length; si++){
-            var seg = w.segments[si];
-            var startPct = pctForTime(seg.start);
-            var endPct = pctForTime(seg.end);
-            
-            if (startPct < 0) startPct = 0;
-            if (endPct < 0) endPct = 0;
-            if (endPct > 100) endPct = 100;
-            
-            var widthPct = endPct - startPct;
-            if (widthPct < 0.5) widthPct = 0.5;
-            
-            var visClass = seg.belowTreeline ? "dashed" : "solid";
-            planetsHtml += '<div class="today-tl-planet-vis ' + visClass + '" style="left:' + startPct + '%;width:' + widthPct + '%;background:' + color + ';color:' + color + ';"></div>';
-          }
-          /* the moment it stands highest: a glowing dot on the bar (white-hot core, its own color around it) */
-          (w.peaks || []).forEach(function(pk){ var pp = pctForTime(pk.time); if (!(pp > 0.5 && pp < 99.5)) return;
-            planetsHtml += '<div class="today-tl-planet-peak" data-peak="' + Math.round(pk.alt) + '" style="left:' + pp + '%;color:' + color + ';"></div>'; });
-        }
-        
+        /* ONE SMOOTH BAND PER BODY (user 2026-12-15: "those dont look smooth ... look at these as a whole and improve"): the bar is drawn on a
+           canvas after the row is laid out (tlDrawPlanetBands): its thickness and brightness follow the body's height in the sky minute by
+           minute, so it swells to its fullest and lightest where it stands highest and thins away to nothing at the horizon -- no hard ends,
+           no separate marker. Where the sun is up a planet can't be seen, so its band is dimmed there (the Moon less so). */
+        planetsHtml += '<canvas class="tl-pl-band" data-body="' + body + '" data-color="' + encodeURIComponent(color) + '"></canvas>';
         planetsHtml += '</div></div>';
       }
       
       tlPlanetTracks.innerHTML = planetsHtml;
+      try { var _tlS = timelineStart, _tlE = timelineEnd, _la = LOCATION.lat, _lo = LOCATION.lon;
+        requestAnimationFrame(function(){ tlDrawPlanetBands(tlPlanetTracks, _tlS, _tlE, _la, _lo); }); } catch(e){}
       /* THE PLANETS AT THE RIGHT END TOO (user 2026-12-05: "duplicate the planets on the right side too"). Each row's own picture is copied to its right end, so a track can be
          named from either side. The copy lies over the row's last few pixels instead of taking room from it: the tracks stay lined up with the hours above. */
       try { [].forEach.call(tlPlanetTracks.querySelectorAll('.today-tl-planet-row'), function(row){ var ic = row.firstElementChild; if (!ic || ic.classList.contains('today-tl-planet-bar')) return;
