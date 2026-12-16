@@ -1,6 +1,6 @@
 """THE MICROWAVE SKY AS A SPHERE (Planck since 2026-11-22 evening: sharper than WMAP's 1-degree ILC) (2026-11-22; user: "do 1 2 3 4 5 6" on the OBSERVABLE UNIVERSE review).
 
-Source (now): Planck 2015 Commander CMB map, Nside 1024 (ESA and the Planck Collaboration; Planck Legacy Archive, via NASA IRSA):
+Source (now): Planck 2018 Commander CMB map, Nside 2048, inpainted intensity (before 2026-12-15: Planck 2015 Commander, Nside 1024) (ESA and the Planck Collaboration; Planck Legacy Archive, via NASA IRSA):
   https://irsa.ipac.caltech.edu/data/Planck/release_2/all-sky-maps/maps/component-maps/cmb/COM_CMB_IQU-commander_1024_R2.02_full.fits
 Earlier: WMAP 9-year ILC (NASA / LAMBDA, public domain) https://lambda.gsfc.nasa.gov/data/map/dr5/dfp/ilc/wmap_ilc_9yr_v5.fits
   (the script still reads either: WMAP is in mK, Planck in K)
@@ -19,7 +19,10 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 from astropy.io import fits
 unit = (fits.open(sys.argv[1])[1].header.get('TUNIT1') or '').upper()      # read the unit, never guess it from the file name
-m = hp.read_map(sys.argv[1], field=0) * (1e6 if unit.startswith('K') else 1000.0 if unit.startswith('MK') else 1.0)   # -> microkelvin
+_cols = fits.open(sys.argv[1])[1].columns.names
+# (2026-12-15: Planck 2018 Commander, https://irsa.ipac.caltech.edu/data/Planck/release_3/all-sky-maps/maps/component-maps/cmb/COM_CMB_IQU-commander_2048_R3.00_full.fits;
+#  its I_STOKES leaves a streak along the Galactic plane, so the INPAINTED intensity is used when the file has one)
+m = hp.read_map(sys.argv[1], field=_cols.index('I_STOKES_INP') if 'I_STOKES_INP' in _cols else 0) * (1e6 if unit.startswith('K') else 1000.0 if unit.startswith('MK') else 1.0)   # -> microkelvin
 m = m - np.mean(m)
 rot = hp.Rotator(coord=['C', 'G'])
 
