@@ -2821,7 +2821,10 @@ function bodyMotion(p, nd, R, lon, pos){
     } else if (nd.trail.getAttribute('display') !== 'none') nd.trail.setAttribute('display', 'none');
   }
 }
+var _beltRedo = 0;
 function render(){
+  /* the real belts follow the date: 30+ days away from when they were placed, they are placed again once the date stops moving */
+  if (REAL_BELTS && Math.abs(curMs - REAL_BELTS_MS) > 30 * 864e5){ clearTimeout(_beltRedo); _beltRedo = setTimeout(function(){ REAL_BELTS_MS = curMs; beltsBuiltFor = null; buildBelts(); }, 350); }
   /* two toISOString() allocations and two DOM writes per frame, for a string
      that changes once per simulated day */
   var _ds = new Date(curMs).toISOString().slice(0,10);
@@ -3602,7 +3605,7 @@ var BELTS = [
   {id:'kuiper', a0:30, a1:48, n:1000, r:0.55, fill:'#bcd6ef', op:0.32,
    rough:0.32, label:'KUIPER BELT', lp:0.55}
 ];
-var beltsBuiltFor = null;
+var beltsBuiltFor = null, REAL_BELTS = null, REAL_BELTS_REQ = false, REAL_BELTS_MS = 0;
 var bigAstNodes = null;
 /* Of the six big asteroids the map draws, exactly two have ever been visited:
    Dawn orbited Vesta in 2011 and Ceres in 2015, so those two have real
@@ -3873,16 +3876,31 @@ function buildBelts(){
      handed to the sky as ONE SVG image: same markup, same two lighting gradients carried inside it, drawn as vectors
      (an SVG image stays sharp at any zoom). The belt labels stay live text. Anything failing keeps the live rocks. */
   var rocksG = document.createElementNS(NS, 'g'), rockBox = [Infinity, Infinity, -Infinity, -Infinity];
+  /* THE BELTS, REAL (2026-12-15): once belts.json is in, every rock is a real asteroid, Trojan or Kuiper belt object (JPL SBDB, the
+     brightest of each), placed where its orbit puts it on the map's date -- so the gaps Jupiter clears, the two Trojan swarms 60 deg
+     either side of Jupiter and Neptune's clumps all show as they are. Bigger rocks for the bigger bodies. Until it loads (or if it
+     fails) the scattered rocks stand in. */
+  if (!REAL_BELTS && !REAL_BELTS_REQ){ REAL_BELTS_REQ = true;
+    fetch('belts.json?v=20261215').then(function(r){ return r.json(); }).then(function(j){ REAL_BELTS = j; REAL_BELTS_MS = curMs; beltsBuiltFor = null; buildBelts(); }).catch(function(){}); }
   BELTS.forEach(function(b){
-    var rnd = metRnd('belt/' + b.id);
-    for (var i=0;i<b.n;i++){
+    var rnd = metRnd('belt/' + b.id), real = REAL_BELTS && REAL_BELTS[b.id], jd = curMs / 864e5 + 2440587.5; if (real) REAL_BELTS_MS = curMs;
+    var nRocks = real ? real.length : b.n;
+    for (var i=0;i<nRocks;i++){
+      if (real){ var o = real[i], A = o[0], Ee = o[1], nM = 0.9856076686 / Math.pow(A, 1.5), Mm = ((o[5] + nM * (jd - o[6])) % 360 + 360) % 360;
+        var EA = keplerE(Mm * DEG, Ee), xo = A * (Math.cos(EA) - Ee), yo = A * Math.sqrt(1 - Ee * Ee) * Math.sin(EA), aw = o[4] * DEG, an = o[3] * DEG, ci2 = Math.cos(o[2] * DEG);
+        var hx = (Math.cos(aw) * Math.cos(an) - Math.sin(aw) * Math.sin(an) * ci2) * xo + (-Math.sin(aw) * Math.cos(an) - Math.cos(aw) * Math.sin(an) * ci2) * yo;
+        var hy = (Math.cos(aw) * Math.sin(an) + Math.sin(aw) * Math.cos(an) * ci2) * xo + (-Math.sin(aw) * Math.sin(an) + Math.cos(aw) * Math.cos(an) * ci2) * yo;
+        var hr = Math.sqrt(xo * xo + yo * yo); if (hr > (b.id === 'asteroid' ? 6 : b.a1 * 1.3)) continue;   /* (the Trojans ride Jupiter's orbit, 5.2 AU) */
+        var th = Math.atan2(hy, hx), R = rScale(hr, null);
+        var rr = b.r * Math.max(.55, Math.min(1.7, 1.75 - (o[7] - (b.id === 'kuiper' ? 2 : 4)) * .13)) * (0.9 + rnd() * 0.2); }
+      else {
       /* density peaks mid-belt rather than at the edges — averaging two
          samples is a cheap way to bulge the middle instead of a flat ring */
       var u = (rnd() + rnd()) / 2;
       var au = b.a0 + (b.a1 - b.a0) * u;
       var th = rnd() * Math.PI * 2;
       var R = rScale(au, null);
-      var rr = b.r * (0.7 + rnd()*0.8);
+      var rr = b.r * (0.7 + rnd()*0.8); }
       /* rotate so +x faces away from the Sun — see rockLit. A few degrees of
          slop keeps them from looking mechanically aligned. */
       var lit = -th*180/Math.PI + (rnd()-.5)*22;
