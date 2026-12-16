@@ -50858,7 +50858,7 @@ var dayName = dayDate.toLocaleDateString([], { weekday:"short" }).toUpperCase() 
                 var endUTC   = new Date(s0.getTime() + 30*3600000).toISOString();
                 return fetchWithTimeout('https://api.weather.gov/stations/' + id
                   + '/observations?start=' + startUTC + '&end=' + endUTC + '&limit=200',
-                  { headers:{ 'Accept':'application/geo+json' } }, 15000)
+                  { headers:{ 'Accept':'application/geo+json' } }, 40000)   /* (40 s: a cold NWS observations query took 26 s on 2026-12-15; at 15 s it always failed silently) */
                   .then(function(r){ return r.json(); })
                   .then(function(o){ return { id:id, feats:(o && o.features) || [] }; });
               })
@@ -50896,6 +50896,47 @@ var dayName = dayDate.toLocaleDateString([], { weekday:"short" }).toUpperCase() 
               })
               .catch(function(){})
               .then(function(){ window._pastPrecipRunning = false; });
+          })();
+
+          // ── TODAY'S PAST HOURS, AS RECORDED (user 2026-12-15: "it rained tonight but the hourly didnt show rain beyond the
+          // thunderstorm icon"). The model had exactly 0.000" for 6-8 PM under 99% and storm codes while LaGuardia measured 0.01" and
+          // 0.05", so no display threshold could have shown it. Hours already over now take the nearest station's measured rain, the
+          // same way yesterday does. METAR reports "precip in the last hour" at ~:51, so a 7:51 PM reading is the hour ending ~8 PM,
+          // which is how the model's hourly amounts are labelled too (the total over the hour before). A station that reports no
+          // rain gauge reading all day changes nothing. Re-read every 20 minutes at most; the strip redraws when it lands.
+          (function verifyTodayPrecip(){
+            if (!hourly || !hourly.time || !hourly.precipitation) return;
+            var now = new Date(), tStr = localDateStr(now);
+            var apply = function(o){ if (!o || o.date !== tStr) return 0; var n = 0;
+              for (var i = 0; i < hourly.time.length; i++){
+                if (String(hourly.time[i]).slice(0, 10) !== tStr) continue;
+                var hh = parseInt(String(hourly.time[i]).slice(11, 13), 10);
+                if (!(hh in o.byHour) || hh > now.getHours()) continue;   /* only hours the station has reported */
+                hourly.precipitation[i] = o.byHour[hh] / 25.4; n++; }
+              return n; };
+            var o0 = window._todayObserved;
+            if (o0 && o0.date === tStr && Date.now() - o0.at < 20 * 60000){ apply(o0); return; }
+            if (window._todayPrecipRunning) return;
+            if (!window._nwsStationsUrl){ window._todayPrecipTries = (window._todayPrecipTries || 0) + 1; if (window._todayPrecipTries < 12) setTimeout(verifyTodayPrecip, 2000); return; }
+            window._todayPrecipRunning = true;
+            var s0 = new Date(now); s0.setHours(0, 0, 0, 0);
+            fetchWithTimeout(window._nwsStationsUrl, { headers:{ 'Accept':'application/geo+json' } }, 12000)
+              .then(function(r){ return r.json(); })
+              .then(function(st){ var fs = st && st.features; if (!fs || !fs.length) throw new Error('no station'); var id = fs[0].properties.stationIdentifier;
+                return fetchWithTimeout('https://api.weather.gov/stations/' + id + '/observations?start=' + new Date(s0.getTime() - 3600000).toISOString() + '&limit=200', { headers:{ 'Accept':'application/geo+json' } }, 40000)
+                  .then(function(r){ return r.json(); }).then(function(o){ return { id:id, feats:(o && o.features) || [] }; }); })
+              .then(function(res){
+                var byHour = {}, gauge = false;
+                res.feats.forEach(function(f){ var pr = f.properties || {}; if (!pr.timestamp) return; var d = new Date(pr.timestamp);
+                  var hr = new Date(Math.round(d.getTime() / 3600000) * 3600000); if (localDateStr(hr) !== tStr) return;   /* 7:51 -> the hour labelled 8 */
+                  var v = (pr.precipitationLastHour || {}).value, k = hr.getHours();
+                  if (v != null){ gauge = true; byHour[k] = Math.max(byHour[k] || 0, v); } else if (!(k in byHour)) byHour[k] = 0; });
+                if (!gauge) return;   /* no rain gauge in today's reports: leave the model alone */
+                window._todayObserved = { date:tStr, station:res.id, byHour:byHour, at:Date.now() };
+                if (apply(window._todayObserved) && typeof window._tlRenderForOffset === 'function'){ try { window._tlRenderForOffset(); } catch(e){} }
+              })
+              .catch(function(){ if (!window._todayPrecipRetried){ window._todayPrecipRetried = true; setTimeout(function(){ window._todayPrecipRunning = false; verifyTodayPrecip(); }, 60000); } })   /* one more try a minute later */
+              .then(function(){ if (!window._todayPrecipRetried || window._todayObserved) window._todayPrecipRunning = false; });
           })();
           var phaseFrac = approximateMoonPhase(new Date());
           var mi = moonInfo(phaseFrac);
