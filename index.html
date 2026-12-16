@@ -5549,6 +5549,7 @@ window._bvContinentalNames = function(map, opts){
     opacity:0.90;
   }
 
+  .today-tl-planet-bar.tl-bulged > .today-tl-planet-vis{ visibility:hidden; }   /* the SVG outline (tlBulgeBars) is drawn instead */
   .today-tl-planet-vis.dashed{
     opacity:0.40;
   }
@@ -27098,8 +27099,8 @@ function dayRangeAround(d, days){
     Mars:    "#C44D2A",
     Jupiter: "#E8A954",
     Saturn:  "#F0C75E",
-    Uranus:  "#8ECAE6",
-    Neptune: "#4AA3DF"
+    Uranus:  "#9eff38",   /* (2026-12-16, user: "make uranus line radiation green" -- the site's radiation lime; was #8ECAE6, which blended into the daytime sky) */
+    Neptune: "#1E3FB0"   /* a much darker cobalt; its glow keeps it visible at night */
   };
 
   var SKY_COLORS = {
@@ -27817,6 +27818,64 @@ function dayRangeAround(d, days){
     }
     
     return windows;
+  }
+  function tlBulgeBars(root, t0, t1, lat, lon){
+    if (!root || !(t1 > t0)) return; var NS = 'http://www.w3.org/2000/svg', span = t1 - t0, probe = document.createElement('canvas').getContext('2d');
+    [].forEach.call(root.querySelectorAll('.today-tl-planet-row'), function(row){
+      var body = row.getAttribute('data-planet'), bar = row.querySelector('.today-tl-planet-bar'); if (!body || !bar) return;
+      var W = bar.clientWidth; if (!W) return; var old = bar.querySelector('svg.tl-bulge'); if (old) old.remove();
+      var segs = [].map.call(bar.querySelectorAll('.today-tl-planet-vis'), function(v){ return [parseFloat(v.style.left), parseFloat(v.style.width), v.classList.contains('solid')]; });
+      if (!segs.length) return;
+      var col = decodeURIComponent(row.getAttribute('data-color') || ''); probe.fillStyle = col || '#ccc'; var c = probe.fillStyle, rgb;
+      if (c[0] === '#') rgb = [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; else { var m = c.match(/[\d.]+/g) || [200, 200, 200]; rgb = [+m[0], +m[1], +m[2]]; }
+      /* the highest moments: altitude every 2 minutes; an interior maximum of each stretch above 5 deg */
+      var peaks = [], run = [], STEP = 120000;
+      var flush = function(){ if (run.length > 3){ var mi = 0; for (var q = 1; q < run.length; q++) if (run[q][1] > run[mi][1]) mi = q; if (mi > 0 && mi < run.length - 1) peaks.push(run[mi][0]); } run = []; };
+      var ALT = [];
+      for (var t = t0; t <= t1; t += STEP){ var tt = new Date(t), rd = body === 'moon' ? moonRaDec(tt) : planetRaDec(body, tt), al = deg(altAz(rd.ra, rd.dec, tt, lat, lon).alt); ALT.push(al); if (al >= 5) run.push([t, al]); else flush(); }
+      flush();
+      var H = 22, mid = H / 2, bump = 2.8, sig = 0.9 * 3600000;
+      var hAt = function(x){ var tm = t0 + x / W * span, b = 0; peaks.forEach(function(p){ var d = (tm - p) / sig; b = Math.max(b, Math.exp(-d * d / 2)); }); return 2.5 + bump * b; };
+      var svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'tl-bulge'); svg.setAttribute('width', W); svg.setAttribute('height', H);
+      svg.style.cssText = 'position:absolute;left:0;top:50%;margin-top:' + (-mid) + 'px;overflow:visible;pointer-events:none;';
+      var halo = 'rgba(' + rgb.join(',') + ',.85)';
+      /* touching stretches (the low near-horizon ones and the high one beside them) become ONE outline, the low part simply fainter,
+         eased across each join: no gap and no extra round ends (user 2026-12-16: "improve how the low horizon dash is ... the gap is a bit big") */
+      /* (user 2026-12-16: "are these properly showing their below seeing limit to horizon fade" -- they weren't: the stretches began at
+         5 deg, already ~25% bright, so some ends were crisp. The outline now spans every stretch above 0 deg, from the altitude itself,
+         so it rises out of nothing at the horizon.) */
+      var groups = [], gs = null; for (var gk = 0; gk < ALT.length; gk++){ var upk = ALT[gk] > 0, pk2 = gk / (ALT.length - 1) * 100;
+        if (upk && !gs) gs = { parts: [], start: pk2, end: pk2 }; else if (upk) gs.end = pk2; else if (gs){ groups.push(gs); gs = null; } }
+      if (gs) groups.push(gs);
+      var defs = document.createElementNS(NS, 'defs'); svg.appendChild(defs);
+      groups.forEach(function(gp){
+        var x0 = gp.start / 100 * W, x1 = Math.min(W, gp.end / 100 * W), top = [], bot = [], xs = [], cap = 6;
+        for (var x = x0; x < x1; x += (x - x0 < cap || x1 - x < cap) ? .1 : 1) xs.push(x); xs.push(x1);
+        xs.forEach(function(x){ var h = hAt(x), e = Math.min(x - x0, x1 - x); if (e < h) h = Math.sqrt(Math.max(0, h * h - (h - e) * (h - e))); top.push(x.toFixed(2) + ',' + (mid - h).toFixed(2)); bot.unshift(x.toFixed(2) + ',' + (mid + h).toFixed(2)); });
+        /* brightness follows the body's real height: faint low down, easing to full between ~9 and ~21 deg, so every change from low
+           to high spreads over as long as the climb takes (user 2026-12-16: "improve the transitioned softness ... for all") */
+        var al = function(x){ var f = Math.max(0, Math.min(ALT.length - 1, x / W * (ALT.length - 1))), i0 = Math.floor(f), i1 = Math.min(ALT.length - 1, i0 + 1), a = ALT[i0] + (ALT[i1] - ALT[i0]) * (f - i0);
+          var tt2 = Math.max(0, Math.min(1, a / 15)); tt2 = tt2 * tt2 * (3 - 2 * tt2); return .9 * tt2; };   /* (clear at 0 deg, full at the 15 deg limit: user 2026-12-16, "they should only fade at 0 and above until our limit") */   /* (nearly clear at the horizon, full by ~22 deg: user 2026-12-16, "make the hidden gradually fade more transparent") */
+        var gid = 'tlb' + Math.random().toString(36).slice(2), lg = document.createElementNS(NS, 'linearGradient'); lg.setAttribute('id', gid); lg.setAttribute('gradientUnits', 'userSpaceOnUse'); lg.setAttribute('x1', x0); lg.setAttribute('x2', x1);
+        var NST = Math.max(8, Math.round((x1 - x0) / 3));
+        for (var k = 0; k <= NST; k++){ var xx = x0 + (x1 - x0) * k / NST, a0 = al(xx);
+          var st = document.createElementNS(NS, 'stop'); st.setAttribute('offset', (k / NST).toFixed(4)); st.setAttribute('stop-color', 'rgb(' + rgb.join(',') + ')'); st.setAttribute('stop-opacity', a0.toFixed(3)); lg.appendChild(st); }
+        defs.appendChild(lg);
+        var p = document.createElementNS(NS, 'path'); p.setAttribute('d', 'M' + top.join('L') + 'L' + bot.join('L') + 'Z'); p.setAttribute('fill', 'url(#' + gid + ')');
+        p.style.filter = 'drop-shadow(0 0 4px ' + halo + ') drop-shadow(0 0 18px ' + halo + ')'; svg.appendChild(p);
+        /* DEPTH (user 2026-12-16, from the lab: D5, "stay black, not green"): shaded like a tube -- a soft light along the top edge, shade along
+           the bottom -- with faint dark notches on the hours; both kept inside the bar's outline and faded with it */
+        var u = Math.random().toString(36).slice(2), cpth = document.createElementNS(NS, 'clipPath'); cpth.setAttribute('id', 'tlc' + u); var cpp = document.createElementNS(NS, 'path'); cpp.setAttribute('d', p.getAttribute('d')); cpth.appendChild(cpp); defs.appendChild(cpth);
+        var ml = lg.cloneNode(true); ml.setAttribute('id', 'tlm' + u); [].forEach.call(ml.querySelectorAll('stop'), function(st){ st.setAttribute('stop-color', '#fff'); }); defs.appendChild(ml);
+        var mk = document.createElementNS(NS, 'mask'); mk.setAttribute('id', 'tlk' + u); var mr = document.createElementNS(NS, 'rect'); mr.setAttribute('x', x0 - 2); mr.setAttribute('y', 0); mr.setAttribute('width', x1 - x0 + 4); mr.setAttribute('height', H); mr.setAttribute('fill', 'url(#tlm' + u + ')'); mk.appendChild(mr); defs.appendChild(mk);
+        var vl = document.createElementNS(NS, 'linearGradient'); vl.setAttribute('id', 'tlv' + u); vl.setAttribute('gradientUnits', 'userSpaceOnUse'); vl.setAttribute('x1', 0); vl.setAttribute('x2', 0); vl.setAttribute('y1', mid - 6); vl.setAttribute('y2', mid + 6);
+        [[0, '#fff', .55], [.3, '#fff', .18], [.55, '#fff', 0], [1, '#000014', .45]].forEach(function(z){ var st = document.createElementNS(NS, 'stop'); st.setAttribute('offset', z[0]); st.setAttribute('stop-color', z[1]); st.setAttribute('stop-opacity', z[2]); vl.appendChild(st); }); defs.appendChild(vl);
+        var grp = document.createElementNS(NS, 'g'); grp.setAttribute('clip-path', 'url(#tlc' + u + ')'); grp.setAttribute('mask', 'url(#tlk' + u + ')');
+        var vr = document.createElementNS(NS, 'rect'); vr.setAttribute('x', x0); vr.setAttribute('y', 0); vr.setAttribute('width', x1 - x0); vr.setAttribute('height', H); vr.setAttribute('fill', 'url(#tlv' + u + ')'); grp.appendChild(vr);
+        var h0 = new Date(t0); h0.setMinutes(0, 0, 0); for (var ht = h0.getTime() + 3600000; ht < t1; ht += 3600000){ var tx = (ht - t0) / span * W; if (tx < x0 + 2 || tx > x1 - 2) continue;
+          var ln = document.createElementNS(NS, 'rect'); ln.setAttribute('x', (tx - .5).toFixed(2)); ln.setAttribute('y', 0); ln.setAttribute('width', 1); ln.setAttribute('height', H); ln.setAttribute('fill', 'rgba(0,0,20,.35)'); grp.appendChild(ln); }
+        svg.appendChild(grp); });
+      bar.appendChild(svg); bar.classList.add('tl-bulged'); });
   }
 
   /* =========================================================
@@ -42528,6 +42587,11 @@ function dayRangeAround(d, days){
       }
       
       tlPlanetTracks.innerHTML = planetsHtml;
+      /* GLOW + BULGE WITH A WIDE HALO (user 2026-12-16, from the planet bars lab: "i like wide halo with glow + bulge"): each stretch is
+         redrawn as one SVG outline with round ends that swells to about twice its thickness around the moment the body is highest (over
+         about two hours), in its own color, with a close glow and a wide faint halo. The plain bars stay underneath as the fallback. */
+      try { var _bT0 = timelineStart, _bT1 = timelineEnd, _bLa = LOCATION.lat, _bLo = LOCATION.lon;
+        requestAnimationFrame(function(){ try { tlBulgeBars(tlPlanetTracks, _bT0, _bT1, _bLa, _bLo); } catch(e){} }); } catch(e){}
       /* THE PLANETS AT THE RIGHT END TOO (user 2026-12-05: "duplicate the planets on the right side too"). Each row's own picture is copied to its right end, so a track can be
          named from either side. The copy lies over the row's last few pixels instead of taking room from it: the tracks stay lined up with the hours above. */
       try { [].forEach.call(tlPlanetTracks.querySelectorAll('.today-tl-planet-row'), function(row){ var ic = row.firstElementChild; if (!ic || ic.classList.contains('today-tl-planet-bar')) return;
