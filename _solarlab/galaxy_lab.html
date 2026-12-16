@@ -164,7 +164,7 @@ var FRAMES = {
   neighborhood: { file:'neighborhood.json', unit:'ly', radius:1000, tab:'galaxy', title:'THE NEIGHBORHOOD',
     short:'A thousand light-years around the Sun, every star at its measured distance. We live inside the Local Bubble, a cavity blown out by supernovas, beside the Radcliffe Wave, a ribbon of gas where Orion’s stars are being born.',
     caption:'A thousand light-years around the Sun, every star at its measured distance. We live inside the Local Bubble, a cavity blown out by supernovas, beside the Radcliffe Wave, a ribbon of gas where Orion’s stars are being born.',
-    credit:'HYG v4.1 · Gaia DR4, ESA/Gaia/DPAC (distances, motions, planet candidates) · Gaia DR3 clusters, Hunt & Reffert 2023 · Local Bubble, Pelgrims+ 2020 · Radcliffe Wave, Alves+ 2020', draw: drawNeighborhood },
+    credit:'HYG v4.1 · Gaia DR4, ESA/Gaia/DPAC (distances, motions, planet candidates) · 3D dust: Edenhofer+ 2024 (CC BY 4.0) · Gaia DR3 clusters, Hunt & Reffert 2023 · Local Bubble, Pelgrims+ 2020 · Radcliffe Wave, Alves+ 2020', draw: drawNeighborhood },
   milkyway: { file:'milkyway.json', unit:'kpc', radius:16.5, tab:'galaxy', title:'THE MILKY WAY',
     short:'Our Galaxy from above: 100,000 light-years of spiral arms, with the Sun about halfway out. One lap of the center takes 230 million years; last time round, dinosaurs were just appearing.',
     caption:'Our Galaxy from above: 100,000 light-years of spiral arms, with the Sun about halfway out. One lap of the center takes 230 million years; last time round, dinosaurs were just appearing.',
@@ -387,7 +387,7 @@ document.getElementById('stage').addEventListener('click', function(e){ var pk =
   if (!best && cur === 'milkyway' && DATA.milkyway){ var card = mwTapCard(x, y); if (card){ pk.innerHTML = '<button class="x" type="button" aria-label="close">\u00d7</button>' + card; pk.style.display = 'block'; pk.dataset.f = cur; render(); return; } }
   if (!best){ pk.style.display = 'none'; if (MWTAP || LNTAP || CWTAP || OBTAP){ MWTAP = null; LNTAP = null; CWTAP = null; OBTAP = null; render(); } return; }
   if (MWTAP){ MWTAP = null; render(); }
-  pk.innerHTML = '<button class="x" type="button" aria-label="close">\u00d7</button>' + (best.html || starCard(best.n)); pk.style.display = 'block'; pk.dataset.f = cur; });
+  pk.innerHTML = '<button class="x" type="button" aria-label="close">\u00d7</button>' + (best.html || (best.ge ? gexoCard(best.ge) : starCard(best.n))); pk.style.display = 'block'; pk.dataset.f = cur; });
 /* TAP ANYWHERE ON THE DISC (item 6): screen -> galactocentric (on the plane), then distance, when its light left, the arm it is
    in, which constellation to look toward and whether that part of the sky is up tonight from your location */
 function mwTapCard(x, y){
@@ -797,6 +797,48 @@ function nbDipper(d){   /* the Big Dipper as seen from the Sun: gnomonic around 
   ctx.strokeStyle = 'rgba(5,219,50,.55)'; ctx.beginPath(); E.forEach(function(e){ ctx.moveTo(pts[e[0]][0], pts[e[0]][1]); ctx.lineTo(pts[e[1]][0], pts[e[1]][1]); }); ctx.stroke();
   pts.forEach(function(q){ dot(q[0], q[1], Math.max(1.2, 3.2 - q[2] * .7), '#fff6e0', .95); }); ctx.restore();
   label(bx + bw / 2, by + 11, 'THE BIG DIPPER FROM EARTH', {size:7, weight:700, alpha:.75, ls:.12}); claim(bx + bw / 2, by + bh / 2, bw, bh); }
+/* THE DUST AROUND US, MEASURED (user 2026-12-15: "do the dust map ... first"). Edenhofer et al. 2024: a 3D map of the interstellar
+   dust out to 4,000 light-years, worked out from how much 54 million stars are dimmed and reddened. Baked by _dustbake.py to the
+   densest 10-parsec cells (galaxy/dust.bin, 4 bytes a cell). Each cell is projected with the frame's own turn and painted into a
+   quarter-size buffer, which is then laid over the stage smoothed: the cells blur into clouds, and turning the frame turns them in
+   3D. The Radcliffe Wave, the Local Bubble's walls and the Orion, Taurus, Perseus and Cepheus clouds are all in it as measured. */
+var DUST = null, DUST_REQ = false, DUST_BUF = null, DUST_ACC = null, DUST_IMG = null;
+function nbDust(d, v){
+  var M = d.dust; if (!M) return false;
+  if (!DUST){ if (!DUST_REQ){ DUST_REQ = true; fetch('galaxy/' + M.file + '?v=' + GAL_BUILD).then(function(r){ return r.arrayBuffer(); }).then(function(ab){
+      var b = new Uint8Array(ab), n = b.length >> 2, L = 3.26156, st = M.step_pc, o = M.origin_pc, P = new Float32Array(n * 3), Wt = new Float32Array(n), lr = Math.log(M.vmax / M.vmin);
+      for (var i = 0; i < n; i++){ P[i * 3] = (o[0] + (b[i * 4] + .5) * st) * L; P[i * 3 + 1] = (o[1] + (b[i * 4 + 1] + .5) * st) * L; P[i * 3 + 2] = (o[2] + (b[i * 4 + 2] + .5) * st) * L;
+        Wt[i] = Math.exp((b[i * 4 + 3] - 1) / 254 * lr) * M.vmin / M.vmax; }   /* back to linear density, 0..1 */
+      DUST = { n: n, P: P, W: Wt, cell: st * L }; if (cur === 'neighborhood') render(); }).catch(function(){}); }
+    return false; }
+  /* each cell adds its density to the pixel it lands on (a column sum, so what reads dark-and-thick on the sky reads bright here),
+     then 1 - e^(-k sum) maps it to light: the thin haze stays faint, the dense clouds stand out */
+  var F = 4, bw = Math.ceil(W / F), bh = Math.ceil(H / F), np = bw * bh;
+  if (!DUST_BUF || DUST_BUF.width !== bw || DUST_BUF.height !== bh){ DUST_BUF = DUST_BUF || document.createElement('canvas'); DUST_BUF.width = bw; DUST_BUF.height = bh;
+    DUST_ACC = new Float32Array(np); DUST_IMG = DUST_BUF.getContext('2d').createImageData(bw, bh); }
+  var A = DUST_ACC; A.fill(0);
+  var cp = Math.cos(N3.yaw), sp = Math.sin(N3.yaw), ct = Math.cos(N3.tilt), stl = Math.sin(N3.tilt), s = v.s / F, cx = v.cx / F, cy = v.cy / F;
+  var ax = -s * sp, ay = -s * cp, bx = -s * ct * cp, by = s * ct * sp, bz = -s * stl, P = DUST.P, Wt = DUST.W, n = DUST.n;
+  var px = DUST.cell * s, a2 = px * px;   /* a cell's footprint in buffer pixels: spread its weight so zooming does not change the brightness */
+  /* (shared between the four nearest pixels by where it falls, so the regular grid of cells leaves no dotted pattern) */
+  for (var i = 0; i < n; i++){ var x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], fx = cx + ax * x + ay * y - .5, fy = cy + bx * x + by * y + bz * z - .5, X = Math.floor(fx), Y = Math.floor(fy);
+    if (X < 0 || X >= bw - 1 || Y < 0 || Y >= bh - 1) continue; var u = fx - X, w = fy - Y, m = Wt[i] * a2, o = Y * bw + X;
+    A[o] += m * (1 - u) * (1 - w); A[o + 1] += m * u * (1 - w); A[o + bw] += m * (1 - u) * w; A[o + bw + 1] += m * u * w; }
+  /* thin haze a dim brown, the thick clouds a warm cream; never so opaque the stars behind are lost */
+  var D = DUST_IMG.data, K = .9;
+  for (var q = 0; q < np; q++){ var t = 1 - Math.exp(-K * A[q]), o4 = q * 4; if (t < .006){ D[o4 + 3] = 0; continue; }
+    D[o4] = 150 + 100 * t; D[o4 + 1] = 104 + 100 * t; D[o4 + 2] = 76 + 84 * t; D[o4 + 3] = 255 * Math.min(.42, .08 + t * .5); }
+  var g = DUST_BUF.getContext('2d'); g.putImageData(DUST_IMG, 0, 0);
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  var blur = Math.max(3, Math.min(9, px * F * .9)); if ('filter' in ctx) ctx.filter = 'blur(' + blur.toFixed(1) + 'px)';
+  ctx.drawImage(DUST_BUF, 0, 0, bw * F, bh * F); ctx.filter = 'none'; ctx.restore();
+  return true;
+}
+/* a planet candidate's card, built when it is tapped (building 6,588 of them every frame cost 40 ms) */
+function gexoCard(e){ var dly = Math.round(Math.hypot(e[0], e[1], e[2]));
+  return '<span class="k">GAIA DR4 · ' + (e[6] === 2 ? 'A CONFIRMED PLANET' : 'A PLANET CANDIDATE') + '</span><b>' + (e[5] || e[4]).toUpperCase() + '</b>' + dly.toLocaleString() + ' LIGHT-YEARS FROM US<br>'
+    + (e[6] === 2 ? 'GAIA SAW THE STAR WOBBLE IN ITS PATH ACROSS THE SKY, AND FOLLOW-UP CONFIRMED THE PLANET PULLING IT'
+      : 'GAIA SAW THE STAR WOBBLE IN ITS PATH ACROSS THE SKY, PULLED BY SOMETHING UNSEEN: A GIANT PLANET, OR A BROWN DWARF OR SMALL STAR. NOT YET CONFIRMED' + (e[6] === 1 ? ' · THIS STAR ALREADY HAS KNOWN PLANETS' : '')); }
 function drawNeighborhood(d, v){
   var s = v.s;
   /* the stars where they will be: a shifted copy of the catalogue each frame (the clusters, gas and bubble stay as measured today) */
@@ -810,7 +852,8 @@ function drawNeighborhood(d, v){
      the gas is a textured field, not a smooth tube. Width wanders along the wave, fractal noise (in light-year units, so
      it holds still across zooms) breaks it into clumps and wisps, dark dust lanes cut through it, and it thickens into
      bright knots at the named star-forming clouds. Rendered at half the stage size, cached per size and scale. */
-  radcliffeGas(d, v);
+  /* (2026-12-15: the measured dust replaces the drawn gas once it has loaded; the drawn gas stays as the fallback) */
+  if (!nbDust(d, v)) radcliffeGas(d, v);
   var CLOUDS = [['ORION', 209, -19, 1300], ['TAURUS', 172, -15, 460], ['PERSEUS', 160, -20, 950], ['CEPHEUS', 110, 15, 1100], ['CYGNUS', 85, -1, 2400]];
   /* the Local Bubble shell */
   ctx.save(); ctx.beginPath(); d.bubble.forEach(function(b, i){ var l = b[0] * Math.PI/180, r = b[1]; var q = P3(v, r * Math.cos(l), r * Math.sin(l), 0); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.closePath();
@@ -840,10 +883,7 @@ function drawNeighborhood(d, v){
     d.gexo.forEach(function(e){ var q = P3(v, e[0], e[1], e[2]); if (q[0] < -4 || q[0] > W + 4 || q[1] < TOPPAD - 4 || q[1] > H + 4) return;
       var far = tilted ? Math.max(0, Math.min(1, (-q[2] + 300) / 1400)) : Math.min(1, Math.abs(e[2]) / 600); GX[far < .33 ? 0 : far < .66 ? 1 : 2].push(q[0], q[1]);
       if (e[6] === 2) GR.push([q[0], q[1], e]);
-      var dly = Math.round(Math.hypot(e[0], e[1], e[2]));
-      PICKS.push({ x: q[0], y: q[1], html: '<span class="k">GAIA DR4 · ' + (e[6] === 2 ? 'A CONFIRMED PLANET' : 'A PLANET CANDIDATE') + '</span><b>' + (e[5] || e[4]).toUpperCase() + '</b>' + dly.toLocaleString() + ' LIGHT-YEARS FROM US<br>'
-        + (e[6] === 2 ? 'GAIA SAW THE STAR WOBBLE IN ITS PATH ACROSS THE SKY, AND FOLLOW-UP CONFIRMED THE PLANET PULLING IT'
-          : 'GAIA SAW THE STAR WOBBLE IN ITS PATH ACROSS THE SKY, PULLED BY SOMETHING UNSEEN: A GIANT PLANET, OR A BROWN DWARF OR SMALL STAR. NOT YET CONFIRMED' + (e[6] === 1 ? ' · THIS STAR ALREADY HAS KNOWN PLANETS' : '')) }); });
+      PICKS.push({ x: q[0], y: q[1], ge: e }); });
     ctx.save(); ctx.fillStyle = '#05DB32'; [.6, .4, .22].forEach(function(al, k){ var a = GX[k]; if (!a.length) return; ctx.globalAlpha = al; ctx.beginPath(); for (var i = 0; i < a.length; i += 2) ctx.rect(a[i] - .8, a[i + 1] - .8, 1.6, 1.6); ctx.fill(); }); ctx.restore();
     GR.forEach(function(g){ glow(g[0], g[1], 9, C.gold, .4); ring(g[0], g[1], 4.5, '#05DB32', 1.2, .9); }); }
   /* words first, so star names yield to them */
@@ -874,7 +914,7 @@ function drawNeighborhood(d, v){
   var _ap = P3(v, 11.1, 12.24, 7.25);
   if (CENTURY) eonLine(v.cx, v.cy, (_ap[0] - v.cx) / s, (_ap[1] - v.cy) / s, 40364, s, 'THE SOLAR SYSTEM, THROUGH THE NEIGHBORHOOD', SPAN_YR > 1e8 ? 'THE SUN’S DRIFT AGAINST THE NEARBY STARS. OVER BILLIONS OF YEARS THE NEIGHBORS CHANGE, SO THIS MEASURES SPEED, NOT A ROUTE.' : 'THE SUN’S DRIFT AGAINST THE NEARBY STARS, TOWARD HERCULES. THEY ORBIT THE GALAXY WITH US, AND EARTH’S DAILY SPIN AND YEARLY LOOP CANCEL OUT.', 'TOWARD HERCULES, NEAR VEGA', null);
   var bq = P3(v, 330, 260, 0); label(bq[0], bq[1], 'LOCAL BUBBLE', {color:C.goldS, size:10.5, weight:700, alpha:.85}); label(bq[0], bq[1] + 13, 'THE HOT, NEARLY EMPTY CAVITY WE LIVE IN', {color:C.goldS, size:8, alpha:.6, ls:.12}); claim(bq[0], bq[1] + 6, 230, 28);
-  var rq = P3(v, -600, 700, 0); label(rq[0], rq[1], 'RADCLIFFE WAVE', {color:'#9fc5ff', size:10.5, weight:700, alpha:.85}); label(rq[0], rq[1] + 13, '9,000 LIGHT-YEARS OF STAR-FORMING GAS · PALER WHERE IT RISES ABOVE THE PLANE', {color:'#9fc5ff', size:8, alpha:.6, ls:.12}); claim(rq[0], rq[1] + 6, 330, 28);
+  var rq = P3(v, -600, 700, 0); label(rq[0], rq[1], 'RADCLIFFE WAVE', {color:'#9fc5ff', size:10.5, weight:700, alpha:.85}); label(rq[0], rq[1] + 13, (DUST ? '9,000 LIGHT-YEARS OF STAR-FORMING GAS · THE WARM HAZE: MEASURED DUST' : '9,000 LIGHT-YEARS OF STAR-FORMING GAS · PALER WHERE IT RISES ABOVE THE PLANE'), {color:'#9fc5ff', size:8, alpha:.6, ls:.12}); claim(rq[0], rq[1] + 6, 330, 28);
   if (!tilted){ label(v.cx, TOPPAD + 48, '↑ TO THE GALACTIC CENTER · 26,000 LIGHT-YEARS', {size:9.5, alpha:.55}); claim(v.cx, TOPPAD + 48, 300, 14); }
   else { var gq = P3(v, 1150, 0, 0); label(Math.max(150, Math.min(W - 150, gq[0])), Math.max(TOPPAD + 48, Math.min(H - 40, gq[1])), 'TO THE GALACTIC CENTER · 26,000 LY', {size:9, alpha:.55}); }
   if (W >= 700 && !tilted){ label(28, v.cy, '← THE SUN’S ORBIT RUNS THIS WAY · 500,000 MPH', {size:9.5, alpha:.55, align:'left'}); claim(170, v.cy, 290, 14); }
