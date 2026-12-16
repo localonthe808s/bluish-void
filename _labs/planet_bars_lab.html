@@ -41,7 +41,14 @@ var V = [
   ['B', 'POLISH ONLY', 'Same bars, rounder ends and a slightly wider, softer glow. Nothing added.'],
   ['C', 'HIGHEST: THE BAR BRIGHTENS', 'Around the moment a body is highest its bar gets a little brighter and lighter, fading in and out over about an hour. No marker.'],
   ['D', 'HIGHEST: A SOFT TICK', 'A short, soft light tick crosses the bar at the moment it is highest.'],
-  ['E', 'HIGHEST: THE TIME', 'The time it is highest, written small above the bar in its own color. No marker.']
+  ['E', 'HIGHEST: THE TIME', 'The time it is highest, written small above the bar in its own color. No marker.'],
+  /* (2026-12-15, user: "try options that are glowing and then have a bulge for their highest time") -- the bar and its bulge are one
+     outline, drawn as a single shape, so there is no seam, dot or ring; the glow is the bar's own color around it */
+  ['F', 'GLOW + BULGE', 'Glowing bars that swell smoothly to about twice their thickness around the highest moment (over about two hours), in their own color.', { bump: 2.8, sig: .9, white: 0, glow: [3, 8] }],
+  ['G', 'GLOW + LIGHT BULGE', 'As F, and the bulge also lightens a little toward white at its middle.', { bump: 2.8, sig: .9, white: .4, glow: [3, 8] }],
+  ['H', 'GLOW + TIGHT BULGE', 'A shorter, rounder swell (about an hour), slightly brighter glow.', { bump: 2.4, sig: .5, white: .25, glow: [3, 10] }],
+  ['I', 'SOFT GLOW + LONG BULGE', 'A gentle swell over a few hours, peaking at the highest moment, with a softer glow.', { bump: 2, sig: 1.8, white: .15, glow: [2, 6] }],
+  ['J', 'GLOW + SUBTLE BULGE', 'The smallest swell: just enough to find the highest moment, with the polished glow.', { bump: 1.5, sig: .7, white: .2, glow: [3, 8] }]
 ];
 Promise.all([fetch('planet_bars_data.json?v=1').then(function(r){ return r.json(); }), fetch('planet_bars_geom.json?v=1').then(function(r){ return r.json(); })]).then(function(a){
   var D = a[0], G = a[1];
@@ -59,6 +66,7 @@ Promise.all([fetch('planet_bars_data.json?v=1').then(function(r){ return r.json(
     st.style.width = G.w + 'px'; st.style.height = G.h + 'px'; st.style.backgroundImage = 'url(planet_bars_bg.png?v=1)';
     D.rows.forEach(function(r, i){
       var row = document.createElement('div'); row.className = 'row'; row.style.left = G.barX + 'px'; row.style.width = G.barW + 'px'; row.style.top = (3 + 7 + i * 16 - 2.5) + 'px'; row.style.color = r.color;
+      if (v[3]) bulgeRow(row, r, v[3], G.barW); else
       r.segs.forEach(function(s){ var e = document.createElement('div'); e.className = 'vis ' + (s[2] ? 'solid' : 'dashed'); e.style.left = s[0] + '%'; e.style.width = s[1] + '%'; e.style.background = r.color; e.style.color = r.color; row.appendChild(e); });
       r.peaks.forEach(function(p){ var pct = p[0] / 1440 * 100;
         if (v[0] === 'C'){ var g = document.createElement('div'); g.className = 'pkglow'; g.style.left = (pct - 2.5) + '%'; g.style.width = '5%';
@@ -68,6 +76,31 @@ Promise.all([fetch('planet_bars_data.json?v=1').then(function(r){ return r.json(
       st.appendChild(row); });
     wrap.appendChild(st); card.appendChild(wrap); host.appendChild(card); });
 });
+
+/* one shape per segment: half-thickness h(x) = 2.5 px + bump * exp(-(dt/sig h)^2 / 2) around each highest moment, ends rounded */
+function bulgeRow(row, r, o, W){
+  var H = 22, mid = H / 2, NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.style.cssText = 'position:absolute;left:0;top:' + (2.5 - mid) + 'px;overflow:visible;pointer-events:none;';
+  var pc = document.createElement('canvas').getContext('2d'); pc.fillStyle = r.color; var c = pc.fillStyle, rgb;
+  if (c[0] === '#') rgb = [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; else { var m = c.match(/[\d.]+/g); rgb = [+m[0], +m[1], +m[2]]; }
+  var hx = function(x){ var min = x / W * 1440, b = 0; (r.peaks || []).forEach(function(p){ var d = (min - p[0]) / 60 / o.sig; b = Math.max(b, Math.exp(-d * d / 2)); }); return { h: 2.5 + o.bump * b, b: b }; };
+  var defs = document.createElementNS(NS, 'defs'); svg.appendChild(defs);
+  r.segs.forEach(function(sg, si){
+    var x0 = sg[0] / 100 * W, x1 = (sg[0] + sg[1]) / 100 * W, top = [], bot = [];
+    for (var x = x0; x <= x1 + .01; x += 1){ var q = hx(Math.min(x, x1)), h = q.h, e = Math.min(x - x0, x1 - x);
+      if (e < h) h = Math.sqrt(Math.max(0, h * h - (h - e) * (h - e)));   /* round ends */
+      top.push([Math.min(x, x1), mid - h]); bot.push([Math.min(x, x1), mid + h]); }
+    var d = 'M' + top.map(function(p){ return p[0].toFixed(1) + ',' + p[1].toFixed(2); }).join('L') + 'L' + bot.reverse().map(function(p){ return p[0].toFixed(1) + ',' + p[1].toFixed(2); }).join('L') + 'Z';
+    var path = document.createElementNS(NS, 'path'); path.setAttribute('d', d);
+    /* fill: the planet's color, lightening toward white only inside the bulge (G, H, I) */
+    var gid = 'g' + Math.random().toString(36).slice(2), lg = document.createElementNS(NS, 'linearGradient'); lg.setAttribute('id', gid); lg.setAttribute('gradientUnits', 'userSpaceOnUse'); lg.setAttribute('x1', x0); lg.setAttribute('x2', x1);
+    for (var k = 0; k <= 24; k++){ var xx = x0 + (x1 - x0) * k / 24, w = o.white * hx(xx).b, st = document.createElementNS(NS, 'stop');
+      st.setAttribute('offset', (k / 24).toFixed(3)); st.setAttribute('stop-color', 'rgb(' + [0, 1, 2].map(function(i){ return Math.round(rgb[i] + (255 - rgb[i]) * w); }).join(',') + ')'); lg.appendChild(st); }
+    defs.appendChild(lg); path.setAttribute('fill', 'url(#' + gid + ')'); path.setAttribute('opacity', sg[2] ? .9 : .4);
+    path.style.filter = 'drop-shadow(0 0 ' + o.glow[0] + 'px ' + r.color + ') drop-shadow(0 0 ' + o.glow[1] + 'px ' + r.color + ')';
+    svg.appendChild(path); });
+  row.appendChild(svg);
+}
 </script>
 </body>
 </html>
