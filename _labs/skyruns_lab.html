@@ -248,15 +248,46 @@ function streetWater(g, u, Wv){ var cols = g.cols, i, fs = cols.map(floodFrac); 
   for (x = -20; x <= Wv + 20; x += 6){ var px = x / u, a = null, b = null; for (i = 0; i < cols.length; i++){ var cx = cols[i].x + cols[i].w / 2; if (cx <= px) a = i; if (cx >= px && b == null) b = i; }
     var fa = a == null ? 0 : fs[a], fb = b == null ? 0 : fs[b], t = (a == null || b == null || a === b) ? 0 : (px - (cols[a].x + cols[a].w / 2)) / ((cols[b].x + cols[b].w / 2) - (cols[a].x + cols[a].w / 2)); t = t * t * (3 - 2 * t);
     pts.push([x, (fa * (1 - t) + fb * t) * DEP]); }
-  var gid = 'fw' + Math.random().toString(36).slice(2, 7), surf = function(dy, amp, ph){ var d = ''; pts.forEach(function(p, k){ var y = bot - p[1] + dy + (p[1] > .5 ? Math.sin((p[0] + ph) / 9) * amp : 0); d += (k ? ' L' : 'M') + p[0].toFixed(1) + ' ' + y.toFixed(1); }); return d; };
-  var seal = ' L' + (Wv + 20) + ' ' + (bot + 30) + ' L-20 ' + (bot + 30) + ' Z', rip = '';
+  /* water finds its level: across a flooded stretch the surface is nearly flat (at its deepest point's level), sloping only at the stretch's edges */
+  (function(){ var k = 0; while (k < pts.length){ if (pts[k][1] < .8){ k++; continue; } var a0 = k; while (k < pts.length && pts[k][1] >= .8) k++; var a1 = k - 1, lev = 0, q;
+    for (q = a0; q <= a1; q++) lev = Math.max(lev, pts[q][1]); var ramp = 10;   /* ~60 units of shore: the edges slope out gently */
+    for (q = a0; q <= a1; q++){ var e = Math.min(q - a0, a1 - q) / ramp, sh = e >= 1 ? 1 : e * e * (3 - 2 * e); pts[q][1] = (lev * .9 + pts[q][1] * .1) * Math.max(.08, sh); } } })();
+  /* FLASH FLOOD (user 2026-12-17: "improve flash flooding visuals"): past the flooding rate the pool turns into a flood -- silty brown water, a current
+     racing through it, a rough surface with foam breaking along the waterline, debris riding it, rain splashing in. All of it scales with how far
+     the rain is past flooding (fl: 0 a calm blue pool, 1 a flash flood). */
+  var fmax = Math.max.apply(null, fs), fl = Math.max(0, Math.min(1, (fmax - .35) / .55));
+  var mix = function(a, b, t){ return a.map(function(v, k){ return Math.round(v + (b[k] - v) * t); }).join(','); };
+  var c1 = mix([92, 155, 224], [150, 128, 92], fl), c2 = mix([63, 118, 194], [118, 98, 68], fl), c3 = mix([23, 55, 102], [62, 50, 34], fl), cb2 = mix([127, 178, 232], [168, 148, 112], fl);
+  var gid = 'fw' + Math.random().toString(36).slice(2, 7), amp0 = 2.2 + 2.2 * fl, wl = 9 - 3 * fl, segs = (function(){ var out = [], cur = null; pts.forEach(function(p, k){ if (p[1] > .5){ if (!cur) cur = [k, k]; else cur[1] = k; } else if (cur){ out.push(cur); cur = null; } }); if (cur) out.push(cur); return out; })(),
+    surf = function(dy, amp, ph, closed){ var d = ''; segs.forEach(function(sg){ var a = Math.max(0, sg[0] - 1), b = Math.min(pts.length - 1, sg[1] + 1);
+      for (var k = a; k <= b; k++){ var p = pts[k], y = bot - p[1] + (p[1] > .5 ? dy + Math.sin((p[0] + ph) / wl) * amp * Math.min(1, p[1] / 10) : 0); d += (k === a ? 'M' : ' L') + p[0].toFixed(1) + ' ' + y.toFixed(1); }
+      if (closed) d += ' L' + pts[b][0].toFixed(1) + ' ' + (bot + 2) + ' L' + pts[a][0].toFixed(1) + ' ' + (bot + 2) + ' Z '; }); return d; };
+  var seal = '', rip = '', extra = '';
+  var depthAt = function(x){ var best = pts[0]; pts.forEach(function(p){ if (Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p; }); return best[1]; };
   pts.forEach(function(p){ if (p[1] > 6 && _rand() < .22){ var rr = _rnd(3.5, 6.5), d = _rnd(1.3, 2.2); rip += '<ellipse cx="' + p[0].toFixed(0) + '" cy="' + (bot - p[1] + _rnd(1.5, 5)).toFixed(1) + '" rx="' + rr.toFixed(1) + '" ry="' + (rr * .3).toFixed(1) + '" fill="none" stroke="rgba(215,238,255,.55)" stroke-width=".9"><animate attributeName="rx" values="' + (rr * .2).toFixed(1) + ';' + (rr * 1.2).toFixed(1) + '" dur="' + d.toFixed(2) + 's" begin="-' + _rnd(0, 2).toFixed(2) + 's" repeatCount="indefinite"/><animate attributeName="opacity" values=".6;0" dur="' + d.toFixed(2) + 's" begin="-' + _rnd(0, 2).toFixed(2) + 's" repeatCount="indefinite"/></ellipse>'; } });
+  if (fl > .05){
+    var flow = 1, spd = 22 + 30 * fl;   /* the current runs left to right */
+    /* current streaks racing through the water */
+    for (i = 0; i < Math.round(10 + 30 * fl); i++){ var sx0 = _rnd(-10, Wv), dep = depthAt(sx0); if (dep < 8) continue; var sy = bot - dep * _rnd(.15, .85), L = _rnd(6, 14), du = (Wv / spd) * _rnd(.7, 1.2) / 6;
+      extra += '<line x1="0" y1="' + sy.toFixed(1) + '" x2="' + L.toFixed(1) + '" y2="' + sy.toFixed(1) + '" stroke="rgba(235,225,200,' + (.25 + .35 * fl).toFixed(2) + ')" stroke-width=".8" stroke-linecap="round"><animateTransform attributeName="transform" type="translate" values="' + sx0.toFixed(0) + ' 0;' + (sx0 + 40).toFixed(0) + ' 0" dur="' + du.toFixed(2) + 's" begin="-' + _rnd(0, du).toFixed(2) + 's" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.2;.7;1" dur="' + du.toFixed(2) + 's" begin="-' + _rnd(0, du).toFixed(2) + 's" repeatCount="indefinite"/></line>'; }
+    /* foam breaking along the waterline */
+    pts.forEach(function(p){ if (p[1] > 10 && _rand() < .45 * fl){ var fx = p[0], fy = bot - p[1] - 1, du2 = _rnd(.8, 1.6);
+      extra += '<g><animateTransform attributeName="transform" type="translate" values="0 0;' + (8 * flow) + ' -1;' + (14 * flow) + ' 0" dur="' + du2.toFixed(2) + 's" begin="-' + _rnd(0, du2).toFixed(2) + 's" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;0" dur="' + du2.toFixed(2) + 's" begin="-' + _rnd(0, du2).toFixed(2) + 's" repeatCount="indefinite"/>'
+        + '<path d="M' + fx.toFixed(1) + ' ' + fy.toFixed(1) + ' q2 -2.2 4 0 q2 -1.6 4 .2" fill="none" stroke="rgba(250,250,245,.95)" stroke-width="1.1" stroke-linecap="round"/><circle cx="' + (fx + 5).toFixed(1) + '" cy="' + (fy - 1.6).toFixed(1) + '" r=".7" fill="#fff"/></g>'; } });
+    /* debris riding the current: sticks and leaves, bobbing as they go */
+    for (i = 0; i < Math.round(2 + 5 * fl); i++){ var dx0 = _rnd(0, Wv), dd = depthAt(dx0); if (dd < 12) continue; var dy0 = bot - dd + _rnd(.5, 2.5), du3 = (Wv / (spd * .55)) * _rnd(.8, 1.2) / 5, stick = _rand() < .55;
+      extra += '<g><animateTransform attributeName="transform" type="translate" values="0 0;60 0" dur="' + du3.toFixed(1) + 's" begin="-' + _rnd(0, du3).toFixed(1) + 's" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.12;.85;1" dur="' + du3.toFixed(1) + 's" begin="-' + _rnd(0, du3).toFixed(1) + 's" repeatCount="indefinite"/>'
+        + '<g transform="translate(' + dx0.toFixed(0) + ' ' + dy0.toFixed(1) + ')"><g><animateTransform attributeName="transform" type="rotate" values="-12;14;-12" dur="' + _rnd(1.2, 2).toFixed(2) + 's" repeatCount="indefinite"/>'
+        + (stick ? '<rect x="-3.5" y="-.5" width="7" height="1.1" rx=".5" fill="#5b4632"/><rect x="1.2" y="-1.6" width="2.4" height=".7" rx=".35" fill="#5b4632" transform="rotate(-30 1.2 -1.6)"/>' : '<path d="M-2.2 0 Q0 -2 2.4 0 Q0 1.6 -2.2 0Z" fill="' + (['#9a7b2f', '#7d8a3a', '#a4582c'][Math.floor(_rnd(0, 3))]) + '"/>') + '</g></g></g>'; }
+    /* rain splashing in */
+    for (i = 0; i < Math.round(8 + 14 * fl); i++){ var spx = _rnd(0, Wv), spd2 = depthAt(spx); if (spd2 < 8) continue; var spy = bot - spd2 + _rnd(-1, 1.5), du4 = _rnd(.5, .9);
+      extra += '<path d="M' + (spx - 1.6).toFixed(1) + ' ' + spy.toFixed(1) + ' l.8 -2.2 M' + (spx + 1.6).toFixed(1) + ' ' + spy.toFixed(1) + ' l-.8 -2.2" stroke="rgba(225,240,255,.85)" stroke-width=".7" stroke-linecap="round" opacity="0"><animate attributeName="opacity" values="0;0;1;0" keyTimes="0;.6;.75;1" dur="' + du4.toFixed(2) + 's" begin="-' + _rnd(0, du4).toFixed(2) + 's" repeatCount="indefinite"/></path>'; } }
   var wave = function(path, dur, dir){ return '<g><animateTransform attributeName="transform" type="translate" values="0 0;' + (dir * 18) + ' 0;0 0" dur="' + dur + 's" repeatCount="indefinite"/>' + path + '</g>'; };
-  return '<defs><linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="0" y1="' + (bot - DEP).toFixed(0) + '" x2="0" y2="' + (bot + 6).toFixed(0) + '"><stop offset="0" stop-color="#5c9be0" stop-opacity=".5"/><stop offset=".4" stop-color="#3f76c2" stop-opacity=".58"/><stop offset="1" stop-color="#173766" stop-opacity=".72"/></linearGradient></defs>'
-    + '<g><animateTransform attributeName="transform" type="translate" values="0 0;0 -1.6;0 0" dur="3.4s" repeatCount="indefinite"/>'
-    + wave('<path d="' + surf(-3, 1.6, 20) + seal + '" fill="#7fb2e8" opacity=".3"/>', 7, 1)
-    + wave('<path d="' + surf(0, 2.2, 0) + seal + '" fill="url(#' + gid + ')"/><path d="' + surf(0, 2.2, 0) + '" fill="none" stroke="rgba(200,228,255,.65)" stroke-width="1.2"/>', 6, -1)
-    + rip + '</g>'; }
+  return '<defs><linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="0" y1="' + (bot - DEP).toFixed(0) + '" x2="0" y2="' + (bot + 6).toFixed(0) + '"><stop offset="0" stop-color="rgb(' + c1 + ')" stop-opacity="' + (.42 + .1 * fl).toFixed(2) + '"/><stop offset=".4" stop-color="rgb(' + c2 + ')" stop-opacity="' + (.52 + .12 * fl).toFixed(2) + '"/><stop offset="1" stop-color="rgb(' + c3 + ')" stop-opacity="' + (.72 + .2 * fl).toFixed(2) + '"/></linearGradient></defs>'
+    + '<g><animateTransform attributeName="transform" type="translate" values="0 0;0 ' + (-1.6 - 1.4 * fl).toFixed(1) + ';0 0" dur="' + (3.4 - 1.4 * fl).toFixed(1) + 's" repeatCount="indefinite"/>'
+    + wave('<path d="' + surf(-3, amp0 * .7, 20, true) + '" fill="rgb(' + cb2 + ')" opacity=".32"/>', (7 - 3.5 * fl).toFixed(1), 1)
+    + wave('<path d="' + surf(0, amp0, 0, true) + '" fill="url(#' + gid + ')"/><path d="' + surf(0, amp0, 0, false) + '" fill="none" stroke="rgba(' + mix([200, 228, 255], [245, 238, 220], fl) + ',.75)" stroke-width="' + (1.2 + .5 * fl).toFixed(1) + '"/>', (6 - 3 * fl).toFixed(1), -1)
+    + extra + rip + '</g>'; }
 function layerBand(g, salt){ _srand(_hash('layers|' + salt)); var c0 = g.cols[0], H = c0.ih, W = g.W, u = 100 / H, Wv = W * u, s = '', x, i;
   var isNight = function(px){ var k = 0, best = 1e9; g.cols.forEach(function(c, j){ var d = Math.abs(c.x + c.w / 2 - px); if (d < best){ best = d; k = j; } }); var h = hourOf(g.cols[k].t); return h < 7 || h >= 17; };
   var ci = 'ci' + Math.random().toString(36).slice(2, 7);
