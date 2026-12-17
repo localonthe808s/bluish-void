@@ -32,7 +32,7 @@ LOG = os.path.join(HERE, 'report_log.json')
 
 MARKETS = [
     ('ny_high',  'kalshi_ny.json',      'New York high',  'high', 'New York'),
-    ('ny_low',   'kalshi_low_ny.json',  'New York low',   'low',  'New York'),
+    # ('ny_low', 'kalshi_low_ny.json', 'New York low', 'low', 'New York'),   # dropped 2026-12-16: NY high only
 ]
 # the leg a bet is made on: a high at the noon lock, a low the evening before
 BET_LEGS = {'high': ('lock', 'eve', 'fav'), 'low': ('eve', 'lock')}   # fav: the paper favorite-we-agree-with bet (kalshi_daily.fav_bet, 2026-12-14)
