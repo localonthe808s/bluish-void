@@ -203,6 +203,25 @@ function cloudRun(state, Wv, n, salt){ _srand(_hash('cloudrun|' + salt)); var s 
 function coverAt(cols, x, li){ var a = null, b = null; for (var i = 0; i < cols.length; i++){ var cx = cols[i].x + cols[i].w / 2; if (cx <= x) a = i; if (cx >= x && b == null) b = i; }
   var va = function(i){ return cols[i] && cols[i].hml ? cols[i].hml[li] / 100 : 0; }; if (a == null) return va(b); if (b == null || a === b) return va(a);
   var xa = cols[a].x + cols[a].w / 2, xb = cols[b].x + cols[b].w / 2, t = (x - xa) / (xb - xa); t = t * t * (3 - 2 * t); return va(a) * (1 - t) + va(b) * t; }
+/* CUMULUS BY CONVECTION (user 2026-12-17: "when is larger cloud shown?" -> "build it into C"): cover sets how MANY clouds; the air's convection
+   sets how BIG each one is -- golden hour's own classification (index.html, the cloud-types panel): convective = CAPE > 300 or lifted index < 0;
+   Cb with thunder (or CAPE > 1000, low > 30 %, rain); congestus at CAPE > 800 and low > 40 %; mediocris at CAPE > 200 or low > 35 %; else humilis.
+   Heavy low cloud without convection is a stratocumulus deck. hml = [high, mid, low, cape, lifted index, rain]. */
+function cuSpecies(c){ var h = c.hml || [0, 0, 0, 0, 10, 0], cL = h[2], cape = h[3] || 0, li = h[4] == null ? 10 : h[4], pr = h[5] || 0, thunder = c.code >= 95;
+  var conv = cape > 300 || li < 0;
+  if (thunder || (cape > 1000 && cL > 30 && pr > .3)) return 'cb';
+  if (conv && cL > 25 && cape > 300){ if (cape > 800 && cL > 40) return 'congestus'; if (cape > 200 || cL > 35) return 'mediocris'; }
+  return 'humilis'; }
+function cuDraw(sp, x, cl, puff, night){ var s = '', i, base = 64, sc;
+  if (sp === 'humilis'){ var nb = 2 + Math.floor(_rnd(0, 2) + cl * 1.5); sc = _rnd(.3, .38) * (.9 + .4 * cl); for (i = 0; i < nb; i++) s += puff(x + (i - (nb - 1) / 2) * _rnd(6, 9), base - 4 + _rnd(-2, 1.5) - (i === Math.floor(nb / 2) ? 2 : 0), sc * _rnd(.8, 1.05)); return { s:s, w:nb * 8 }; }
+  if (sp === 'mediocris'){ var n1 = 3 + Math.floor(_rnd(0, 2)); sc = _rnd(.38, .46); for (i = 0; i < n1; i++) s += puff(x + (i - (n1 - 1) / 2) * 9, base - 2 + _rnd(-2, 2), sc * _rnd(.85, 1.05));
+    for (i = 0; i < 2; i++) s += puff(x + (i - .5) * 9 + _rnd(-2, 2), base - 12 + _rnd(-2, 2), sc * _rnd(.8, .95)); return { s:s, w:n1 * 9 + 6 }; }
+  /* congestus and Cb: a tower of puffs stacked up the band, narrowing as it rises; a Cb's top spreads into a flat anvil, its base darker */
+  var tiers = sp === 'cb' ? 6 : 4, top = sp === 'cb' ? 4 : 18, wide = sp === 'cb' ? 4 : 3;
+  for (var t = 0; t < tiers; t++){ var y = base - (base - top - 6) * t / (tiers - 1), n = Math.max(1, wide - Math.floor(t * (wide - 1) / (tiers - 1))), scT = (sp === 'cb' ? .5 : .44) - t * .025;
+    for (i = 0; i < n; i++) s += puff(x + (i - (n - 1) / 2) * 10 + _rnd(-2, 2), y + _rnd(-2, 2), scT * _rnd(.9, 1.05), t === 0 && (sp === 'cb' || night) ? 'dark' : null); }
+  if (sp === 'cb') s += '<g opacity=".95">' + cloud(x - 62, -36 + top, .9, 'grey', 1 + Math.floor(_rnd(0, 20)), 'deck') + '</g>';
+  return { s:s, w: sp === 'cb' ? 90 : 46 }; }
 function layerBand(g, salt){ _srand(_hash('layers|' + salt)); var c0 = g.cols[0], H = c0.ih, W = g.W, u = 100 / H, Wv = W * u, s = '', x, i;
   var isNight = function(px){ var k = 0, best = 1e9; g.cols.forEach(function(c, j){ var d = Math.abs(c.x + c.w / 2 - px); if (d < best){ best = d; k = j; } }); var h = hourOf(g.cols[k].t); return h < 7 || h >= 17; };
   var ci = 'ci' + Math.random().toString(36).slice(2, 7);
@@ -214,17 +233,18 @@ function layerBand(g, salt){ _srand(_hash('layers|' + salt)); var c0 = g.cols[0]
   s += '<g filter="url(#' + ci + ')">' + hi + '</g>';
   /* (review 2026-12-17, "thats not good": stray cotton balls, a lone deck that stopped dead, stars showing through) --
      the night sky behind cloud is veiled as far as the cover goes, so stars fade where it is cloudy; night cloud is grey and dim, not day-white */
-  var puff = function(cx, cy, sc, seed){ var nt = isNight(cx / u); return nt ? '<g opacity=".72">' + cloud(cx - 50 * sc, cy - 54 * sc, sc, 'dark', seed, 'puff') + '</g>' : _cloudAt(cx, cy, sc, seed); };
+  var puff = function(cx, cy, sc, seedOrVar, v2){ var seed = typeof seedOrVar === 'number' ? seedOrVar : 1 + Math.floor(_rnd(0, 13)), vr = typeof seedOrVar === 'string' ? seedOrVar : v2, nt = isNight(cx / u);
+    if (nt) return '<g opacity=".72">' + cloud(cx - 50 * sc, cy - 54 * sc, sc, 'dark', seed, 'puff') + '</g>'; return vr === 'dark' ? cloud(cx - 50 * sc, cy - 54 * sc, sc, 'grey', seed, 'puff') : _cloudAt(cx, cy, sc, seed); };
+  var nearCol = function(px){ var k = 0, best = 1e9; g.cols.forEach(function(c, j){ var d = Math.abs(c.x + c.w / 2 - px); if (d < best){ best = d; k = j; } }); return g.cols[k]; };
   /* MID: altocumulus -- patches of small puffs, more and closer as cover rises */
   for (x = 6; x < Wv; x += 18){ var cm = coverAt(g.cols, x / u, 1); if (_rand() > cm * 1.05) continue; var py = _rnd(36, 50), np = 3 + Math.floor(cm * 5);
     for (i = 0; i < np; i++) s += puff(x + _rnd(-10, 10) * (1.2 - cm * .5), py + _rnd(-4, 4), _rnd(.15, .22), 1 + Math.floor(_rnd(0, 13))); }
   /* LOW: cumulus that grows and crowds together as cover rises, fading into a continuous stratus deck past ~55% (every piece drawn, its opacity following the cover) */
-  for (x = -10; x < Wv + 10; x += 16){ var cl = coverAt(g.cols, Math.max(0, x) / u, 2), deckA = Math.max(0, Math.min(1, (cl - .55) / .25));
+  for (x = -10; x < Wv + 10; x += 16){ var cl = coverAt(g.cols, Math.max(0, x) / u, 2), spc = cuSpecies(nearCol(Math.max(0, x) / u)), deckA = spc === 'humilis' ? Math.max(0, Math.min(1, (cl - .55) / .25)) : 0;
     if (deckA > 0) s += '<g opacity="' + deckA.toFixed(2) + '">' + cloud(x - 34, -6 + _rnd(-2, 2), _rnd(.72, .82), isNight(Math.max(0, x) / u) ? 'dark' : 'grey', 1 + Math.floor(_rnd(0, 20)), 'deck') + '</g>';
-    /* a fair-weather cumulus, not crumbs (user 2026-12-17, the lone specks at 4-19 % low cover): two to four puffs overlapping into one cloud,
-       wider than tall, a readable size; light cover means fewer clouds, never smaller ones */
-    if (cl > .03 && cl < .85 && _rand() < Math.min(1, cl * 1.6 + .05) * .55){ var nb = 2 + Math.floor(_rnd(0, 2) + cl * 1.5), cy = _rnd(54, 64) - cl * 5, base = _rnd(.3, .38) * (.9 + .4 * cl);
-      for (i = 0; i < nb; i++) s += puff(x + (i - (nb - 1) / 2) * _rnd(6, 9), cy + _rnd(-2, 1.5) - (i === Math.floor(nb / 2) ? 2 : 0), base * _rnd(.8, 1.05), 1 + Math.floor(_rnd(0, 13))); x += 10; } }
+    /* a cumulus of the hour's species (count from the cover; humilis also gives way to the deck past ~55 %) */
+    var want = spc === 'humilis' ? Math.min(1, cl * 1.6 + .05) * .55 : Math.min(1, cl * 1.3 + .1) * (spc === 'cb' ? .35 : spc === 'congestus' ? .5 : .6);
+    if (cl > .03 && (spc !== 'humilis' || cl < .85) && _rand() < want){ var dr = cuDraw(spc, x + _rnd(-4, 4), cl, puff, isNight(Math.max(0, x) / u)); s += dr.s; x += Math.max(0, dr.w - 10); } }
   return '<svg class="ic" width="' + W + '" height="' + H + '" viewBox="0 0 ' + Wv.toFixed(1) + ' 100" preserveAspectRatio="none" style="position:absolute;left:0;top:' + c0.iy + 'px;overflow:visible;pointer-events:none">' + s + '</svg>'; }
 function svgFor(run, boxW, boxH, v, salt, unitH, runCols){ unitH = unitH || boxH; var Wv = 100 * boxW / unitH, Hv = 100 * boxH / unitH, n = run.end - run.start + 1, id = 'f' + Math.random().toString(36).slice(2, 7);
   var sparse = v === 'B' || v === 'C', trio = v === 'B';   /* (C: B's night sky, the loose birds by day -- user 2026-12-17 "C lacks Bs night sky detail, merge those") */
@@ -234,8 +254,10 @@ function svgFor(run, boxW, boxH, v, salt, unitH, runCols){ unitH = unitH || boxH
     + '<mask id="' + id + '" maskUnits="userSpaceOnUse" x="-40" y="-40" width="' + (Wv + 80) + '" height="' + (Hv + 80) + '"><rect x="-40" y="-40" width="' + (Wv + 80) + '" height="' + (Hv + 80) + '" fill="url(#' + id + 'g)"/></mask></defs><g mask="url(#' + id + ')">' + body + '</g></svg>'; }
 
 /* CLOUD PREVIEWS: stand cloud hours into today's strip (the backdrop has no icons; overridden hours are drawn by the strip's own functions) */
-var CLOUDPICK = [['AS CAPTURED', null], ['PARTLY CLOUDY AFTERNOON (12\u20135 PM)', [12, 17, 2, [35, 45, 30]]], ['OVERCAST MORNING (8\u201311 AM)', [8, 11, 3, [20, 70, 95]]], ['FOG AT DAWN (4\u20137 AM)', [4, 7, 45, [0, 0, 20]]]], CLOUDSEL = 0;
-function withOverride(g){ var o = CLOUDPICK[CLOUDSEL][1]; if (!o) return g; var g2 = Object.assign({}, g); g2.cols = g.cols.map(function(c){ var h = hourOf(c.t); if (h >= o[0] && h <= o[1]) return Object.assign({}, c, { code:o[2], kind:'other', ov:1, hml:o[3] }); return c; }); return g2; }
+var CLOUDPICK = [['AS CAPTURED', null], ['PARTLY CLOUDY AFTERNOON (12\u20135 PM)', [12, 17, 2, [35, 45, 30]]], ['OVERCAST MORNING (8\u201311 AM)', [8, 11, 3, [20, 70, 95]]], ['FOG AT DAWN (4\u20137 AM)', [4, 7, 45, [0, 0, 20]]], ['SUMMER BUILD-UP (12\u20136 PM)', 'build']], CLOUDSEL = 0;
+var BUILD = { 12:[0, 10, 22, 150, 1, 0, 1], 13:[0, 15, 30, 420, -1, 0, 2], 14:[10, 20, 38, 650, -2, 0, 2], 15:[20, 25, 46, 1000, -3, 0, 2], 16:[45, 30, 55, 1500, -5, .2, 3], 17:[60, 35, 62, 1700, -6, .6, 95], 18:[40, 30, 50, 900, -3, .1, 2] };   /* [high, mid, low, CAPE, LI, rain, code] */
+function withOverride(g){ var o = CLOUDPICK[CLOUDSEL][1]; if (!o) return g;
+  if (o === 'build'){ var gb = Object.assign({}, g); gb.cols = g.cols.map(function(c){ var b = BUILD[hourOf(c.t)]; return b ? Object.assign({}, c, { code:b[6], kind:'other', ov:1, hml:b.slice(0, 6) }) : c; }); return gb; } var g2 = Object.assign({}, g); g2.cols = g.cols.map(function(c){ var h = hourOf(c.t); if (h >= o[0] && h <= o[1]) return Object.assign({}, c, { code:o[2], kind:'other', ov:1, hml:o[3] }); return c; }); return g2; }
 function hourIcon(c){ _srand(_hash(c.code + '|' + c.t)); var st = cloudState(c.code), inner = st === 'partly' ? partly('sct') : st === 'overcast' ? overcastDeck() : st === 'fog' ? fogBars() : '';
   return '<svg class="ic" width="' + c.iw + '" height="' + c.ih + '" viewBox="0 0 100 100" style="position:absolute;left:' + c.ix + 'px;top:' + c.iy + 'px;overflow:visible">' + inner + '</svg>'; }
 function stage(g, name, v, imgs){ g = withOverride(g); var wrap = document.createElement('div'); wrap.className = 'stage'; wrap.style.width = g.W + 'px'; wrap.style.height = g.H + 'px';
