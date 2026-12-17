@@ -110,3 +110,73 @@ function _miniFlockBirds(kBoost, roamK){
   }
   return out;
 }
+/* clouds (extracted from index.html for the clear-sky runs lab, 2026-12-17) */
+let CLOUD_SHAPE = 'widelow';
+const SHAPES = {
+  wide:    [[50,55,33,11],[27,58,15,9],[73,58,15,9],[44,49,15,10],[61,50,14,10]],
+  low:     [[50,58,30,9],[30,60,14,7],[70,60,14,7],[43,52,14,9],[60,53,13,9],[50,49,12,8]],
+  // hybrids of the two favourites:
+  widelow: [[50,57,33,10],[27,59,15,8],[73,59,15,8],[43,51,15,9],[61,52,14,9],[50,48,13,8]],
+  // widelow base + heaped's rising top — TALLER raincloud for the precip icons
+  // (a flat deck reads as fair-weather; rain comes from a built-up cloud)
+  tallrain:[[50,57,33,10],[27,59,15,8],[73,59,15,8],[42,50,15,10],[61,51,14,10],[50,44,13,11],[44,38,10,9],[57,39,10,9],[50,33,8,7]],
+  broad:   [[50,56,35,10],[25,59,16,8],[75,59,16,8],[41,50,16,9],[60,51,15,9]],
+  softlow: [[50,58,31,9],[31,60,15,7],[69,60,15,7],[45,53,14,8],[58,53,14,8],[50,50,13,8],[38,55,10,7]],
+  classic: [[50,51,27,14],[33,56,14,10],[67,55,15,11],[47,44,16,12],[62,47,12,9]],
+  heaped:  [[50,55,22,12],[35,59,14,10],[65,58,15,11],[45,43,15,13],[58,41,13,12],[50,35,11,10]],
+  // fuller mini-cumulus for scattered fair-weather clouds — flat-ish base, bumpy top,
+  // same fractal filter as the main cloud so each reads as a real detailed cloud
+  puff:    [[50,55,14,8],[37,58,9,7],[63,58,9,7],[46,48,10,8],[58,49,9,8],[50,44,7,6]],
+  // wider + flatter wide-low, for the overcast deck (single continuous mass)
+  deck:    [[50,56,48,8],[18,58,18,6],[82,58,18,6],[34,51,18,7],[66,52,17,7],[50,49,15,6],[8,57,11,5],[92,57,11,5]],
+};
+function cloud(ox,oy,s,variant,seed,shapeName){
+  const fx=uid();
+  const lc = variant==='dark' ? '#c4cdda' : variant==='grey' ? '#e8eef5' : '#ffffff';   // lighting-colour tints the mass
+  const ell = (SHAPES[shapeName||CLOUD_SHAPE]||SHAPES.classic).map(([cx,cy,rx,ry])=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`).join('');
+  // positioning lives on an OUTER wrapper (attribute transform); the bob animation
+  // lives on an INNER group — a CSS `transform` replaces any inline transform
+  // ATTRIBUTE on the same element, so mixing them there would strip the position.
+  return `<g transform="translate(${ox},${oy}) scale(${s})">
+    <defs>
+      <filter id="${fx}" x="-45%" y="-55%" width="190%" height="215%" color-interpolation-filters="sRGB">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="3.4" result="blob"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.03 0.043" numOctaves="4" seed="${seed||8}" result="nz"/>
+        <feDisplacementMap in="blob" in2="nz" scale="19" xChannelSelector="R" yChannelSelector="G" result="shape"/>
+        <feDiffuseLighting in="nz" surfaceScale="3.2" diffuseConstant="1.15" lighting-color="${lc}" result="lit">
+          <feDistantLight azimuth="235" elevation="60"/>
+        </feDiffuseLighting>
+        <feComposite in="lit" in2="shape" operator="in" result="cloud"/>
+        <feGaussianBlur in="cloud" stdDeviation="0.4"/>
+      </filter>
+    </defs>
+    <g class="an-cloud"><g filter="url(#${fx})">${ell}</g></g>
+  </g>`;
+}
+function _cloudAt(cx,cy,s,seed){ return cloud(cx-50*s, cy-54*s, s, 'white', seed, 'puff'); }
+const _PARTLY = {
+  few: [[30,44,0.34,5],[62,34,0.27,12],[50,62,0.30,7]],
+  sct: [[22,42,0.32,5],[50,30,0.26,12],[74,46,0.31,7],[36,62,0.28,3],[66,62,0.25,9]],
+  bkn: [[15,38,0.30,5],[31,25,0.25,12],[49,41,0.32,7],[65,27,0.27,3],[83,37,0.26,4],
+        [23,54,0.27,9],[41,60,0.30,2],[58,50,0.28,6],[76,57,0.27,8],[90,48,0.23,13],
+        [33,70,0.26,11],[62,67,0.29,1]],
+};
+function partly(level){
+  const key = level==='few' ? 'few' : level==='bkn' ? 'bkn' : 'sct';
+  return _PARTLY[key].map(([x,y,s,seed])=>_cloudAt(x,y,s,seed)).join('');
+}
+function overcastDeck(){ return cloud(0,-9,1.0,'grey',8,'deck'); }
+function fogBars(){
+  const f=uid();
+  const rows=[[44,1.6,.3],[52,2.4,.48],[60,2.8,.58],[68,2.9,.58],[76,2.5,.5],[84,2.0,.4],[90,1.6,.28]];
+  let bands='';
+  rows.forEach(([cy,ry,op])=>{ bands+=`<ellipse cx="${(50+_rnd(-5,7)).toFixed(0)}" cy="${cy}" rx="${_rnd(41,47).toFixed(0)}" ry="${ry}" fill="rgba(236,242,250,${op})"/>`; });
+  return `<defs>
+      <filter id="${f}" x="-25%" y="-35%" width="150%" height="170%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.045 0.1" numOctaves="3" seed="21" result="t"/>
+        <feDisplacementMap in="SourceGraphic" in2="t" scale="10" xChannelSelector="R" yChannelSelector="G" result="d"/>
+        <feGaussianBlur in="d" stdDeviation="2.1"/>
+      </filter>
+    </defs>
+    <g class="an-fog" filter="url(#${f})">${bands}</g>`;
+}
