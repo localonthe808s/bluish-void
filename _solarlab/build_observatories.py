@@ -552,6 +552,7 @@ NOT_SKY = re.compile(r'launch|rocket|falcon|booster|lift-?off|launch ?pad|clean 
 NOT_SKY_DESC = re.compile(r'laborator|planetary scientist|\bscientists? (?:on|at|in|from)\b|photo was (?:captured|taken) at|\bsimulant\b|samples? (?:of|prepared|packed)|'
                           r'packed for delivery|the making of|control room|mission control|celebrat|\bcheers?\b|competition|cartoon|puppet|postcard|collage|'
                           r'\bposed?\b|portrait of|\binterview', re.I)
+ESA_REAL = re.compile(r"\b(?:image|images|imaged|taken|captured|acquired|measured|measurement|observ\w*|photograph\w*|camera|cameras|selfie|M-CAM|data|sees?|seen|views?|viewed|mosaic)\b", re.I)
 IS_SKY = re.compile(r'galax|nebula|cluster|supernova|\bstars?\b|stellar|planet|exoplanet|\bmoons?\b|jupiter|saturn|uranus|neptune|'
                     r'volcan|erupt|lava|comet|asteroid|kuiper|\bio\b|europa|ganymede|callisto|pluto|charon|arrokoth|aurora|\bsun\b|solar wind|corona|\bcme\b|wispr|flare|spectr|light curve|\bdata\b|chart|graph|'
                     r'\bplot\b|\bmap\b|visuali|simulat|deep field|universe|cosmic|\bdust\b|black hole|quasar|lens|potm|infrared|'
@@ -673,6 +674,12 @@ def _is_sky(src, it):
     # celebration): ESA's new API gives no alt text, but each description opens by saying what the picture shows. ("team" is left out:
     # the real first image of Mercury's caption mentions the science operations team.)
     if NOT_SKY_DESC.search(it.get('title', '') + ' ' + (it.get('desc', '') or '')[:260]): return False
+    # A PICTURE ESA TOOK SAYS SO (same day: two spacecraft renders and two flyby infographics stayed): from ESA's new search API a picture is
+    # kept only when its title or the opening of its description speaks of an image, a camera, an observation or data, and is not a flyby
+    # preview card written ahead of time ("will fly past")
+    if src in ('esaint', 'esasolo', 'esagaia', 'esabepi'):
+        dsc = (it.get('desc', '') or '')
+        if not ESA_REAL.search(it.get('title', '') + ' ' + dsc[:400]) or re.search(r'\bwill (?:fly|pass|make|be)\b', dsc[:260]): return False
     # an ESA explainer card ("Why Solar Orbiter is angling towards the Sun's poles") is an infographic, not a picture of the sky
     if src.startswith('esa') and re.match(r'why\b', it.get('title', ''), re.I): return False
     # a NASA mission blog's illustrations are of the SPACECRAFT (e.g. Parker drawn against the Sun)
