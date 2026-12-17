@@ -71,29 +71,52 @@ function dayRun(Wv, n, salt, trio){ var s = '', plan = flockPlan(n, trio), nb = 
   for (var r = 0; pool.length < nb + 2; r++) pool = pool.concat(birdsFrom(salt + '|' + r));
   for (var k = 0; k < nb; k++) s += '<g class="sb" data-k="' + k + '" data-g="' + plan[k] + '">' + pool[k] + '</g>';
   return s; }
+/* THE HERO'S BIRD MOTION (user 2026-12-17: "this isnt like the birds move in our heros, theyre slow and awkward"): flock.js flies its birds at
+   60-125 px/s (S = panel width / 1180, .45 on a phone), beating at 11-16 rad/s in bursts of 0.5-2 s with 0.35-1.25 s glides, turning on banked arcs
+   at a bird's rate. The same numbers here, in the run's own units (100 = the icon's height): each bird holds a heading and speed, turns toward
+   where it wants to go at no more than ~2.4 rad/s (so it swoops and loops back at the run's ends), speeds up while it flaps and coasts slightly
+   down while it glides; a trio steers to its shared heading and keeps together. */
 function startFlock(svg, Wv, trio, salt){ var els = [].slice.call(svg.querySelectorAll('.sb')); _srand(_hash('flock|' + salt));
-  var gx = {}; var B = els.map(function(el, k){ var gi = +el.getAttribute('data-g'), grp = gi >= 0; if (grp && gx[gi] == null) gx[gi] = _rnd(15, Wv - 25);
+  var pxu = 100 / 48, S = salt.indexOf('phone') === 0 ? .45 : 1;   /* (flock.js: S = panel width / 1180, .45 on a phone; the icon box is 48 px tall) */
+  var VMIN = 60 * S * pxu * .75, VMAX = 125 * S * pxu * .75, TURN = 2.4, Y0 = 26, Y1 = 74, EDGE = 26;
+  var gx = {}, gh = {};
+  var B = els.map(function(el, k){ var gi = +el.getAttribute('data-g'), grp = gi >= 0; if (grp && gx[gi] == null){ gx[gi] = _rnd(30, Wv - 30); gh[gi] = _rand() < .5 ? 0 : Math.PI; }
     var home = grp ? gx[gi] : 12 + (Wv - 24) * (k + .5) / els.length + _rnd(-8, 8);
-    return { el:el, g:gi, home:home, x: grp ? gx[gi] + (k % 3) * 9 : home, y: grp ? 40 + (k % 3) * 7 : _rnd(30, 70), vx: (_rand() < .5 ? -1 : 1) * _rnd(9, 14), vy: _rnd(-2, 2),
-    wa: _rnd(0, 6.28), grp: grp, flap: _rnd(.8, 2.4), glide: 0, wings: [].slice.call(el.querySelectorAll('.an-wingbeat, .an-birdbob')) }; });
+    return { el:el, g:gi, home:home, x: grp ? gx[gi] + (k % 3) * 10 : home, y: grp ? 42 + (k % 3) * 8 : _rnd(32, 68), th: grp ? gh[gi] + _rnd(-.2, .2) : (_rand() < .5 ? _rnd(-.4, .4) : Math.PI + _rnd(-.4, .4)),
+      v: _rnd(VMIN, VMAX), vt: _rnd(VMIN, VMAX), wa: 0, gl: 0, gt: _rnd(0, 2), wings: [].slice.call(el.querySelectorAll('.an-wingbeat, .an-birdbob')) }; });
+  function ang(a){ while (a > Math.PI) a -= 6.2832; while (a < -Math.PI) a += 6.2832; return a; }
   var last = performance.now();
-  function step(now){ var dt = Math.min(.05, (now - last) / 1000); last = now; if (!document.body.contains(svg)) return;
-    B.forEach(function(b){ var ax = 0, ay = 0;
-      b.wa += (_rand() - .5) * 2.2 * dt; ax += Math.cos(b.wa) * 5; ay += Math.sin(b.wa) * 3;   /* wander */
+  function step(now){ var dt = Math.min(.04, (now - last) / 1000); last = now; if (!document.body.contains(svg)) return;
+    B.forEach(function(b){
+      /* where it wants to go: its own wandering heading, kept roughly level */
+      b.wa += (_rand() - .5) * 3 * dt; b.wa = Math.max(-.5, Math.min(.5, b.wa));
+      var dirX = Math.cos(b.th) >= 0 ? 1 : -1, want = dirX > 0 ? b.wa : Math.PI - b.wa;
+      /* the run's ends: swing round and come back (a loop, not a wall) */
+      if (b.x > Wv - EDGE && Math.cos(b.th) > 0) want = Math.PI + (b.y < 50 ? .5 : -.5);
+      if (b.x < EDGE && Math.cos(b.th) < 0) want = (b.y < 50 ? .5 : -.5);
+      /* a loose home stretch, so a long run stays covered */
+      var hd = b.x - b.home; if (Math.abs(hd) > Wv * .18 && Math.sign(Math.cos(b.th)) === Math.sign(hd)) want = hd > 0 ? Math.PI - b.wa : b.wa;
+      /* the icon band: climb or dive back into it */
+      var vy = Math.sin(want); if (b.y < Y0) vy = Math.max(vy, .45); if (b.y > Y1) vy = Math.min(vy, -.45);
+      want = Math.atan2(vy, Math.cos(want) || (dirX * .01));
+      /* company: apart from anyone too close; a trio flies as one */
+      var sx = 0, sy = 0, ah = 0, an = 0, cx = 0, cy = 0;
       B.forEach(function(o){ if (o === b) return; var dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy) || .01;
-        if (d < 13){ ax += dx / d * (13 - d) * 2.2; ay += dy / d * (13 - d) * 2.2; }                     /* keep apart */
-        var mate = b.g >= 0 && b.g === o.g, reach = mate ? 60 : 26, coh = mate ? .55 : .08, ali = mate ? .9 : .25;
-        if (d < reach){ ax += (o.vx - b.vx) * ali * .3 - dx * coh * .05; ay += (o.vy - b.vy) * ali * .3 - dy * coh * .05; } });   /* align, hold together */
-      var hd = b.x - b.home; if (Math.abs(hd) > Wv * .12) ax -= hd * .035;   /* a loose home stretch: roam, but spread along the whole run */
-      if (b.x < 12) ax += (12 - b.x) * 2.5; if (b.x > Wv - 12) ax -= (b.x - (Wv - 12)) * 2.5;   /* the run's ends: turn back */
-      if (b.y < 28) ay += (28 - b.y) * 2; if (b.y > 72) ay -= (b.y - 72) * 2; ay -= b.vy * .8;    /* the icon band; level flight */
-      b.vx += ax * dt; b.vy += ay * dt; var sp = Math.hypot(b.vx, b.vy), mx = b.glide > 0 ? 12 : 17, mn = 7;
-      if (sp > mx){ b.vx *= mx / sp; b.vy *= mx / sp; } else if (sp < mn){ b.vx *= mn / sp; b.vy *= mn / sp; }
-      if (b.glide > 0){ b.glide -= dt; if (b.glide <= 0){ b.flap = _rnd(1, 2.6); b.wings.forEach(function(w){ w.style.animationPlayState = 'running'; }); } }
-      else { b.flap -= dt; if (b.flap <= 0){ b.glide = _rnd(.5, 1.4); b.wings.forEach(function(w){ w.style.animationPlayState = 'paused'; }); } }   /* flap and glide */
-      b.x += b.vx * dt; b.y += b.vy * dt;
-      var f = b.vx < 0 ? -1 : 1, bank = Math.max(-24, Math.min(24, Math.atan2(b.vy, Math.abs(b.vx)) * 57.3));
-      b.el.setAttribute('transform', 'translate(' + b.x.toFixed(2) + ' ' + b.y.toFixed(2) + ') scale(' + f + ' 1) rotate(' + bank.toFixed(1) + ')'); });
+        if (d < 16){ sx += dx / d * (16 - d); sy += dy / d * (16 - d); }
+        if (b.g >= 0 && o.g === b.g){ ah += o.th; an++; cx += o.x; cy += o.y; } });
+      if (an){ var mh = ah / an, tx = cx / an - b.x, ty = cy / an - b.y; want = Math.atan2(Math.sin(mh) * 1.2 + ty * .02, Math.cos(mh) * 1.2 + tx * .02); }
+      if (sx || sy) want = Math.atan2(Math.sin(want) + sy * .06, Math.cos(want) + sx * .06);
+      /* turn toward it at a bird's rate */
+      var out = b.x < EDGE * .5 || b.x > Wv - EDGE * .5 || b.y < Y0 || b.y > Y1, dth = ang(want - b.th), mx = TURN * (out ? 2.2 : 1) * dt; b.th += Math.max(-mx, Math.min(mx, dth)); b.bank = (b.bank || 0) * .85 + dth * .15;
+      /* flap and glide: flapping it holds or gains speed, gliding it coasts and sinks a little */
+      b.gt -= dt; if (b.gt <= 0){ b.gl = (!b.gl && _rand() < .55) ? 1 : 0; b.gt = b.gl ? .35 + _rand() * .9 : .5 + _rand() * 1.5; if (!b.gl) b.vt = _rnd(VMIN, VMAX);
+        b.wings.forEach(function(w){ w.style.animationPlayState = b.gl ? 'paused' : 'running'; }); }
+      if (b.gl){ b.v = Math.max(VMIN, b.v - VMAX * .25 * dt); b.th += Math.cos(b.th) >= 0 ? .25 * dt : -.25 * dt; }
+      else b.v += (b.vt - b.v) * Math.min(1, 2.5 * dt);
+      b.x += Math.cos(b.th) * b.v * dt; b.y += Math.sin(b.th) * b.v * dt;
+      b.x = Math.max(-30, Math.min(Wv + 30, b.x)); b.y = Math.max(Y0 - 16, Math.min(Y1 + 16, b.y));
+      var f = Math.cos(b.th) < 0 ? -1 : 1, pitch = Math.atan2(Math.sin(b.th), Math.abs(Math.cos(b.th))) * 57.3;
+      b.el.setAttribute('transform', 'translate(' + b.x.toFixed(2) + ' ' + b.y.toFixed(2) + ') scale(' + f + ' 1) rotate(' + Math.max(-35, Math.min(35, pitch)).toFixed(1) + ')'); });
     requestAnimationFrame(step); }
   requestAnimationFrame(step); }
 
