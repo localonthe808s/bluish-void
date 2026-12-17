@@ -549,6 +549,9 @@ NOT_SKY = re.compile(r'launch|rocket|falcon|booster|lift-?off|launch ?pad|clean 
                      r'turntable|/education/|transparent background|\bvs\.? |citizen scien|\bbridges?\b|infographic|checks? in\b|'
                      # ESA's new search API (2026-11-04) names its infographics and control-room shots plainly: a fleet chart, a journey diagram, a stats card
                      r'science fleet|final commands|sky-scanning complete|journey around|in numbers|by the numbers', re.I)
+NOT_SKY_DESC = re.compile(r'laborator|planetary scientist|\bscientists? (?:on|at|in|from)\b|photo was (?:captured|taken) at|\bsimulant\b|samples? (?:of|prepared|packed)|'
+                          r'packed for delivery|the making of|control room|mission control|celebrat|\bcheers?\b|competition|cartoon|puppet|postcard|collage|'
+                          r'\bposed?\b|portrait of|\binterview', re.I)
 IS_SKY = re.compile(r'galax|nebula|cluster|supernova|\bstars?\b|stellar|planet|exoplanet|\bmoons?\b|jupiter|saturn|uranus|neptune|'
                     r'volcan|erupt|lava|comet|asteroid|kuiper|\bio\b|europa|ganymede|callisto|pluto|charon|arrokoth|aurora|\bsun\b|solar wind|corona|\bcme\b|wispr|flare|spectr|light curve|\bdata\b|chart|graph|'
                     r'\bplot\b|\bmap\b|visuali|simulat|deep field|universe|cosmic|\bdust\b|black hole|quasar|lens|potm|infrared|'
@@ -666,6 +669,10 @@ def _is_sky(src, it):
         if not RUBIN_ONLY.search(blob) or NOT_RUBIN_SKY.search(it.get('title', '') + ' ' + it.get('alt', '')): return False
     words = ' '.join([it.get('alt', ''), it.get('title', ''), it.get('img', ''), it.get('desc', '')[:300]])
     if NOT_SKY.search(it.get('alt', '') + ' ' + it.get('img', '') + ' ' + it.get('title', '')): return False
+    # THE DESCRIPTION SAYS WHAT IT IS (user 2026-12-17, BepiColombo's strip: a lab rig, a scientist, a jar of test dust, a control room, a
+    # celebration): ESA's new API gives no alt text, but each description opens by saying what the picture shows. ("team" is left out:
+    # the real first image of Mercury's caption mentions the science operations team.)
+    if NOT_SKY_DESC.search(it.get('title', '') + ' ' + (it.get('desc', '') or '')[:260]): return False
     # an ESA explainer card ("Why Solar Orbiter is angling towards the Sun's poles") is an infographic, not a picture of the sky
     if src.startswith('esa') and re.match(r'why\b', it.get('title', ''), re.I): return False
     # a NASA mission blog's illustrations are of the SPACECRAFT (e.g. Parker drawn against the Sun)
