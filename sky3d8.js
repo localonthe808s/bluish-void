@@ -658,7 +658,8 @@ window._bvSkyWind = { at: wAt, tempC: function(){ return WND.tC; }, surface: fun
 
 /* ---------------- the night sky of the month (a baked west view) ---------------- */
 var STAR = { tex: null, m: 0, busy: 0 };
-function starLoad(){ var m = new Date().getMonth() + 1; if (STAR.m === m || STAR.busy) return; STAR.busy = 1; var im = new Image(); im.crossOrigin = 'anonymous';
+function starLoad(){ var m = new Date().getMonth() + 1; if (STAR.m === m || STAR.busy) return;
+  if ((window.innerWidth || 1200) <= 768) return;   /* NOT ON PHONES (user 2026-12-17: "find and remove the vertical haze on the phone hero"): on a tall phone frame this west view's Milky Way stood as a vertical smear down the hero's right side, beside the hero's own Milky Way photo */ STAR.busy = 1; var im = new Image(); im.crossOrigin = 'anonymous';
   im.onload = function(){ gl.activeTexture(gl.TEXTURE1); var T = STAR.tex || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, T); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, im); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
