@@ -469,6 +469,22 @@ function wetSim(wrap, g, opts){
     for (k = foam.length - 1; k >= 0; k--){ var f = foam[k]; f.t += dt; f.x += (18 + 26 * fl) * dt; var fj = Math.max(0, Math.min(N - 1, Math.round(f.x / 2))); if (f.t > f.life || f.x > W || D[fj] < 10) foam.splice(k, 1); }   /* (foam piled up at the shore as a white blob) */
     debris.forEach(function(b){ b.x += (14 + 22 * fl) * dt; b.a += dt * (.8 + R() * .3); if (b.x > W + 10 || surfY(b.x) == null || D[Math.max(0, Math.min(N - 1, Math.round(b.x / 2)))] < 9) { var di2 = 0, tries = 0; do { di2 = Math.floor(R() * N * .5); tries++; } while (D[di2] < 10 && tries < 40); b.x = di2 * 2; } });
     draw(now); requestAnimationFrame(step); }
+  var rPts = [], rMax = 0, RSC = 36 / 2.4;   /* px per in/hr: 2.4 in/hr reaches ~64 px up */
+  (function(){ var first = -1, last = -1; cols.forEach(function(c, q){ if (c.kind && c.kind !== 'snow'){ if (first < 0) first = q; last = q; } rMax = Math.max(rMax, c.kind ? c.rate : 0); });
+    if (first < 0) return; for (var q = Math.max(0, first - 1); q <= Math.min(cols.length - 1, last + 1); q++){ var c = cols[q]; rPts.push([(c.x0 + c.x1) / 2, c.kind ? c.rate : 0]); } })();
+  var rCol = function(r){ return r >= 1.75 ? [255, 71, 71] : r >= .3 ? [255, 148, 64] : [127, 182, 255]; };
+  function rateLine(now){ if (rMax < .3 || rPts.length < 2) return; var yOf = function(r){ return bot - 2 - Math.min(2.6, r) * RSC; }, gr = x.createLinearGradient(rPts[0][0], 0, rPts[rPts.length - 1][0], 0);
+    rPts.forEach(function(p){ var t = (p[0] - rPts[0][0]) / (rPts[rPts.length - 1][0] - rPts[0][0]), c = rCol(p[1]); gr.addColorStop(Math.max(0, Math.min(1, t)), 'rgb(' + c.join(',') + ')'); });
+    var path = function(){ x.beginPath(); x.moveTo(rPts[0][0], yOf(rPts[0][1])); for (var q = 1; q < rPts.length; q++){ var p0 = rPts[q - 1], p1 = rPts[q], mx = (p0[0] + p1[0]) / 2; x.bezierCurveTo(mx, yOf(p0[1]), mx, yOf(p1[1]), p1[0], yOf(p1[1])); } };
+    if (rMax > 1.2){ var dy = yOf(1.75); x.save(); x.setLineDash([3, 4]); x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = .8; x.beginPath(); x.moveTo(rPts[0][0], dy); x.lineTo(rPts[rPts.length - 1][0], dy); x.stroke(); x.restore();
+    }
+    var pulse = .8 + .2 * Math.sin(now * .003);
+    x.save(); x.strokeStyle = gr; x.lineCap = 'round'; x.lineJoin = 'round';
+    x.globalAlpha = .35 * pulse; x.lineWidth = 6; x.filter = 'blur(3px)'; path(); x.stroke(); x.filter = 'none';
+    x.globalAlpha = .95; x.lineWidth = 1.6; path(); x.stroke(); x.restore();
+    var pk = rPts.reduce(function(a, b){ return b[1] > a[1] ? b : a; }), pc = rCol(pk[1]), py = yOf(pk[1]);
+    x.save(); x.fillStyle = 'rgb(' + pc.join(',') + ')'; x.shadowColor = 'rgb(' + pc.join(',') + ')'; x.shadowBlur = 6; x.beginPath(); x.arc(pk[0], py, 2.1, 0, 6.283); x.fill(); x.shadowBlur = 0; x.fillStyle = '#fff'; x.beginPath(); x.arc(pk[0], py, .9, 0, 6.283); x.fill();
+    x.restore(); }   /* (the peak's number rides in the FLASH FLOOD label: on the line it sat on the wind row) */
   function draw(now){ x.clearRect(0, 0, W, H);
     /* rain, far first */
     drops.sort(function(a, b){ return a.z - b.z; });
@@ -478,7 +494,7 @@ function wetSim(wrap, g, opts){
       var gr = x.createLinearGradient(d.x, d.y - L, d.x + wind * L, d.y); gr.addColorStop(0, 'rgba(200,222,250,0)'); gr.addColorStop(1, 'rgba(214,232,255,' + a.toFixed(2) + ')');
       x.strokeStyle = gr; x.lineWidth = (d.kind === 'drizzle' ? .5 : .6) + d.z * .9; x.lineCap = 'round'; x.beginPath(); x.moveTo(d.x - wind * L, d.y - L); x.lineTo(d.x, d.y); x.stroke(); }
     for (k = 0; k < sparks.length; k++){ var p = sparks[k], al = (1 - p.t / p.life) * (.45 + .4 * p.z); x.fillStyle = 'rgba(225,240,255,' + al.toFixed(2) + ')'; x.fillRect(p.x - .4, p.y - .4, .8 + p.z * .4, .8 + p.z * .4); }
-    if (!anyWater) return;
+    if (!anyWater){ rateLine(now); return; }
     /* the water body: depth-weighted opacity (clear shores), lit gradient */
     var segs = [], q = 0; while (q < N){ if (D[q] < .3){ q++; continue; } var s0 = q; while (q < N && D[q] >= .3) q++; segs.push([s0, q - 1]); }
     segs.forEach(function(sg){ var a0 = sg[0], a1 = sg[1];
@@ -501,6 +517,10 @@ function wetSim(wrap, g, opts){
       /* the highlight along the surface, brighter where it faces the light */
       for (j = a0 + 1; j <= a1; j++){ var y1 = bot - D[j - 1] * rise + h[j - 1] + sw2[j - 1], y2 = bot - D[j] * rise + h[j] + sw2[j], slope = (y2 - y1) / 2, gl2 = Math.min(1, D[j] / 8); if (gl2 < .05) continue;
         var lit = Math.max(0, Math.min(1, .55 - slope * 1.4)), glint = .3 + .7 * Math.pow(.5 + .5 * Math.sin(j * .09 - now * .0016 + Math.sin(j * .027 + now * .0007) * 2.2), 1.6); lit *= glint; gl2 *= .45 + .55 * glint; x.strokeStyle = 'rgba(' + (fl > .5 ? '250,242,225' : '225,240,255') + ',' + ((.25 + .6 * lit) * gl2).toFixed(2) + ')'; x.lineWidth = 1 + lit * .6; x.beginPath(); x.moveTo((j - 1) * 2, y1); x.lineTo(j * 2, y2); x.stroke(); } });
+    /* THE RAIN-RATE LINE (user 2026-12-17: "the rain flooding animation should have the rain amount line on top of the animation or glowing through
+       the puddle"): the hour's rain in inches an hour, drawn as a glowing curve rising from the strip's floor -- blue while light, orange heavy, red
+       past the drains -- with the drains' 1.75 in/hr as a faint dashed level once the rain comes near it, and the peak's number at the peak */
+    rateLine(now);
     /* foam and debris on top */
     foam.forEach(function(f){ var y = surfY(f.x); if (y == null) return; var a = Math.sin(Math.PI * f.t / f.life) * .5; x.fillStyle = 'rgba(252,250,244,' + a.toFixed(2) + ')'; x.beginPath(); x.ellipse(f.x, y + .6, f.r * 2.6, f.r * .35, 0, 0, 6.283); x.fill(); });
     debris.forEach(function(b){ var y = surfY(b.x); if (y == null) return; var j = Math.round(b.x / 2), tilt = j > 0 && j < N - 1 ? Math.atan2((h[j + 1] + sw2[j + 1]) - (h[j - 1] + sw2[j - 1]), 4) : 0; x.save(); x.translate(b.x, y - .3); x.rotate(tilt + Math.sin(b.a) * .25);
@@ -512,6 +532,21 @@ function wetSim(wrap, g, opts){
 /* the tags drawn in the sky (band units: 100 tall; x = px * u) */
 function tagSky(g, u){ var L = g.tags || [], s = '', id = 'tg' + Math.random().toString(36).slice(2, 7);
   var colOf = function(h){ for (var i = 0; i < g.cols.length; i++) if (hourOf(g.cols[i].t) === h) return g.cols[i]; return null; };
+  var tagH = function(tid){ var f = L.filter(function(q){ return q[0] === tid; })[0]; return f ? f[1] : null; };
+  var hasLapse = tagH('ecs') != null && tagH('ece') != null && tagH('ecm') != null && colOf(tagH('ecs')) && colOf(tagH('ece'));
+  /* THE ECLIPSE, START TO END (user 2026-12-17: "the full transition of the eclipse should be shown so they know when the important times are"):
+     the moon every quarter hour from the hour it starts to the hour it ends, riding a shallow arc; Earth's shadow slides across it from the left,
+     covers it (copper at the deepest, with a soft red glow) and leaves to the right. The key moments are drawn larger. */
+  function eclipseLapse(){ var a = colOf(tagH('ecs')), m = colOf(tagH('ecm')), e = colOf(tagH('ece')), xa = (a.x + a.w / 2) * u, xm = (m.x + m.w / 2) * u, xe = (e.x + e.w / 2) * u, o = '', cp = id + 'el', q = 0;
+    var N = Math.max(4, Math.round((xe - xa) / 15)), lerp = function(p, q2, f){ return p + (q2 - p) * f; };
+    for (var i = 0; i <= N; i++){ var x = xa + (xe - xa) * i / N, f = x <= xm ? (x - xa) / Math.max(1, xm - xa) * .5 : .5 + (x - xm) / Math.max(1, xe - xm) * .5;   /* 0 start, .5 max, 1 end */
+      var key = i === 0 || i === N || Math.abs(x - xm) < (xe - xa) / N / 2, r = key ? 9 : 5.6, y = 36 - Math.sin(Math.PI * i / N) * 8, sh = (f - .5) * 2 * r * 2.1, deep = Math.max(0, 1 - Math.abs(sh) / (r * 1.1));
+      if (!key && Math.abs(x - xm) < (xe - xa) / N * 1.2) continue;
+      o += '<defs><clipPath id="' + cp + i + '"><circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r + '"/></clipPath></defs>'
+        + (deep > .3 ? '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (r * 2.4) + '" fill="rgba(255,110,60,' + (.22 * deep).toFixed(2) + ')" style="filter:blur(2px)"/>' : (key ? '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (r * 2) + '" fill="rgba(235,240,255,.12)" style="filter:blur(2px)"/>' : ''))
+        + '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r + '" fill="' + (deep > .5 ? '#a8492a' : '#e9ecf2') + '"/>'
+        + '<circle cx="' + (x + sh).toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (r * 1.15) + '" fill="' + (deep > .5 ? 'rgba(70,16,6,.45)' : 'rgba(150,60,30,.88)') + '" clip-path="url(#' + cp + i + ')" style="filter:blur(.5px)"/>'; }
+    return o; }
   L.forEach(function(it, n){ var t = T[it[0]], c = colOf(it[1]); if (!c) return; var cx = (c.x + c.w / 2) * u, k = t.icon;
     if (k === 'rainbow' || k === 'moonbow' || k === 'fogbow'){   /* the bow itself: an arc standing on the numbers, fading toward its feet */
       var R = 50, base = 96, mk = id + 'm' + n, bands = k === 'rainbow' ? RBW.slice().concat([]) : k === 'moonbow' ? ['#e9eeff', '#d4dcff', '#c3ceff'] : ['#ffffff', '#f2f5fa'], bw = k === 'fogbow' ? 4.2 : 1.7;
@@ -521,15 +556,22 @@ function tagSky(g, u){ var L = g.tags || [], s = '', id = 'tg' + Math.random().t
       if (k === 'rainbow') RBW.slice().reverse().forEach(function(col, j){ var r = R + 9 + j * 1.3; s += '<path d="M' + (cx - r).toFixed(1) + ' ' + base + 'A' + r + ' ' + r + ' 0 0 1 ' + (cx + r).toFixed(1) + ' ' + base + '" fill="none" stroke="' + col + '" stroke-width="1.3" opacity=".3"/>'; });   /* (the faint secondary, colors reversed) */
       s += '</g>'; }
     else if (k === 'glory'){ [9, 7, 5].forEach(function(r, j){ s += '<circle cx="' + cx.toFixed(1) + '" cy="40" r="' + r + '" fill="none" stroke="' + RBW[j * 2] + '" stroke-width="1.2" opacity=".6"/>'; }); }
-    else if (k === 'warm' || k === 'cold' || k === 'dry'){   /* the front passing: its map line through the sky, symbols on the side it moves toward (ahead of it = the earlier hours) */
-      var x0 = cx + 5, x1 = cx - 4, col = t.c, sy = '';
-      for (var y = 12; y < 88; y += 15){ var xa = x0 + (x1 - x0) * (y / 100), xb = x0 + (x1 - x0) * ((y + 7) / 100);
-        sy += k === 'cold' ? '<path d="M' + xa.toFixed(1) + ' ' + y + 'L' + ((xa + xb) / 2 - 5.5).toFixed(1) + ' ' + (y + 3.5) + 'L' + xb.toFixed(1) + ' ' + (y + 7) + 'z" fill="' + col + '"/>'
-            : '<path d="M' + xa.toFixed(1) + ' ' + y + 'A3.6 3.6 0 0 0 ' + xb.toFixed(1) + ' ' + (y + 7) + (k === 'warm' ? 'z" fill="' + col + '"' : '" fill="none" stroke="' + col + '" stroke-width="1.3"') + '/>'; }
-      s += '<g style="filter:drop-shadow(0 0 2.5px ' + col + ')"><path d="M' + x0 + ' 0L' + x1 + ' 100" stroke="' + col + '" stroke-width="1.8"/>' + sy + '</g>'; }
+    else if (k === 'warm' || k === 'cold' || k === 'dry'){   /* THE FRONT PASSING (user 2026-12-17: "drop the text if you visualize it better"): the air behind it (the later
+         hours) washed in its own temperature -- cold blue after a cold front, warm after a warm front, dry tan after a dryline -- fading out over about
+         an hour and a half, the air ahead faintly the other way; the map line through the whole sky, glowing, its symbols big enough to read as the
+         front, on the side it moves toward (ahead = the earlier hours) */
+      var x0 = cx + 5, x1 = cx - 4, col = t.c, sy = '', wg = id + 'w' + n, behind = k === 'cold' ? '205,232,255' : k === 'warm' ? '255,150,110' : '235,190,120', ahead = k === 'cold' ? '255,165,105' : '190,220,255';
+      s += '<defs><linearGradient id="' + wg + '" gradientUnits="userSpaceOnUse" x1="' + (cx - 60) + '" y1="0" x2="' + (cx + 110) + '" y2="0"><stop offset="0" stop-color="rgba(' + ahead + ',0)"/><stop offset=".37" stop-color="rgba(' + ahead + ',.22)"/><stop offset=".375" stop-color="rgba(' + behind + ',.42)"/><stop offset=".62" stop-color="rgba(' + behind + ',.16)"/><stop offset="1" stop-color="rgba(' + behind + ',0)"/></linearGradient>'
+        + '<linearGradient id="' + wg + 'v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".75" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="' + wg + 'm" maskUnits="userSpaceOnUse" x="' + (cx - 70) + '" y="-5" width="190" height="115"><rect x="' + (cx - 70) + '" y="-5" width="190" height="115" fill="url(#' + wg + 'v)"/></mask></defs>'
+        + '<g mask="url(#' + wg + 'm)"><path d="M' + (cx - 60) + ' -4H' + x0 + 'L' + x1 + ' 104H' + (cx - 60) + 'Z" fill="url(#' + wg + ')"/><path d="M' + x0 + ' -4H' + (cx + 110) + 'V104H' + x1 + 'Z" fill="url(#' + wg + ')"/></g>';
+      for (var y = 4; y < 92; y += 19){ var xa = x0 + (x1 - x0) * (y / 100), xb = x0 + (x1 - x0) * ((y + 13) / 100);
+        sy += k === 'cold' ? '<path d="M' + xa.toFixed(1) + ' ' + y + 'L' + ((xa + xb) / 2 - 12).toFixed(1) + ' ' + (y + 6.5) + 'L' + xb.toFixed(1) + ' ' + (y + 13) + 'z" fill="' + col + '"/>'
+            : '<path d="M' + xa.toFixed(1) + ' ' + y + 'A6.6 6.6 0 0 0 ' + xb.toFixed(1) + ' ' + (y + 13) + (k === 'warm' ? 'z" fill="' + col + '"' : '" fill="none" stroke="' + col + '" stroke-width="1.5"') + '/>'; }
+      s += '<g style="filter:drop-shadow(0 0 3px ' + col + ')"><path d="M' + x0 + ' -4L' + x1 + ' 104" stroke="' + col + '" stroke-width="3.2" stroke-linecap="round"/>' + sy + '</g>'; }
     else if (k === 'song'){   /* the chorus: a few notes over the hour's sky */
       [[-9, 44, .9], [2, 36, 1.1], [11, 47, .8]].forEach(function(q){ var x = cx + q[0], y = q[1], sc = q[2];
         s += '<g transform="translate(' + x.toFixed(1) + ' ' + y + ') scale(' + sc + ')" opacity=".9" style="filter:drop-shadow(0 0 2px ' + t.c + ')"><ellipse cx="0" cy="5" rx="2.3" ry="1.7" fill="' + t.c + '" transform="rotate(-20 0 5)"/><path d="M2 4.6V-4l3.4 2" fill="none" stroke="' + t.c + '" stroke-width="1"/></g>'; }); }
+    else if (k.indexOf('ecl') === 0 && hasLapse){ if (k !== 'ecl1') return; s += eclipseLapse(); }
     else if (k.indexOf('ecl') === 0){   /* the moon at that hour, in its phase of the eclipse */
       var ph = +k.slice(3), mx = cx, my = 30, r = 7.5, cp = id + 'c' + n, sx = ph === 0 ? -6 : ph === 1 ? 0 : 6;
       s += '<defs><clipPath id="' + cp + '"><circle cx="' + mx.toFixed(1) + '" cy="' + my + '" r="' + r + '"/></clipPath><radialGradient id="' + cp + 'h"><stop offset=".45" stop-color="' + (ph === 1 ? 'rgba(255,120,60,.45)' : 'rgba(235,240,255,.4)') + '"/><stop offset="1" stop-color="rgba(0,0,0,0)"/></radialGradient></defs>'
@@ -583,8 +625,8 @@ var CLOUDPICK = [['AS CAPTURED', null], ['PARTLY CLOUDY AFTERNOON (12\u20135 PM)
    its symbols pointing the way it moves, the eclipsed moon, the dawn chorus); rain and flooding already show as the rain and the water. Above the
    hours, the N3E line names it. Examples, nothing live. */
 var TAGSET = {
-  flood:   [['cold', 13], ['heavy', 14, 1, '0.55"/HR'], ['flash', 15, 3, '1.2\u00d7 DRAIN'], ['minor', 16, 3]],
-  storm:   [['cold', 13], ['heavy', 13, 1, '0.60"/HR'], ['flash', 14, 1, '1.1\u00d7 DRAIN'], ['wos', 14, 3], ['rb', 16]],
+  flood:   [['cold', 13], ['heavy', 14, 1, '0.55"/HR'], ['flash', 15, 3, '2.10"/HR \u00b7 1.2\u00d7 DRAIN'], ['minor', 16, 3]],
+  storm:   [['cold', 13], ['heavy', 13, 1, '0.60"/HR'], ['flash', 14, 1, '1.90"/HR \u00b7 1.1\u00d7 DRAIN'], ['wos', 14, 3], ['rb', 16]],
   eclipse: [['ecs', 1], ['ecm', 2], ['ece', 4], ['first', 6]]
 };
 var TAGTXT = 'e3', TAGTXTS = [['N3E \u00b7 AS CHOSEN', 'e'], ['E1 \u00b7 SPREAD', 'e1'], ['E2 \u00b7 CONTOUR', 'e2'], ['E3 \u00b7 RULER', 'e3']];
@@ -610,18 +652,21 @@ function hourIcon(c){ _srand(_hash(c.code + '|' + c.t)); var st = cloudState(c.c
 function tagMarks(g, wrap){ var L = g.tags, c0 = g.cols[0], iy = c0.iy, ih = c0.ih, H = g.H, placed = [], rails = [];
   var mctx = document.createElement('canvas').getContext('2d'); mctx.font = '800 6.8px system-ui,sans-serif';
   var colIdx = function(h){ for (var i = 0; i < g.cols.length; i++) if (hourOf(g.cols[i].t) === h) return i; return -1; };
-  var SHORT = { ecm:'ECLIPSE MAX' };
+  var SHORT = { ecs:'ECLIPSE STARTS', ecm:'MAX', ece:'ENDS' }, NOTEXT = { cold:1, warm:1, dry:1, heavy:1 };   /* (fronts: the sky shows them; heavy rain: the rain-rate line does) */
   var items = L.map(function(it){ var i0 = colIdx(it[1]); if (i0 < 0) return null; var span = Math.min(it[2] || 1, g.cols.length - i0), a = g.cols[i0], b = g.cols[i0 + span - 1], t = T[it[0]];
     return { id:it[0], t:t, V:it[3] || t.V, x0:a.x, x1:b.x + b.w, cx:(a.x + b.x + b.w) / 2, sev:t.sev }; }).filter(Boolean);
+  /* an eclipse is one ruler from its start to its end, ticked at the deepest moment */
+  var es = items.filter(function(q){ return q.id === 'ecs'; })[0], ee = items.filter(function(q){ return q.id === 'ece'; })[0], em = items.filter(function(q){ return q.id === 'ecm'; })[0], rItems = items;
+  if (es && ee && em) rItems = items.filter(function(q){ return q.t.fam !== 'ecl'; }).concat([{ t:es.t, sev:0, x0:es.cx - 4, x1:ee.cx + 4, mid:em.cx }]);
   /* the ruler */
-  items.slice().sort(function(a, b){ return b.sev - a.sev; }).forEach(function(it){ var k = 0; while (rails.some(function(r){ return r.k === k && it.x0 < r.x1 - 2 && r.x0 < it.x1 - 2; })) k++; rails.push({ k:k, x0:it.x0, x1:it.x1 });
+  rItems.slice().sort(function(a, b){ return b.sev - a.sev; }).forEach(function(it){ var k = 0; while (rails.some(function(r){ return r.k === k && it.x0 < r.x1 - 2 && r.x0 < it.x1 - 2; })) k++; rails.push({ k:k, x0:it.x0, x1:it.x1 });
     var x0 = it.x0 + 4, x1 = it.x1 - 4, y = iy - 3 + k * 3, c = it.t.c;
-    wrap.insertAdjacentHTML('beforeend', '<svg class="tgrail" style="left:' + x0 + 'px;top:' + (y - 2) + 'px;width:' + (x1 - x0) + 'px;overflow:visible" height="5"><path d="M.5 0V4M' + (x1 - x0 - .5) + ' 0V4M.5 2H' + (x1 - x0 - .5) + '" stroke="' + c + '" stroke-width="1" style="filter:drop-shadow(0 0 2px ' + c + ')"/></svg>'); });
+    wrap.insertAdjacentHTML('beforeend', '<svg class="tgrail" style="left:' + x0 + 'px;top:' + (y - 2) + 'px;width:' + (x1 - x0) + 'px;overflow:visible" height="5"><path d="M.5 0V4M' + (x1 - x0 - .5) + ' 0V4M.5 2H' + (x1 - x0 - .5) + (it.mid ? 'M' + (it.mid - x0).toFixed(1) + ' -1V5' : '') + '" stroke="' + c + '" stroke-width="1" style="filter:drop-shadow(0 0 2px ' + c + ')"/></svg>'); });
   /* the labels, beside what the sky draws */
-  items.sort(function(a, b){ return b.sev - a.sev; }).forEach(function(it){ var k = it.t.icon, nm = SHORT[it.id] || it.t.L, txt = nm + (it.V ? '  ' + it.V : ''), w = mctx.measureText(txt).width + txt.length * .4 + (it.V ? 9 : 0), h = 7, x, y;
+  items.sort(function(a, b){ return b.sev - a.sev; }).forEach(function(it){ if (NOTEXT[it.id]) return; var k = it.t.icon, nm = SHORT[it.id] || it.t.L, txt = nm + (it.V ? '  ' + it.V : ''), w = mctx.measureText(txt).width + txt.length * .4 + (it.V ? 9 : 0), h = 7, x, y;
     if (k === 'warm' || k === 'cold' || k === 'dry'){ x = it.cx + 7; y = iy + 4; }
     else if (k === 'rainbow' || k === 'moonbow' || k === 'fogbow'){ x = it.cx - w / 2; y = iy + ih * .46 - h - 3; }
-    else if (k.indexOf('ecl') === 0){ x = it.cx - w / 2; y = iy + ih * .3 + 6; }
+    else if (k.indexOf('ecl') === 0){ x = it.id === 'ecs' ? it.cx + 6 - w : it.id === 'ece' ? it.cx - 6 : it.cx - w / 2; y = iy + ih * .47 + 1; }
     else if (k === 'song'){ x = it.cx - w / 2; y = iy + ih * .5 + 2; }
     else if (k === 'rain' || k === 'flash'){ x = it.cx - w / 2; y = iy + ih * .62; }
     else if (k.indexOf('wave') === 0){ x = it.cx - w / 2; y = H - h - 2; }
