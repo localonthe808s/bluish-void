@@ -132,7 +132,7 @@ const SHAPES = {
 };
 function cloud(ox,oy,s,variant,seed,shapeName){
   const fx=uid();
-  const lc = variant==='dark' ? '#c4cdda' : variant==='grey' ? '#e8eef5' : '#ffffff';   // lighting-colour tints the mass
+  const lc = /^#/.test(variant||'') ? variant : variant==='dark' ? '#c4cdda' : variant==='grey' ? '#e8eef5' : '#ffffff';   /* (lab: a hex lights the cloud that colour -- the overcast's shade from the data) */   // lighting-colour tints the mass
   const ell = (SHAPES[shapeName||CLOUD_SHAPE]||SHAPES.classic).map(([cx,cy,rx,ry])=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`).join('');
   // positioning lives on an OUTER wrapper (attribute transform); the bob animation
   // lives on an INNER group — a CSS `transform` replaces any inline transform
