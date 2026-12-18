@@ -801,6 +801,7 @@ function moonSync(){ var e = moonEl(); MOON.el = e; MOON.on = false;
         MOON.tex = t; MOON.src = src; } catch(err){ MOON.off = true; } MOON.loading = ''; };
       im.onerror = function(){ if (MOON.loading === src) MOON.loading = ''; MOON.src = ''; MOON.bad = src; MOON.badAt = performance.now(); };   /* a photo that fails was asked for again on every frame (60 requests a second) */ im.src = src; }
   }   /* loaded even on a clear night: a switch to a cloudy sky then has the photo ready (waiting for it showed the page's moon) */
+  if (window._bvMoonInSky !== true){ MOON.on = false; moonShow(true); moonWait(false); return; }   /* (the page's moon stays IN FRONT of the clouds -- user 2026-12-18 "bring the moon back to front and keep the clouds behind it"; set window._bvMoonInSky = true to hand it to the sky again) */
   if (!e || !S.sc || S.sc.hold || !e.isConnected){ moonShow(true); moonWait(false); return; }
   if (!src || cs.display === 'none' || cs.visibility === 'hidden'){ moonShow(true); moonWait(false); return; }
   if (!MOON.tex){ moonShow(true); if (!MOON.loading) moonWait(false); return; }   /* nothing to draw yet: the page's moon (still hidden while the first photo loads) */
