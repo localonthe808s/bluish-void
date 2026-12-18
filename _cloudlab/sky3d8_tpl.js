@@ -493,7 +493,7 @@ function frame(now){
 }
 
 /* ---------------- placement (as v7: cloudy skies run on below the hero box; clear-ish skies sit inside it) ---------------- */
-var EXT = (window._bvHZ && window._bvHZ.fade) || 40;   /* (the same fade as the clear sky's mirror below the hero: _bvHZ.fade in index.html; 40, was 120 -- user 2026-12-18) */
+var EXT = (window._bvHZ && window._bvHZ.fade) || 52;   /* (the same fade as the clear sky's mirror below the hero: _bvHZ.fade in index.html; 40, was 120 -- user 2026-12-18) */
 function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
   var par = host.parentNode;
   if (!sc.inside && par){ if (cv.parentNode !== par || (cv.nextSibling !== host && !(cv.nextSibling === haze && haze.nextSibling === host))) par.insertBefore(cv, host); S.ct = null; placeC(); }
