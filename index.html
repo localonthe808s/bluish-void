@@ -20529,11 +20529,16 @@ window.showPlanetInsight = function(k,c) { window._planetInsightQueue.push([k,c]
        day, so the same day lines up down the rows; the running return drawn faint behind each row's marks; record, return and court
        in a fixed column on the right; short names; the rule changes labelled once on a date axis; strategies the court has shut quieter. */
     function cwkBetTallyB(R, mkey, gates){
+      /* SECOND PASS (user 2026-12-19 "do them all"): (1) the noon lock record joins the calendar as its top row, the market's pick
+         thin under it; (2) the return is on what each bet cost -- price plus fee -- so a loss can't pass -100%; (3) every running-return
+         line on one shared scale; (4) LAST 20 beside the full record; (5) the stretches a strategy was really bet (court open) tinted;
+         (6) a tap on any day says that day across every row. */
       var G = '#2ecc71', RD = '#ff6b5e', DIM = '#2c7f66';
-      var legs = {}, order = [], all = {};
+      var legs = {}, order = [], all = {}, pick = {};
       R.days.slice().sort(function(a, b){ return a.date < b.date ? -1 : 1; }).forEach(function(d){
         (d.markets || []).forEach(function(m){
           if (m.key !== mkey) return;
+          if (m.hit != null || m.mkt_hit != null){ pick[d.date] = m; all[d.date] = 1; }
           (m.bets || []).forEach(function(b){
             if (b.won == null || b.ret == null) return;
             if (!legs[b.leg]){ legs[b.leg] = {}; order.push(b.leg); }
@@ -20548,46 +20553,82 @@ window.showPlanetInsight = function(k,c) { window._planetInsightQueue.push([k,c]
       var cutAt = []; eras.forEach(function(e){ for (var i = 1; i < N; i++) if (dates[i - 1] < e && dates[i] >= e){ cutAt.push([i, e]); break; } });
       var md = function(dk){ return (+dk.slice(5, 7)) + '/' + (+dk.slice(8, 10)); };
       var nameOf = function(leg){ return String(leg).replace(/favorite we agree with/i, 'favorite').replace(/(\d) ?(AM|PM) to (\d)/i, '$1 $2–$3').replace(/, against our pick/i, ' vs pick').replace(/\s*\(paper\)/i, '').replace(/,\s*/g, ' · ').toUpperCase(); };
-      var c2 = function(x){ return (x < 0 ? '−' : '+') + Math.round(Math.abs(x) * 100) + '¢'; };
+      var cost = function(b){ return b.won ? 1 - b.ret : -b.ret; };   /* what the contract cost, fee in: a win pays $1, a loss is the cost */
+      var pctS = function(net, st){ return st > 0 ? (net < 0 ? '−' : '+') + Math.round(Math.abs(net / st) * 100) + '%' : '—'; };
       var cutLines = function(h){ return cutAt.map(function(c){ return '<line x1="' + c[0] * CW + '" x2="' + c[0] * CW + '" y1="0" y2="' + h + '" stroke="#00D298" stroke-opacity=".35" stroke-width="1" vector-effect="non-scaling-stroke"/>'; }).join(''); };
-      var PHN = (window.innerWidth || 1200) < 600, NW = PHN ? 0 : 118, SW = 190;   /* (a phone: name and scores on one line, the calendar full width under them) */
-      /* the date axis: first day of each month, and each rule change, said once */
+      var PHN = (window.innerWidth || 1200) < 600, NW = PHN ? 0 : 118, SW = 250;
+      /* (3) one scale for every running-return line: the largest swing of any row */
+      var gmx = 0.01;
+      order.forEach(function(leg){ var c = 0; dates.forEach(function(dk){ var b = legs[leg][dk]; if (b){ c += b.ret; gmx = Math.max(gmx, Math.abs(c)); } }); });
       var ax = '';
       dates.forEach(function(dk, i){ if (i === 0 || dk.slice(5, 7) !== dates[i - 1].slice(5, 7))
         ax += '<span style="position:absolute;left:' + (100 * i / N).toFixed(2) + '%;color:' + DIM + ';">' + new Date(dk + 'T12:00:00').toLocaleDateString('en-US', { month: 'short' }).toUpperCase() + '</span>'; });
       cutAt.forEach(function(c){ ax += '<span style="position:absolute;left:' + (100 * c[0] / N).toFixed(2) + '%;transform:translateX(-50%);color:#00D298;top:9px;">RULES CHANGED ' + md(c[1]) + '</span>'; });
+      var colHd = '<span style="width:40px;text-align:right;">RECORD</span><span style="width:46px;text-align:right;">RETURN</span><span style="width:52px;text-align:right;">LAST 20</span><span style="margin-left:12px;">COURT</span>';
       var head = PHN ? '<div style="position:relative;height:' + (cutAt.length ? 18 : 10) + 'px;margin-top:6px;font:700 6.5px system-ui,sans-serif;letter-spacing:.07em;">' + ax + '</div>'
         : '<div style="display:flex;margin-top:6px;font:700 6.5px system-ui,sans-serif;letter-spacing:.07em;">'
         + '<span style="width:' + NW + 'px;flex:none;"></span><span style="flex:1;position:relative;height:' + (cutAt.length ? 18 : 10) + 'px;">' + ax + '</span>'
-        + '<span style="width:' + SW + 'px;flex:none;display:flex;color:' + DIM + ';"><span style="width:46px;text-align:right;">RECORD</span><span style="width:52px;text-align:right;">RETURN</span><span style="margin-left:12px;">COURT</span></span></div>';
+        + '<span style="width:' + SW + 'px;flex:none;display:flex;color:' + DIM + ';">' + colHd + '</span></div>';
+      var stats = function(cells, op){ return '<span style="' + (PHN ? 'order:2;' : 'width:' + SW + 'px;') + 'flex:none;display:flex;font:800 7px system-ui,sans-serif;letter-spacing:.05em;' + (op ? 'opacity:' + op + ';' : '') + '">' + cells + '</span>'; };
+      var cell = function(t, w, col, ml){ return '<span style="' + (w ? 'width:' + w + 'px;text-align:right;' : 'margin-left:' + (ml || 12) + 'px;') + 'color:' + col + ';">' + t + '</span>'; };
+      var rowWrap = function(name, svg, st, op){ return '<div style="display:flex;align-items:center;margin-top:' + (PHN ? 7 : 3) + 'px;' + (PHN ? 'flex-wrap:wrap;' : '') + (op ? 'opacity:' + op + ';' : '') + '">'
+          + '<span style="' + (PHN ? 'flex:1;' : 'width:' + NW + 'px;flex:none;') + 'font:700 6.5px system-ui,sans-serif;letter-spacing:.07em;color:' + DIM + ';">' + name + '</span>'
+          + '<svg viewBox="0 0 ' + VW + ' ' + RH + '" preserveAspectRatio="none" style="' + (PHN ? 'order:3;width:100%;flex:none;' : 'flex:1;min-width:0;') + 'height:' + RH + 'px;display:block;">' + svg + '</svg>' + st + '</div>'; };
+      /* (1) THE NOON LOCK RECORD, the top row: our noon pick right or wrong a day, the market's own pick a thin row under it */
+      var pc = '', pn = 0, ph = 0, mn = 0, mh = 0, p20 = [];
+      dates.forEach(function(dk, i){ var m = pick[dk]; if (!m) return; var x = i * CW + 1.5;
+        if (m.hit != null){ pn++; if (m.hit) ph++; p20.push(m.hit ? 1 : 0); pc += '<rect x="' + x + '" y="4" width="' + (CW - 3) + '" height="9" rx="1.5" fill="' + (m.hit ? G : RD) + '" fill-opacity=".8"/>'; }
+        if (m.mkt_hit != null){ mn++; if (m.mkt_hit) mh++; pc += '<rect x="' + x + '" y="16" width="' + (CW - 3) + '" height="3" rx="1" fill="' + (m.mkt_hit ? G : RD) + '" fill-opacity=".55"/>'; } });
+      p20 = p20.slice(-20); var p20h = p20.reduce(function(a, v){ return a + v; }, 0);
+      var pickRow = pn ? rowWrap('OUR NOON PICK<br><span style="opacity:.7;">MARKET’S, THIN</span>', cutLines(RH) + pc,
+        stats(cell(ph + '–' + (pn - ph), 40, '#fff') + cell('', 46, DIM) + cell(p20h + '–' + (p20.length - p20h), 52, '#cfe') + cell(mn ? 'MARKET ' + mh + '–' + (mn - mh) : '', 0, '#7fa89a'))) : '';
+      var tapRows = [];
       var rows = order.map(function(leg){
-        var by = legs[leg], won = 0, n = 0, net = 0, stake = 0, cum = 0, cs = 0, pts = [], marks = '';
+        var by = legs[leg], won = 0, n = 0, net = 0, stake = 0, cum = 0, pts = [], marks = '', live = '', L = [];
+        var runA = null;
         dates.forEach(function(dk, i){ var b = by[dk];
           if (b){ var w = !!b.won, h = Math.max(2, Math.round(10 * Math.min(1, Math.abs(b.ret)))), col = w ? G : RD, x = i * CW + 1.5;
-            n++; if (w) won++; net += b.ret; stake += (b.price || 0); cum += b.ret; cs += (b.price || 0);
+            n++; if (w) won++; net += b.ret; stake += cost(b); cum += b.ret; L.push(b);
+            /* (5) the bet was named (court open): a tint from this day to the next bet while it stays named */
+            if (b.named !== false){ if (runA == null) runA = i; } else if (runA != null){ live += '<rect x="' + runA * CW + '" y="0" width="' + (i - runA) * CW + '" height="' + RH + '" fill="rgba(0,210,152,.07)"/>'; runA = null; }
             marks += '<rect x="' + x + '" y="' + (w ? MID - h : MID + 1) + '" width="' + (CW - 3) + '" height="' + h + '" rx="1.5" '
               + (b.named === false ? 'fill="none" stroke="' + col + '" stroke-width="1" vector-effect="non-scaling-stroke"' : 'fill="' + col + '"') + '/>'; }
           pts.push(n ? cum : null); });
-        /* the running return, cents per contract, scaled to the row */
-        var mx = 0.01; pts.forEach(function(v){ if (v != null) mx = Math.max(mx, Math.abs(v)); });
-        var dd = ''; pts.forEach(function(v, i){ if (v == null) return; dd += (dd ? 'L' : 'M') + (i * CW + CW / 2) + ' ' + (MID - (MID - 2) * v / mx).toFixed(1) + ' '; });
+        if (runA != null){ var lastI = -1; dates.forEach(function(dk, i){ if (by[dk]) lastI = i; }); live += '<rect x="' + runA * CW + '" y="0" width="' + (lastI + 1 - runA) * CW + '" height="' + RH + '" fill="rgba(0,210,152,.07)"/>'; }
+        var dd = ''; pts.forEach(function(v, i){ if (v == null) return; dd += (dd ? 'L' : 'M') + (i * CW + CW / 2) + ' ' + (MID - (MID - 2) * v / gmx).toFixed(1) + ' '; });
         var g = gates && gates[leg], paper = /\(paper\)/i.test(leg), shut = g && g.n != null && !g.open;
         var court = paper ? 'PAPER' : (g && g.n != null ? (g.open ? 'OPEN' : 'SHUT') + (g.n < (g.need_n || 20) ? ' · ' + g.n + '/' + (g.need_n || 20) : '') : '—');
-        var roi = stake > 0 ? (net < 0 ? '−' : '+') + Math.round(Math.abs(net / stake) * 100) + '%' : '—';
-        return '<div style="display:flex;align-items:center;margin-top:' + (PHN ? 7 : 3) + 'px;' + (PHN ? 'flex-wrap:wrap;' : '') + (shut ? 'opacity:.55;' : '') + '">'
-          + '<span style="' + (PHN ? 'flex:1;' : 'width:' + NW + 'px;flex:none;') + 'font:700 6.5px system-ui,sans-serif;letter-spacing:.07em;color:' + DIM + ';">' + mtaEsc(nameOf(leg)) + '</span>'
-          + '<svg viewBox="0 0 ' + VW + ' ' + RH + '" preserveAspectRatio="none" style="' + (PHN ? 'order:3;width:100%;flex:none;' : 'flex:1;min-width:0;') + 'height:' + RH + 'px;display:block;">'
-          + '<line x1="0" x2="' + VW + '" y1="' + (MID + .5) + '" y2="' + (MID + .5) + '" stroke="rgba(0,210,152,.22)" stroke-width="1" vector-effect="non-scaling-stroke"/>'
-          + cutLines(RH)
+        var L20 = L.slice(-20), n20 = 0, s20 = 0; L20.forEach(function(b){ n20 += b.ret; s20 += cost(b); });
+        tapRows.push({ name: nameOf(leg), by: by });
+        return rowWrap(mtaEsc(nameOf(leg)),
+          '<line x1="0" x2="' + VW + '" y1="' + (MID + .5) + '" y2="' + (MID + .5) + '" stroke="rgba(0,210,152,.22)" stroke-width="1" vector-effect="non-scaling-stroke"/>'
+          + live + cutLines(RH)
           + (dd ? '<path d="' + dd + '" fill="none" stroke="' + (cum < 0 ? '#ff8f84' : '#9ff0c1') + '" stroke-opacity=".38" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' : '')
-          + marks + '</svg>'
-          + '<span style="' + (PHN ? 'order:2;' : 'width:' + SW + 'px;') + 'flex:none;display:flex;font:800 7px system-ui,sans-serif;letter-spacing:.05em;">'
-          + '<span style="width:46px;text-align:right;color:#fff;">' + won + '–' + (n - won) + '</span>'
-          + '<span style="width:52px;text-align:right;color:' + (net < 0 ? '#ff8f84' : '#3fd88a') + ';">' + roi + '</span>'
-          + '<span style="margin-left:12px;color:' + (court === 'OPEN' ? '#3fd88a' : '#7fa89a') + ';">' + court + '</span></span></div>';
+          + marks,
+          stats(cell(won + '–' + (n - won), 40, '#fff') + cell(pctS(net, stake), 46, net < 0 ? '#ff8f84' : '#3fd88a')
+            + cell(L.length >= 20 ? pctS(n20, s20) : '—', 52, n20 < 0 ? '#ff8f84' : '#3fd88a') + cell(court, 0, court === 'OPEN' ? '#3fd88a' : '#7fa89a')), shut ? .55 : 0);
       }).join('');
-      return head + rows + '<div style="font:700 6.5px system-ui,sans-serif;letter-spacing:.06em;color:' + DIM + ';line-height:11px;margin-top:5px;">'
-        + 'ONE COLUMN A DAY, THE SAME DAY DOWN EVERY ROW · UP WON, DOWN LOST, HEIGHT = CENTS ON ONE CONTRACT · HOLLOW = WITHHELD BY THE EDGE COURT · FAINT LINE = RUNNING RETURN · PAPER = SCORED, NEVER BET · VS PICK = BETTING AGAINST OUR OWN PICK</div>';
+      /* (6) the tap: one day, every row */
+      window._kxTallyTap = function(ev, el){
+        var sv = ev.target && ev.target.closest ? ev.target.closest('svg') : null; if (!sv) return;
+        var r = sv.getBoundingClientRect(), i = Math.max(0, Math.min(N - 1, Math.floor(N * (ev.clientX - r.left) / r.width))), dk = dates[i];
+        var c2 = function(x){ return (x < 0 ? '−' : '+') + Math.round(Math.abs(x) * 100) + '¢'; };
+        var bits = [], m = pick[dk];
+        if (m && m.hit != null) bits.push('<b style="color:#fff;">NOON PICK</b> ' + mtaEsc(String(m.pick || '').replace(/°/g, '')) + ' <span style="color:' + (m.hit ? G : RD) + ';">' + (m.hit ? 'RIGHT' : 'WRONG') + '</span>'
+          + (m.mkt_hit != null ? ' · market ' + (m.mkt_hit ? 'right' : 'wrong') : ''));
+        tapRows.forEach(function(t){ var b = t.by[dk]; if (!b) return;
+          bits.push('<b style="color:#fff;">' + mtaEsc(t.name) + '</b> ' + (b.dir === 'against' ? 'NO' : 'YES') + ' ' + mtaEsc(String(b.label || '').replace(/°/g, '')) + ' at ' + Math.round((b.price || 0) * 100) + '¢ '
+            + '<span style="color:' + (b.won ? G : RD) + ';">' + (b.won ? 'WON ' : 'LOST ') + c2(b.ret) + '</span>' + (b.named === false ? ' <span style="opacity:.6;">(withheld)</span>' : '')); });
+        var out = el.parentNode.querySelector('.kx-tally-read'), hl = el.querySelector('.kx-tally-hl');
+        if (out) out.innerHTML = '<b style="color:#9fd9c4;">' + new Date(dk + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }).toUpperCase() + '</b> · ' + (bits.length ? bits.join(' · ') : 'no bets graded');
+        if (hl){ var pr = hl.parentNode.getBoundingClientRect(); hl.style.display = 'block'; hl.style.left = (r.left - pr.left + r.width * i / N) + 'px'; hl.style.width = (r.width / N) + 'px'; }
+      };
+      return '<div style="position:relative;cursor:pointer;" onclick="window._kxTallyTap(event,this)">'
+        + '<div class="kx-tally-hl" style="display:none;position:absolute;top:0;bottom:0;background:rgba(255,255,255,.07);border-radius:2px;pointer-events:none;"></div>'
+        + head + pickRow + rows + '</div>'
+        + '<div class="kx-tally-read" style="font:700 8px system-ui,sans-serif;color:#9fd9c4;line-height:1.5;margin-top:5px;min-height:12px;"></div>'
+        + '<div style="font:700 6.5px system-ui,sans-serif;letter-spacing:.06em;color:' + DIM + ';line-height:11px;margin-top:4px;">'
+        + 'ONE COLUMN A DAY, THE SAME DAY DOWN EVERY ROW · TAP A DAY TO READ IT · UP WON, DOWN LOST, HEIGHT = CENTS ON ONE CONTRACT · HOLLOW = WITHHELD BY THE EDGE COURT · TINT = REALLY BET · FAINT LINE = RUNNING RETURN, ONE SCALE · RETURN = ON WHAT IT COST, FEE IN · PAPER = SCORED, NEVER BET · VS PICK = AGAINST OUR OWN PICK</div>';
     }
     function cwkBetTallyHtml(R, mkey, gates){
       if (!R || !R.days) return '';
@@ -20641,7 +20682,7 @@ window.showPlanetInsight = function(k,c) { window._planetInsightQueue.push([k,c]
     }
     /* the market's own noon pick on the same days, square for square under the noon strip */
     function cwkMktRowHtml(R, mkey, dates, firstLive){
-      if (!R || !R.days || !dates || !dates.length) return '';
+      if (!R || !R.days || !dates || !dates.length || window._kxV === 'B') return '';
       var by = {}, n = 0, hit = 0, ours = 0;
       R.days.forEach(function(d){ (d.markets || []).forEach(function(m){ if (m.key === mkey && m.mkt_hit != null) by[d.date] = m; }); });
       var cells = dates.map(function(dt, ix){
@@ -25294,10 +25335,10 @@ window.showPlanetInsight = function(k,c) { window._planetInsightQueue.push([k,c]
 
         /* bookkeeping lives down here and stays quiet: it is how the forecast
            keeps itself honest, not something to read before betting */
-        + hdr('NOON LOCK RECORD')
+        + hdr(window._kxV === 'B' ? 'THE RECORD' : 'NOON LOCK RECORD')
         /* the bar of settled days, bare -- no explainer (user, 2026-09-06) */
-        + '<div style="margin-top:5px;line-height:0;display:flex;flex-wrap:wrap;opacity:.75;">'
-        + (strip || '') + '</div>'
+        + (window._kxV === 'B' ? '' : '<div style="margin-top:5px;line-height:0;display:flex;flex-wrap:wrap;opacity:.75;">'
+        + (strip || '') + '</div>')   /* (B: the noon record is the calendar's top row) */
         /* filled from kalshi_report.json (cwkTallyFill): the market's row, then the bets by leg */
         + '<div id="bv-mkt-row" data-k="' + CITY.key + '_high">' + cwkMktRowHtml(window._cwkReport, CITY.key + '_high', tallyDates, firstLive) + '</div>'
         + '<div id="bv-bet-tally" data-k="' + CITY.key + '_high">' + cwkBetTallyHtml(window._cwkReport, CITY.key + '_high', tallyGates) + '</div>'
