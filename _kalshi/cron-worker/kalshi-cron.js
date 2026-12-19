@@ -414,6 +414,7 @@ async function iemRecent(stid, days) {
 // (summer CWOP/York Prep: a small real signal, RMS .65 -> .62 F, overlapping the airports). On a roof, so it can run
 // warm in sun; it never settles anything. Generic user agent: no contact address goes to WeatherLink.
 const AMNH_ID = '680b0bc3-2c93-4ffe-9590-83f758496650';
+let AMNH_WHY = '';   /* why the last fresh read gave nothing: 'http <code>', 'stale', 'unit', 'timeout/error' -- for the gap log */
 async function amnhNow(fresh) {
   const key = new Request('https://amnh-cache.bluishvoid.invalid/now');
   let cache = null;
@@ -422,18 +423,20 @@ async function amnhNow(fresh) {
   try {
     const r = await fetch(`https://www.weatherlink.com/map/data/station/${AMNH_ID}?aqiSchemeId=10&woodsmokeEnabled=false`, { signal: ac.signal,
       headers: { 'User-Agent': 'bluishvoid.com', 'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://www.weatherlink.com/map' } });
-    if (!r.ok) return null;
+    if (!r.ok) { AMNH_WHY = 'http ' + r.status; return null; }
     const j = await r.json();
     const f = parseFloat(j.temperature), ts = Number(j.lastTimestamp);
     /* Fahrenheit only, and fresh: a station that stopped reporting keeps serving its last value */
-    if (!isFinite(f) || !isFinite(ts) || !/F/.test(String(j.temperatureUnit || '')) || Date.now() / 1000 - ts > 1800) return null;
+    if (!isFinite(f) || !isFinite(ts) || !/F/.test(String(j.temperatureUnit || ''))) { AMNH_WHY = 'unit'; return null; }
+    if (Date.now() / 1000 - ts > 1800) { AMNH_WHY = 'stale'; return null; }
+    AMNH_WHY = '';
     /* humidity and wind ride along for the study (user 2026-12-14, "do 1 and 2"): a roof reads warm on calm sunny
        afternoons and wind mixes it away, so the scoring needs them to tell a real peak from a baked roof */
     const num = (x) => { const v = parseFloat(x); return isFinite(v) ? v : null; };
     const out = { f, ts, rh: num(j.humidity), ws: /mph/i.test(String(j.windSpeedUnit || '')) ? num(j.windSpeed) : null, wd: num(j.windDirection) };
     if (cache) { try { await cache.put(key, new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=60' } })); } catch (e) { /* fine */ } }
     return out;
-  } catch (e) { return null; } finally { clearTimeout(timer); }
+  } catch (e) { AMNH_WHY = 'timeout/error'; return null; } finally { clearTimeout(timer); }
 }
 const _amnhDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 const _amnhHM = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -441,8 +444,27 @@ const _amnhMin = (d) => { const hm = _amnhHM.format(d); return Number(hm.slice(0
 /* EVERY MINUTE (user 2026-12-14, "do 1 and 2"): the station refreshes each 60 s, and the park's hidden high is a short
    peak between its hourly reports, so the one-minute tick appends each new reading to the day's series -- one point per
    minute of reading, never a repeat: [minute, F, humidity %, wind mph, wind from deg]. Read fresh, past the edge cache. */
+/* THE GAP LOG (user 2026-12-18 "check the gap and fix it"): the holes in the series (12-15 0:58-10:09 AM, 12-16 10:12 AM-
+   12:42 PM, 12-18 0:45-2:54 AM) were the STATION going silent -- the 5-minute obs rows show it serving one frozen reading,
+   then nothing -- not this worker. The worker can't fill them, but the study must know which minutes are missing and why,
+   so each outage is written once when it ends: amnh:gaps:<NY date of its start> = [[start min, end min, reason]].
+   amnh:state = {down: since-seconds, why} while it lasts; written only when the station goes down or comes back. */
+async function amnhGapTrack(env, ok) {
+  if (!env.OBS) return;
+  const st = (await env.OBS.get('amnh:state', { type: 'json' })) || {};
+  const nowS = Math.floor(Date.now() / 1000);
+  if (!ok && !st.down) { await env.OBS.put('amnh:state', JSON.stringify({ down: nowS, why: AMNH_WHY || '?' })); return; }
+  if (ok && st.down) {
+    const d0 = new Date(st.down * 1000), d1 = new Date(nowS * 1000), day = _amnhDay.format(d0), k = `amnh:gaps:${day}`;
+    const gaps = (await env.OBS.get(k, { type: 'json' })) || [];
+    gaps.push([_amnhMin(d0), _amnhDay.format(d1) === day ? _amnhMin(d1) : 1440, st.why || '?']);
+    await env.OBS.put(k, JSON.stringify(gaps), { expirationTtl: 60 * 60 * 24 * 120 });
+    await env.OBS.put('amnh:state', JSON.stringify({}));
+  }
+}
 async function amnhLog(env) {
   const now = await amnhNow(true);
+  try { await amnhGapTrack(env, !!now); } catch (e) { /* the log stands without it */ }
   if (!now || !env.OBS) return null;
   const d = new Date(now.ts * 1000), day = _amnhDay.format(d), m = _amnhMin(d), k = `amnh:${day}`;
   const ser = (await env.OBS.get(k, { type: 'json' })) || [];
