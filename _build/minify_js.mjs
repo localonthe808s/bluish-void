@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Build step for GitHub Pages: publish the site's own script files without their comments (2026-12-20, user: "do 2").
-// Only the files index.html loads as <script src="/NAME.js?v=N">. The SOURCE keeps every comment; only dist/ is changed.
+// Only the files index.html loads as <script src="/NAME.js?v=N">, and bv_texts.js. The SOURCE keeps every comment; only dist/ is changed.
 //
 //   node _build/minify_js.mjs index.html dist
 //
@@ -16,6 +16,7 @@ if (!page || !dist) { console.error('usage: minify_js.mjs <index.html> <dist fol
 const fail = (m) => { console.error('MINIFY JS FAILED: ' + m); process.exit(1); };
 const html = await readFile(page, 'utf8');
 const files = [...new Set([...html.matchAll(/<script\b[^>]*\ssrc="\/([\w-]+\.js)\?v=\d+"/g)].map((m) => m[1]))];
+if (/'\/bv_texts\.js\?v=\d+'/.test(html)) files.push('bv_texts.js');   // the explanations, fetched by the page itself
 if (!files.length) fail('no script files found in ' + page);
 const gz = (s) => gzipSync(Buffer.from(s)).length;
 for (const f of files) {
