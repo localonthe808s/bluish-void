@@ -2667,16 +2667,6 @@ window._bvRiversDense = function(map, on, full){
    estuary water area), simplified to a third of a pixel per zoom z3-10 and overzoomed as vector beyond. Its own layer at
    z-index 4, above the relief, bathymetry and rivers. The sea's edge only: lakes are not outlined, as on THE CITY. */
 window.BV_COAST_URL = 'https://cdn.bluishvoid.com/coast/v1/{z}/{x}/{y}.mvt?b=2';   /* ?b: past 404s the CDN cached before the bake landed */
-window._bvCoast = function(map){
-  if (!map || map._bvCoastLayer || typeof protomapsL === 'undefined' || typeof L === 'undefined') return null;
-  var rules = [{ dataLayer: 'coast', symbolizer: new protomapsL.LineSymbolizer({ color: 'rgba(5,219,50,.75)', lineJoin: 'round', lineCap: 'round',
-    width: function(z){ return z <= 4 ? 0.7 : z >= 12 ? 1.1 : 0.9; } }) }];
-  try {
-    var lay = protomapsL.leafletLayer({ url: window._bvZxyQuiet(window.BV_COAST_URL), maxDataZoom: 10, minZoom: 3, paintRules: rules, labelRules: [], zIndex: 4,
-      bounds: L.latLngBounds([[7, -180], [84, -10]]), attribution: '' });
-    lay.addTo(map); map._bvCoastLayer = lay; return lay;
-  } catch(e){ return null; }
-};
 window._bvRoads = function(map, on){
   if (!map || !!map._bvNoRoads === !on) return; map._bvNoRoads = !on;
   (map._bvAllBase || []).forEach(function(l){ try { if (l.clearLayout) l.clearLayout(); l.rerenderTiles(); } catch(e){} });
@@ -2773,59 +2763,6 @@ window._bvVectorBase = function(map, opts){
    - Alaska, Hawaii, the Caribbean, Guam - `bounds` means nothing is requested
    and nothing is drawn. */
 window.BV_CONTINENTAL_BOUNDS = [[22, -128], [52, -64]];
-window._bvContinentalTerrain = function(map, opts){
-  opts = opts || {};
-  if (!map || typeof L === 'undefined') return null;
-  var q = null;
-  try { q = new URLSearchParams(location.search).get('terrain'); } catch(e){}
-  if (q === '0') return null;
-  var B = L.latLngBounds(window.BV_CONTINENTAL_BOUNDS), added = [];
-  try {
-    var terrain = L.tileLayer('/terrain/{z}/{x}/{y}.png?v=1', {
-      bounds: B, minZoom: 2, maxNativeZoom: 6, maxZoom: 7,
-      attribution: '<a href="https://www.gmrt.org">GMRT</a>',
-      updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 2
-    });
-    terrain.addTo(map);
-    /* no explicit zIndex — see the note in _bvNaTerrain: it outranks the
-       label pass and hides every place name */
-    added.push(terrain);
-    /* ROADS AND BORDERS COME BACK ON TOP. They are painted by the pass
-       underneath, and the terrain's land alpha follows the relief - up to 255
-       on a ridge - so through the Rockies the hillshade was muting exactly the
-       state lines a national map is read by. Same allowlists the static
-       renderer uses: interstates only, country and state but never county. */
-    var C = window.BV_CONTINENTAL;
-    if (typeof protomapsL !== 'undefined' && window.BV_BASEMAP_URL && C) {
-      var F = window[C.flavor] || window.BV_MAP_FLAVOR;
-      var allowB = C.bounds, allowR = C.roads;
-      var pr = protomapsL.paintRules(F).filter(function(r){
-        return r.dataLayer === 'roads' || r.dataLayer === 'boundaries';
-      }).map(function(r){
-        var base = r.filter, o = {}; for (var k in r) o[k] = r[k];
-        o.filter = function(z, f){
-          if (base && !base(z, f)) return false;
-          var p = (f && f.props) || {};
-          if (r.dataLayer === 'roads') return allowR.indexOf(p.kind_detail || '') >= 0;
-          return allowB.indexOf(p.kind || '') >= 0 || allowB.indexOf(+p.kind_detail) >= 0;
-        };
-        return o;
-      });
-      var lines = protomapsL.leafletLayer({
-        url: window.BV_BASEMAP_URL, maxDataZoom: 9,
-        minZoom: 2, maxZoom: 7, bounds: B,
-        paintRules: pr, labelRules: [], attribution: ''
-      });
-      lines.addTo(map);
-      added.push(lines);
-    }
-  } catch(e){
-    console.warn('[terrain] continental layer failed, map unchanged', e);
-    added.forEach(function(l){ try { map.removeLayer(l); } catch(e2){} });
-    return null;
-  }
-  return added;
-};
 
 /* NORTH AMERICA TERRAIN (2026-09-04), for maps whose base is satellite
    photography rather than our own dark vector basemap — the hazard map.
@@ -2844,55 +2781,6 @@ window._bvContinentalTerrain = function(map, opts){
    ending in a line. z3-z6 only: at z2 the whole world is in frame and no
    amount of feathering makes a continent-shaped patch look deliberate. */
 window.BV_NA_BOUNDS = [[7, -168], [72, -52]];
-window._bvNaTerrain = function(map, opts){
-  opts = opts || {};
-  if (!map || typeof L === 'undefined') return null;
-  var q = null;
-  try { q = new URLSearchParams(location.search).get('terrain'); } catch(e){}
-  if (q === '0') return null;
-  try {
-    var layer = L.tileLayer('/terrain-na/{z}/{x}/{y}.png?v=2', {
-      bounds: L.latLngBounds(window.BV_NA_BOUNDS),
-      minZoom: 3, maxNativeZoom: 6, maxZoom: 7,
-      attribution: '<a href="https://www.gmrt.org">GMRT</a>',
-      updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 2
-    });
-    layer.addTo(map);
-    /* NO EXPLICIT zIndex. Setting one put this layer above the label pass,
-       which carries none — and silently hid every place name on the map.
-       Add order is the contract instead: Esri, then terrain, then labels. */
-    /* DARKEN THE SURROUND WHILE THE TERRAIN IS THE BASE. The box is 116 deg
-       wide and a desktop view at z4 is 167, so its edges are ON SCREEN and
-       nothing about the zoom can change that — a view narrow enough to hide
-       them is narrower than the country. What actually gave the edge away was
-       TONE: Esri's ocean is pale teal against our navy bathymetry, so the
-       raster stopped in a visible band. Dimming the imagery to something near
-       our own deep water makes the boundary stop announcing itself. Only
-       while zoomed out; past z7 the terrain is gone and the photography is
-       the base again, at full strength, which is the point of keeping it. */
-    if (opts.dimSurround){
-      /* Set it on the LAYER'S OWN CONTAINER, not through a stylesheet. The
-         CSS route was tried: the rule reached the CSSOM intact and its
-         selector matched all 70 tiles, and the computed filter was still
-         `none` — something in the cascade outranks three classes. A layer
-         container is one element with an inline style and no such argument. */
-      var dim = function(){
-        var on = map.getZoom() <= 7;
-        map.eachLayer(function(l){
-          if (!l._url || !/arcgisonline/.test(l._url)) return;
-          var c = l.getContainer && l.getContainer();
-          if (c) c.style.filter = on ? 'brightness(.40) saturate(.55) contrast(1.05)' : '';
-        });
-      };
-      dim();
-      map.on('zoomend layeradd', dim);
-    }
-    return layer;
-  } catch(e){
-    console.warn('[terrain] north america layer failed, map unchanged', e);
-    return null;
-  }
-};
 
 /* TWO-BASIN TERRAIN (2026-09-04), for the hurricane map: lon -180..0,
    lat -25..62. The Nino 3.4 region and the east Pacific storm belt on one
@@ -2902,52 +2790,7 @@ window._bvNaTerrain = function(map, opts){
    Opaque and pre-composited like the North America set, because the base
    underneath is Esri's ocean and the terrain must replace it, not tint it. */
 window.BV_BASIN_BOUNDS = [[-25, -180], [62, 0]];
-window._bvBasinTerrain = function(map){
-  if (!map || typeof L === 'undefined') return null;
-  var q = null;
-  try { q = new URLSearchParams(location.search).get('terrain'); } catch(e){}
-  if (q === '0') return null;
-  try {
-    var layer = L.tileLayer('/terrain-basins/{z}/{x}/{y}.png?v=1', {
-      bounds: L.latLngBounds(window.BV_BASIN_BOUNDS),
-      minZoom: 3, maxNativeZoom: 6, maxZoom: 7,
-      attribution: '<a href="https://www.gmrt.org">GMRT</a>',
-      updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 2
-    });
-    layer.addTo(map);
-    /* no explicit zIndex — it outranks the label pass and hides every name */
-    return layer;
-  } catch(e){
-    console.warn('[terrain] basin layer failed, map unchanged', e);
-    return null;
-  }
-};
 
-/* THE COASTLINE, IN GREEN (user 2026-10-07: "i want this" -- the globe's North America outline on the hazard maps).
-   The same line the Earth lab globe draws: Natural Earth coastline from es_coast.json (1:50m across the Americas since
-   v2, see _maplab/es_coast_bake.py), in the site green with
-   a soft glow under it, surveyed so crisp. Two strokes on one canvas renderer -- a wide low-alpha halo and the 1.6 px
-   core -- because Leaflet's canvas has no shadowBlur. It sits in its own pane: above the terrain and the rasters,
-   below the data (opts.z picks the slot; each map has its own ladder). The file is fetched once and shared. */
-window._bvCoastGlow = function(map, opts){
-  opts = opts || {};
-  if (!map || typeof L === 'undefined') return null;
-  if (map._bvCoast) return map._bvCoast;
-  var pane = 'bv-coast';
-  if (!map.getPane(pane)){ map.createPane(pane); map.getPane(pane).style.zIndex = String(opts.z || 395); map.getPane(pane).style.pointerEvents = 'none'; }
-  var g = L.layerGroup().addTo(map);
-  map._bvCoast = g;
-  window._bvCoastData = window._bvCoastData || fetch('es_coast.json?v=2').then(function(r){ return r.json(); });
-  window._bvCoastData.then(function(lines){
-    if (!lines || !lines.length) return;
-    var rend = L.canvas({ pane: pane, padding: 0.5 });
-    var pts = lines.map(function(ln){ return ln.map(function(q){ return [q[0], q[1]]; }); });
-    /* thinner since v2 of the file (user: "it can be thinner too"): 1.1 px core under a 3 px halo */
-    L.polyline(pts, { renderer: rend, pane: pane, color: 'rgba(5,219,50,.22)', weight: 3, lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(g);
-    L.polyline(pts, { renderer: rend, pane: pane, color: '#05DB32', weight: 1.1, opacity: .95, lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(g);
-  }).catch(function(e){ console.warn('[coast] not drawn', e); });
-  return g;
-};
 
 /* NORTH AMERICA, FILLED OUT (user 2026-10-20: "look at all of whats in view from the map at full view and do another thorough
    review on what locations reference space themes, objects, voids, bluish (be light on the blue names though, name unique ones)
@@ -13386,85 +13229,6 @@ function heroDayPanel(W,H){
   // compositing than the panel is worth. The sky gradient + smoke veil remain.
   return `<svg class="ic-hero" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">${s}${_smokeVeil(true,W,H)}</svg>`;
 }
-/* CLEAR-DAY SUN that knows the hour and the air:
-   - altitude (live for today, midday pose for other days): low sun = big warm
-     amber glow + refraction squash; high sun = tight pale-gold blaze
-   - haze from live AQI/PM2.5: milky veil over the disc, wider dimmer glow
-   - UV (selected day's max): a hot thin rim when the index bites */
-function heroSunClear(cx,cy,r){
-  const today=(window._tlDayOffset||0)===0;
-  let alt=45;
-  try{ if(today && window.LOCATION) alt=_sunAltNow(LOCATION.lat,LOCATION.lon); }catch(_){}
-  const t=Math.max(0,Math.min(1,alt/40));
-  let haze=0;
-  try{ if(today && window._aqData && window._aqData.current){ const c=window._aqData.current; haze=Math.max((c.us_aqi||0)/150,(c.pm2_5||0)/55); } }catch(_){}
-  haze=Math.max(0,Math.min(1,haze));
-  let uv=0;
-  try{ const di=(window._tlBaseDay||0)+(window._tlDayOffset||0); const u=window._dailyData&&window._dailyData.uv_index_max; if(u&&u[di]!=null) uv=u[di]; }catch(_){}
-  const uvF=Math.max(0,Math.min(1,uv/9));
-  const lerp=(a,b,k)=>a+(b-a)*k;
-  const gr=[255,Math.round(lerp(122,186,t)),Math.round(lerp(40,96,t))].join(',');
-  const gRad=r*lerp(2.5,1.7,t)*(1+haze*0.5);
-  const gA=(0.9-0.25*haze)*lerp(1,0.8,t);
-  const squash=(today && alt<7)?0.94:1;
-  // disc + overlays share the refraction squash so nothing detaches at low sun
-  let inner=sun(cx,cy,r);
-  const tintCol=t<0.5?'255,110,30':'255,250,235';
-  const tintA=t<0.5?(0.42*(1-t*2)):(0.16*(t-0.5)*2);
-  if(tintA>0.02){ const tg=uid();
-    inner+=`<defs><radialGradient id="${tg}" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="rgba(${tintCol},${tintA.toFixed(2)})"/><stop offset="78%" stop-color="rgba(${tintCol},${(tintA*0.7).toFixed(2)})"/><stop offset="100%" stop-color="rgba(${tintCol},0)"/></radialGradient></defs><circle cx="${cx}" cy="${cy}" r="${r+1}" fill="url(#${tg})"/>`; }
-  if(haze>0.08){ const hg=uid();
-    inner+=`<defs><radialGradient id="${hg}" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="rgba(226,224,218,${(haze*0.5).toFixed(2)})"/><stop offset="100%" stop-color="rgba(226,224,218,${(haze*0.28).toFixed(2)})"/></radialGradient></defs><circle cx="${cx}" cy="${cy}" r="${(r*1.06).toFixed(1)}" fill="url(#${hg})"/>`; }
-  if(uvF>0.3) inner+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,246,220,${(0.15+uvF*0.4).toFixed(2)})" stroke-width="1.1"/>`;
-  // SUNSPOT GROUP — interior detail, so it reads on ANY panel background
-  // (limb features hung into whatever was behind the disc). Real morphology:
-  // a dark umbra core inside a lighter penumbra halo, usually a leading spot
-  // with a smaller trailer in a mid-latitude activity band.
-  // SOLAR ROTATION: groups ride the ~27.3-day synodic rotation across the
-  // disc (east limb -> west limb in ~13.6 days), foreshortening + fading at
-  // the limbs. Each rotation reseeds each group slot (new latitude/sizes,
-  // sometimes a quiet pass), so the face changes over DAYS — new spots
-  // emerge as old ones carry off — while staying identical between renders.
-  (function(){
-    // real spot anatomy: irregular (turbulence-roughened) umbra, penumbra with
-    // RADIAL FILAMENTS (the fibril spokes photos show), faint bright rim beyond
-    const spot=(x,y,ru)=>{ const pg=uid(), df=uid(), rp=ru*1.95;
-      let fil='';
-      const nf=Math.max(10,Math.round(rp*4));
-      for(let i=0;i<nf;i++){ const aa=_rnd(0,6.283), r0=ru*_rnd(0.7,0.95), r1=rp*_rnd(0.82,1.05);
-        fil+=`<line x1="${(x+r0*Math.cos(aa)).toFixed(1)}" y1="${(y+r0*Math.sin(aa)).toFixed(1)}" x2="${(x+r1*Math.cos(aa)).toFixed(1)}" y2="${(y+r1*Math.sin(aa)).toFixed(1)}" stroke="rgba(96,62,26,.28)" stroke-width="${_rnd(0.25,0.45).toFixed(2)}"/>`; }
-      return `<defs><radialGradient id="${pg}" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#2e1c0b" stop-opacity=".96"/>
-          <stop offset="30%" stop-color="#452b12" stop-opacity=".92"/>
-          <stop offset="50%" stop-color="#7a5526" stop-opacity=".55"/>
-          <stop offset="76%" stop-color="#a87b3e" stop-opacity=".26"/>
-          <stop offset="100%" stop-color="#a87b3e" stop-opacity="0"/>
-        </radialGradient>
-        <filter id="${df}" x="-40%" y="-40%" width="180%" height="180%"><feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="2" seed="9" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="${(ru*0.85).toFixed(1)}"/></filter></defs>
-        <g filter="url(#${df})"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rp.toFixed(1)}" fill="url(#${pg})"/>${fil}</g>
-        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(rp*1.08).toFixed(1)}" fill="none" stroke="rgba(255,238,200,.14)" stroke-width="0.7"/>`; };
-    const days=Date.now()/86400000, P=27.3;
-    let sp='';
-    for(let gi=0;gi<3;gi++){
-      const gph=days/P+gi*0.37, ph=gph%1, rotIdx=Math.floor(gph);
-      if(ph>=0.5) continue;                                    // group is on the far side
-      try{ _srand(_hash('sunspot|'+gi+'|'+rotIdx)); }catch(_){}
-      if(_rand()<0.3) continue;                                // quiet rotation for this slot
-      const xN=-Math.cos(ph*2*Math.PI);                        // -1 east limb .. +1 west limb
-      const fs=Math.max(0.28, Math.sqrt(Math.max(0,1-xN*xN))); // limb foreshortening
-      const lat=_rnd(-0.42,0.42);
-      const sx=cx+xN*r*0.86;
-      const sy=cy+lat*r*Math.sqrt(Math.max(0.15,1-(xN*0.86)*(xN*0.86)))*0.9;
-      const su=r*_rnd(0.045,0.062);
-      let g2=spot(sx,sy,su);
-      g2+=spot(sx+fs*r*_rnd(0.10,0.16), sy+r*_rnd(-0.04,0.05), su*_rnd(0.55,0.72));
-      if(_rand()<0.5) g2+=spot(sx+fs*r*_rnd(0.05,0.09), sy+r*_rnd(-0.06,0.06), r*_rnd(0.015,0.024));
-      sp+=`<g transform="translate(${sx.toFixed(1)},${sy.toFixed(1)}) scale(${fs.toFixed(2)},1) translate(${(-sx).toFixed(1)},${(-sy).toFixed(1)})" opacity="${(0.55+0.45*fs).toFixed(2)}">${g2}</g>`;
-    }
-    inner+=sp;
-  })();
-  return glow(gr,gA,gRad,cx,cy)+`<g transform="translate(${cx},${cy}) scale(1,${squash}) translate(${-cx},${-cy})">`+inner+`</g>`;
-}
 /* clear-day sun in its own 130px box, so it can be left-anchored to mirror the moon */
 /* one hero shooting star — bright head + tapering trail, streaks down-right */
 function heroMeteor(x,y,len,dur,dl){ const g=uid(), hg=uid(); const hw=0.95;
@@ -13587,27 +13351,6 @@ function heroPartly(level, vbH){
 }
 function heroFog(){ const sx=4.6, sy=2.6, tx=(H_CX-50*sx), ty=(90.5-62*sy);
   return `<g transform="translate(${tx.toFixed(1)},${ty.toFixed(1)}) scale(${sx},${sy})">${fogBars()}</g>`; }
-/* FOG (hero) — full-width layered fibrous haze: several long soft bands warped by
-   fractal-noise turbulence + heavy blur into natural wisps, over a smooth full-width
-   veil (no oval boundary). Rendered behind the moon. */
-function heroFogFull(){
-  const W=660, f=uid(), vg=uid();
-  const rows=[[112,8,.189],[128,10.2,.356],[145,11.7,.523],[161,12,.54],[177,11,.54],[194,9,.54],[210,8,.486]];   // ground fog: starts low, settles to the bottom edge
-  let bands='';
-  rows.forEach(([cy,ry,op],i)=>{ bands+=`<ellipse cx="${(300+_rnd(-30,60)).toFixed(0)}" cy="${cy}" rx="${_rnd(305,335).toFixed(0)}" ry="${ry}" fill="rgba(236,242,250,${op})"/>`; });
-  return `<svg class="ic-hero" viewBox="0 0 ${W} 181" width="100%" height="181" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <filter id="${f}" x="-8%" y="-25%" width="116%" height="150%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.045" numOctaves="3" seed="21" result="t"/>
-        <feDisplacementMap in="SourceGraphic" in2="t" scale="28" xChannelSelector="R" yChannelSelector="G" result="d"/>
-        <feGaussianBlur in="d" stdDeviation="5.2"/>
-      </filter>
-      <linearGradient id="${vg}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="rgba(226,233,244,0)"/><stop offset="18%" stop-color="rgba(226,233,244,.18)"/><stop offset="60%" stop-color="rgba(226,233,244,.32)"/><stop offset="100%" stop-color="rgba(226,233,244,.26)"/></linearGradient>
-    </defs>
-    <rect x="0" y="98" width="${W}" height="117" fill="url(#${vg})"/>
-    <g class="an-fog" filter="url(#${f})">${bands}</g>
-  </svg>`;
-}
 /* DISTANT WEATHER behind the precip scenes. Every one of them was a single
    cloud on an empty gradient — no depth at all, while partly and overcast now
    read as fields. This is the same distance recipe: smaller, flatter, hazier
@@ -15298,7 +15041,7 @@ html[data-fall="7"] g:nth-child(8n+7) > .fall{ transform:translateY(3.50px); opa
   document.addEventListener('DOMContentLoaded', watch); setTimeout(watch, 4000); setTimeout(watch, 12000);
 })();
 </script>
-<script src="/cloud_gl.js?v=55" defer></script><script src="/sky3d8.js?v=79" defer></script><script src="/flock.js?v=19" defer></script><script src="/nightsats.js?v=4" defer></script><script src="/sky2_gl.js?v=6" defer></script><script src="/hero_gl.js?v=5" defer></script>   <!-- the GPU cloud for the front scenes (2026-09-26); scenes paint their own when it is missing -->
+<script src="/cloud_gl.js?v=55" defer></script><script src="/sky3d8.js?v=79" defer></script><script src="/flock.js?v=19" defer></script><script src="/nightsats.js?v=4" defer></script><script src="/hero_gl.js?v=5" defer></script>   <!-- the GPU cloud for the front scenes (2026-09-26); scenes paint their own when it is missing -->
 <script>
   // Random pick from the shared BG_VIDEOS list on each page load.
   // Skip the ~200MB bg video download on slow/data-saver connections; the page still works
@@ -18505,10 +18248,6 @@ html[data-fall="7"] g:nth-child(8n+7) > .fall{ transform:translateY(3.50px); opa
               var left = list.length; if (!left){ done(); return; }
               list.forEach(function(p){ sampleBortle(p.lat, p.lon, function(sqm){ p.bortle = (sqm != null) ? bortleDecimal(sqm) : null; if (--left === 0) done(); }); });
             }
-            function sampleList(list, i, done){
-              if(i>=list.length){ done(); return; }
-              sampleBortle(list[i].lat, list[i].lon, function(sqm){ list[i].bortle = (sqm!=null)? bortleDecimal(sqm) : null; sampleList(list, i+1, done); });
-            }
             function buildLegend(){
               var el=document.getElementById('darksky-legend'); if(!el||el._built) return; el._built=true;
               var h='';
@@ -19640,7 +19379,7 @@ window.showPlanetInsight = function(k,c) { window._planetInsightQueue.push([k,c]
 })();
 </script>
 
-<script>
+<script id="bv-sheet-js">
 /* ══ KALSHI — the sheet, its own module ══
    THE KALSHI SHEET LEAVES THE CITY (2026-10-18, user: "bring all of the kalshi info over and confirm that its properly
    working still"). The whole sheet -- cwKalshiPanel, cwKalshiTap, the lows and REPORT sheets, the tabs, positions, the
@@ -25651,19 +25390,6 @@ window.showPlanetInsight = function(k,c) { window._planetInsightQueue.push([k,c]
     }
   });
 
-  /* =========================================================
-     MONITORED FETCH — wraps fetch with source health tracking
-     ========================================================= */
-  function monitoredFetch(sourceId, url, opts) {
-    return fetch(url, opts).then(function(r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      SH.ok(sourceId);
-      return r;
-    }).catch(function(err) {
-      SH.fail(sourceId);
-      throw err;
-    });
-  }
 
   function fetchWithTimeout(url, opts, ms){
     ms = ms || 12000;
@@ -32363,30 +32089,6 @@ function dayRangeAround(d, days){
             return _cv;
           }
 
-          // Rim lighting color: bright warm edge where sun backlights cloud
-          function rimCol(layer,a){
-            var _sa=_saHere;
-            var r,g,b;
-            if(isGoldenHour||(_sa>0&&_sa<10)){
-              var warmth=Math.max(0,Math.min(1,1-(_sa/10)));
-              var deepGlow=Math.max(0,Math.min(1,(4-_sa)/6));
-              if(layer==='high'){
-                r=255;g=Math.round(185-warmth*50-deepGlow*20);b=Math.round(140-warmth*30+deepGlow*15);
-              } else if(layer==='mid'){
-                r=255;g=Math.round(190-warmth*55-deepGlow*15);b=Math.round(110-warmth*50);
-              } else {
-                r=255;g=Math.round(195-warmth*65-deepGlow*20);b=Math.round(90-warmth*55-deepGlow*15);
-              }
-            } else if(_sa>-4&&_sa<=0){
-              if(layer==='high'){r=190;g=150;b=175;}
-              else{r=170;g=140;b=165;}
-            } else if(isNight){
-              r=120;g=125;b=160;
-            } else {
-              r=248;g=248;b=255;
-            }
-            return 'rgba('+Math.min(255,r)+','+Math.min(255,Math.max(0,g))+','+Math.min(255,Math.max(0,b))+','+a.toFixed(3)+')';
-          }
 
           function makeG(c){var g=document.createElementNS(ns,'g');g.setAttribute('class','gen-cloud-'+panelPrefix+' '+c);return g;}
           var _tRef=panelPrefix==='ghNow'?'ghTerrainL':'ghTerrainR';
@@ -52717,20 +52419,6 @@ var dayName = dayDate.toLocaleDateString([], { weekday:"short" }).toUpperCase() 
                 .catch(function(){ tryProxy(src, idx+1); });
             }
 
-            function tryRss2Json(src) {
-              ftch(RSS2JSON + encodeURIComponent(src.url), 6000)
-                .then(function(r){ return r.json(); })
-                .then(function(j){
-                  if(j.status!=='ok'||!j.items||!j.items.length) throw new Error('empty');
-                  var items=j.items.map(function(it){
-                    return {label:src.label,title:it.title||'',date:it.pubDate||'',link:it.link||'',bg:src.bg,color:src.color};
-                  }).filter(function(it){return it.title&&it.link;});
-                  if(!items.length) throw new Error('empty');
-                  allItems=allItems.concat(items);
-                  if(renderFired){ render(allItems); }
-                })
-                .catch(function(){ tryProxy(src,0); });
-            }
 
             /* OUR PROXY FIRST (2026-10-20 review): rss2json answers 403 to every request now, so each feed spent up to 6 s and a
                red request there before falling through to proxy.bluishvoid.com, which reads all three. tryRss2Json stays unused. */
@@ -59889,17 +59577,6 @@ var dayName = dayDate.toLocaleDateString([], { weekday:"short" }).toUpperCase() 
      buttons if the view always starts on your nearest view and lets you click to scroll out to see everything") */
   if (!window._goesHome) window._goesHome = _nearSec().sector;
   window._goesHomeReset = function(){ window._goesHome = _nearSec().sector; };
-  window._goesPick = function(which){
-    var t = which === 'conus' ? { sector: 'conus', sat: 'G19' } : which === 'ak' ? { sector: 'np', sat: 'G18' } : which === 'hi' ? { sector: 'ep', sat: 'G18' }
-          : which === 'pr' ? { sector: 'pr', sat: 'G19' } : _nearSec();
-    try { if (window._lvGrpSync) window._lvGrpSync(null); } catch(e){}
-    if (window._setLiveView && window._liveView && window._liveView !== 'sat') window._setLiveView('sat');
-    if (window._goesZoomReset) window._goesZoomReset(true);
-    window._goesHome = t.sector;
-    if (t.sector !== goesCurrentSector || t.sat !== goesCurrentSat) switchGoesSector(t.sector, t.sat);
-    window._paintSatButtons();
-  };
-  window._goesContinental = function(){ window._goesPick(goesCurrentSector === 'conus' && window._goesHome === 'conus' ? 'near' : 'conus'); };
   window._paintSatButtons = function(){
     var sat = !window._liveView || window._liveView === 'sat', home = window._goesHome || goesCurrentSector, near = _nearSec().sector;
     var paint = function(b, on, green){ if (!b) return; b.style.background = on ? '#fff' : (green ? '#05DB32' : 'rgb(0,122,255)'); b.style.color = on ? '#9a3412' : (green ? '#0b0d14' : '#fff'); };
@@ -63109,13 +62786,6 @@ var dayName = dayDate.toLocaleDateString([], { weekday:"short" }).toUpperCase() 
     });
     try { if (window._lvGrpSync) window._lvGrpSync(v); } catch(e){}
     try { if (window._paintContinental) window._paintContinental(); } catch(e){}
-  };
-  /* NEAREST / NATIONWIDE / AK HI PR GU open the place's map on RADAR (2026-10-24); SATELLITE stays here */
-  window._bvLiveGo = function(v){
-    var tgt = { local: 'home', conus: 'conus', ak: 'alaska', hi: 'hawaii', pr: 'pr', gu: 'guam' }[v];
-    try { if (window._lvGrpSync) window._lvGrpSync(null); } catch(e){}
-    if (tgt && window._bvLcGo && window._bvLcGo(tgt)) return;
-    window._setLiveView(v);
   };
   window._syncLiveViewRow = function(){
     // display is owned by switchCiraTab (its _currentTab is IIFE-local, not
@@ -70040,14 +69710,6 @@ var dayName = dayDate.toLocaleDateString([], { weekday:"short" }).toUpperCase() 
       'Special Weather Statement': '#9aa7c2'
     };
     function cwAlertCol(e){ return CW_ALERT_COL[e] || '#d9b45a'; }
-    /* the corner list sits on whatever the radar is doing — a green flash
-       flood warning on green echo was unreadable — so it is lifted toward
-       white for that block only. The hue still identifies the event. */
-    function cwLighten(h, f){
-      var r = parseInt(h.substr(1, 2), 16), g2 = parseInt(h.substr(3, 2), 16), b = parseInt(h.substr(5, 2), 16);
-      return 'rgb(' + Math.round(r + (255 - r) * f) + ',' + Math.round(g2 + (255 - g2) * f)
-           + ',' + Math.round(b + (255 - b) * f) + ')';
-    }
     function cwHexA(h, a){
       return 'rgba(' + parseInt(h.substr(1,2),16) + ',' + parseInt(h.substr(3,2),16)
            + ',' + parseInt(h.substr(5,2),16) + ',' + a + ')';
@@ -73213,7 +72875,6 @@ var CW_EWR = [[[-73.935,40.849],[-73.9342,40.8486],[-73.9347,40.848],[-73.9369,4
        canopy stands down at (CW_TREE_W). A tap still asks the city for that tree's full record (cwTreeTap). */
     var CW_TREE_W = 9000;   /* mercator metres across the view: points below it, the baked canopy above (see the compose) */
     var cwTreeIx = null, cwTreeTiles = {}, cwTreeWant = [], CW_TREE_HS = [['Alive', 'Good'], ['Alive', 'Fair'], ['Alive', 'Poor'], ['Alive', ''], ['Dead', ''], ['Stump', '']];
-    function cwTreeKey(a, b, c2, d2){ return [a, b, c2, d2].map(function(x){ return x.toFixed(3); }).join(','); }
     function cwTreeRebuild(){
       var out = [];
       cwTreeWant.forEach(function(k){ var T = cwTreeTiles[k]; if (T && T.length) for (var i = 0; i < T.length; i++) out.push(T[i]); });
@@ -74491,8 +74152,6 @@ var CW_EWR = [[[-73.935,40.849],[-73.9342,40.8486],[-73.9347,40.848],[-73.9369,4
       var on = !!(cw.floods && cw.flProne);
       ['cw-fl', 'cw-fl-tint'].forEach(function(id){ var e = document.getElementById(id); if (e) e.style.display = (on && e.getAttribute('src')) ? '' : 'none'; });
     }
-    /* the flood-prone wash for the national map (2026-10-17, NYC only): THE CITY's own painted layer, its blue tint canvas */
-    window._bvCityFlood = function(cb){ if (window._bvCityFloodCv) cb(window._bvCityFloodCv); else (window._bvCityFloodCb = window._bvCityFloodCb || []).push(cb); cwFlBuild(); };
     function cwFlBuild(){
       if (cwFlBuilt) return;
       cwFlBuilt = true;
@@ -86902,20 +86561,6 @@ function initNowMicroTabs(){
   var AHPS_LAYERS = { obs:0, '24':1, '48':2, '72':3, '96':4, '144':6, '192':8, '336':14, full:15 };
   var SIG_FLOOD_OUTLOOK = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/sig_riv_fld_outlk/MapServer/0/query';
 
-  function initFloodData(){
-    if(!hazardMap) return;
-    // Create detached — initFloodData runs from the idle PREFETCH while another
-    // tab is visible; adding here painted the gauge grid over that tab once the
-    // async AHPS render filled the group. switchHazardTab attaches it on 'flood'.
-    window._floodLayerGroup = L.layerGroup();
-    if(hazardActiveTab === 'flood') window._floodLayerGroup.addTo(hazardMap);
-    loadFloodGaugesAHPS('obs');
-    try { initFloodNet(); } catch(e){ console.error('[init] initFloodNet failed:', e); }
-    loadSigRiverFloodOutlook();
-    setTimeout(function(){ switchHazardOutlook('flood','d1'); }, 200);
-    window._hazTimers = window._hazTimers || {};
-    if (!window._hazTimers.flood) window._hazTimers.flood = setInterval(function(){ if(document.hidden) return; if(hazardActiveTab === 'flood') loadFloodGaugesAHPS(floodForecastHour); }, 10 * 60 * 1000);
-  }
 
   function switchFloodScope(scope){
     floodScope = scope;
@@ -87378,45 +87023,6 @@ function initNowMicroTabs(){
         q.forEach(function(f){ f(null); });
       });
     };
-    window.toggleGhostRivers = function(){
-      var b = document.getElementById('floodnet-ghost');
-      var on = hazardMap && window._ghostLayer && hazardMap.hasLayer(window._ghostLayer);
-      if (on){
-        hazardMap.removeLayer(window._ghostLayer);
-        if (b) window._flPill(b, false, '245,132,38', '#006BB6');
-        return;
-      }
-      if (b) window._flPill(b, true, '245,132,38', '#006BB6');
-      window._ghostRivers(function(d){
-        if (!d || !hazardMap) return;
-        if (!window._ghostLayer){
-          window._ghostLayer = L.layerGroup([
-            /* the ground that was wet, under the courses — a pale veil rather than
-               a blue wash, which over the map's own water reads as a stain */
-            L.geoJSON(d.marsh, { renderer: L.canvas({ padding:0.4 }), interactive:false,
-              style: function(){ return { stroke:false, fillColor:'#d6e2f4', fillOpacity:.62 }; },
-              attribution: 'Buried water: Viele 1865 (Manhattan), USGS 1897 (Brooklyn, Queens, the Bronx)' }),
-            /* dashed is the whole grammar: solid is water still there, dashed is
-               water that is under you */
-            L.geoJSON(d.streams, { renderer: L.canvas({ padding:0.4 }),
-              style: function(){ return { color:'#2B22F4', weight:1.6, dashArray:'5,4', fill:false }; },
-              onEachFeature: function(ft, lyr){
-                var p = ft.properties || {};
-                lyr.bindPopup('<div style="font:700 .62rem system-ui,sans-serif;color:#2B22F4;letter-spacing:.04em;">'
-                  + (p.name ? p.name.toUpperCase() : 'UNNAMED WATERCOURSE') + '</div>'
-                  + (p.story ? '<div style="font:.58rem system-ui,sans-serif;color:#334;margin-top:3px;">' + p.story + '</div>' : '')
-                  + '<div style="font:.5rem system-ui,sans-serif;color:#889;margin-top:4px;">'
-                  + Math.round(p.len_m * 3.28084).toLocaleString('en-US') + ' ft \u00b7 traced from ' + (p.src || 'Viele 1865') + '</div>');
-              } })
-          ]);
-        }
-        window._ghostLayer.addTo(hazardMap);
-        if (window._hazardEngageMap) window._hazardEngageMap();
-        /* the four boroughs the surveys cover (Manhattan from Viele 1865, the
-           rest from the USGS 1897 quads); Staten Island has no sheet yet */
-        hazardMap.flyToBounds([[40.56, -74.05], [40.91, -73.72]], { padding:[16,16], duration:0.8 });
-      });
-    };
     window.floodNetArea = function(area){
       var same = area === fnArea && window._fnAreaPicked;
       fnArea = area; window._fnAreaPicked = true;
@@ -87820,43 +87426,6 @@ function initNowMicroTabs(){
 
   // WPC Significant River Flood Outlook — polygon overlay
   window._sigFloodOutlookLayer = null;
-  function loadSigRiverFloodOutlook(){
-    var url = SIG_FLOOD_OUTLOOK + '?where=1%3D1&outFields=*&outSR=4326&f=geojson';
-    fetchWithTimeout(url, null, 15000)
-      .then(function(r){ return r.json(); })
-      .then(function(data){
-        if(!data || !data.features || data.features.length === 0) return;
-        if(window._sigFloodOutlookLayer && hazardMap.hasLayer(window._sigFloodOutlookLayer)){
-          hazardMap.removeLayer(window._sigFloodOutlookLayer);
-        }
-        window._sigFloodOutlookLayer = L.geoJSON(data, {
-          style: function(feature){
-            return {
-              fillColor: '#06b6d4',
-              fillOpacity: 0.12,
-              color: '#22d3ee',
-              weight: 2,
-              opacity: 0.7,
-              dashArray: '6,4'
-            };
-          },
-          onEachFeature: function(feature, layer){
-            var p = feature.properties || {};
-            layer.bindPopup(
-              '<div class="hz-card-head"><div class="hz-accent" style="background:#22d3ee;"></div><span style="color:#22d3ee;">RIVER FLOOD OUTLOOK</span></div>' +
-              '<div style="font-size:9px;color:rgba(255,255,255,.6);line-height:1.4;margin-top:2px;">' + (p.outlook || p.OUTLOOK || 'Significant flooding expected in this area') + '</div>' +
-              '<div class="hz-card-footer">WPC · NWS</div>',
-              { maxWidth: 320, className: 'hz-popup' }
-            );
-          }
-        });
-        // Only add if flood tab is active
-        if(hazardActiveTab === 'flood' && hazardMap){
-          window._sigFloodOutlookLayer.addTo(hazardMap);
-        }
-      })
-      .catch(function(e){ console.log('Sig flood outlook not available:', e.message); });
-  }
 
   // ═══════════════════════════════════════════════════════════
   //  FLOOD TAB — Precipitation & Snow Overlay Layers
@@ -88349,135 +87918,7 @@ function initNowMicroTabs(){
   // Parsed fire outlook summaries per day
   window._fireOutlookSummary = { d1: null, d2: null, d3: null };
 
-  function parseFireOutlookRisk(dn, src) {
-    var riskName, riskColor;
-    if (dn >= 10) { riskName = 'EXTREMELY CRITICAL'; riskColor = '#9333ea'; }
-    else if (dn >= 8) { riskName = 'CRITICAL'; riskColor = '#ef4444'; }
-    else if (dn >= 5) { riskName = 'ELEVATED'; riskColor = '#f97316'; }
-    else if (dn >= 2) { riskName = 'NON-CRITICAL'; riskColor = '#eab308'; }
-    else { riskName = 'GENERAL'; riskColor = '#888'; }
-    var threats = [];
-    if (src.indexOf('dryltg') >= 0 || src.indexOf('dry_ltg') >= 0) threats.push('Dry Lightning');
-    if (src.indexOf('wind') >= 0) threats.push('Critical Wind');
-    if (src.indexOf('rh') >= 0 || src.indexOf('humidity') >= 0) threats.push('Low Humidity');
-    return { riskName: riskName, riskColor: riskColor, threats: threats, dn: dn };
-  }
 
-  function loadAllFireOutlooks(){
-    var cfg = outlookEndpoints.fire;
-    var days = ['d1','d2','d3'];
-    days.forEach(function(day){
-      // Remove existing layer for this day
-      if(fireOutlookLayers[day]){
-        hazardMap.removeLayer(fireOutlookLayers[day]);
-        fireOutlookLayers[day] = null;
-      }
-      window._fireOutlookSummary[day] = null;
-      var url = cfg.base + cfg[day] + '/query?where=1%3D1&outFields=*&f=geojson';
-      fetch(url).then(function(r){ return r.json(); }).then(function(data){
-        if(!data || !data.features || data.features.length === 0) {
-          window._fireOutlookSummary[day] = { zones: 0, maxRisk: 'NONE', maxRiskColor: '#05DB32', risks: [], allThreats: [] };
-          updateFireOutlookPill();
-          return;
-        }
-
-        // Parse features — extract regions, risks, threats from each zone
-        var zones = [];
-        var maxDn = 0;
-        data.features.forEach(function(f){
-          var p = f.properties || {};
-          var dn = p.dn || p.DN || 0;
-          var src = (p.idp_source || '').toString().toLowerCase();
-          var parsed = parseFireOutlookRisk(dn, src);
-          if (dn > maxDn) maxDn = dn;
-
-          // Compute centroid from geometry for region labeling
-          var coords = [];
-          var geom = f.geometry;
-          if(geom){
-            if(geom.type === 'Polygon' && geom.coordinates) coords = geom.coordinates[0] || [];
-            else if(geom.type === 'MultiPolygon' && geom.coordinates) {
-              geom.coordinates.forEach(function(poly){ coords = coords.concat(poly[0] || []); });
-            }
-          }
-          var cLat = 0, cLon = 0;
-          if(coords.length > 0){
-            coords.forEach(function(c){ cLon += c[0]; cLat += c[1]; });
-            cLat /= coords.length; cLon /= coords.length;
-          }
-          // Name the actual states the zone touches — sample ring vertices
-          // through the nearest-state lookup (the old hand-drawn region boxes
-          // had gaps that labeled everything 'US')
-          var stSet = {};
-          var step = Math.max(1, Math.floor(coords.length / 60));
-          for (var vi = 0; vi < coords.length; vi += step) {
-            var sc = getStateFromCoords(coords[vi][1], coords[vi][0]);
-            if (sc) stSet[sc] = true;
-          }
-          var stNames = Object.keys(stSet).sort().map(function(c){
-            return (typeof _US_STATE_NAMES !== 'undefined' && _US_STATE_NAMES[c]) || c;
-          });
-          var region = stNames.length
-            ? stNames.slice(0, 3).join(', ') + (stNames.length > 3 ? ' +' + (stNames.length - 3) + ' more' : '')
-            : 'US';
-
-          zones.push({
-            region: region,
-            riskName: parsed.riskName,
-            riskColor: parsed.riskColor,
-            dn: dn,
-            threats: parsed.threats,
-            lat: cLat, lon: cLon
-          });
-        });
-
-        // Group by region, keeping highest risk per region
-        var regionMap = {};
-        zones.forEach(function(z){
-          if(!regionMap[z.region] || z.dn > regionMap[z.region].dn){
-            regionMap[z.region] = { riskName: z.riskName, riskColor: z.riskColor, dn: z.dn, threats: z.threats.slice() };
-          } else {
-            // Merge threats
-            z.threats.forEach(function(t){ if(regionMap[z.region].threats.indexOf(t)<0) regionMap[z.region].threats.push(t); });
-          }
-        });
-        // Sort regions by severity
-        var regionList = Object.keys(regionMap).map(function(k){ return { name:k, risk:regionMap[k] }; })
-          .sort(function(a,b){ return b.risk.dn - a.risk.dn; });
-
-        var topRisk = parseFireOutlookRisk(maxDn, '');
-        window._fireOutlookSummary[day] = {
-          zones: data.features.length,
-          maxRisk: topRisk.riskName,
-          maxRiskColor: topRisk.riskColor,
-          regions: regionList
-        };
-        updateFireOutlookPill();
-
-        var dayStyle = fireOutlookDayColors[day];
-        var layer = L.geoJSON(data, {
-          style: function(feature){
-            var dn = (feature.properties || {}).dn || (feature.properties || {}).DN || 0;
-            // Boost opacity for higher severity
-            var opMult = dn >= 10 ? 2.0 : dn >= 8 ? 1.6 : dn >= 5 ? 1.3 : 1.0;
-            return {
-              fillColor: dayStyle.fill,
-              fillOpacity: dayStyle.opacity * opMult,
-              color: dayStyle.stroke,
-              weight: 1.5,
-              opacity: 0.7,
-              dashArray: dayStyle.dash
-            };
-          }
-        });
-        fireOutlookLayers[day] = layer;
-        // Add to map if fire tab is active
-        if(hazardActiveTab === 'fire') layer.addTo(hazardMap);
-      }).catch(function(e){
-        console.error('Fire outlook fetch error:', day, e);
-      });
-    });
-  }
 
   function updateFireOutlookPill(){
     var el = document.getElementById('fire-outlook-pill');
@@ -90014,23 +89455,6 @@ function initNowMicroTabs(){
     ['SD',44.4,-100.2],['TN',35.8,-86.4],['TX',31.5,-99.3],['UT',39.3,-111.7],['VT',44.1,-72.6],
     ['VA',37.5,-78.9],['WA',47.4,-120.7],['WV',38.6,-80.6],['WI',44.6,-90.0],['WY',43.0,-107.6]
   ];
-  // Best-effort fire location label "County, ST" from NIFC point-of-origin
-  // fields, falling back to the offline state-from-coords lookup. The proper
-  // analog to the tornado "town, ST" — wildfires are located by county.
-  // coords = GeoJSON [lon, lat].
-  function _fireLoc(props, coords){
-    try {
-      props = props || {};
-      var st = String(props.POOState || props.State || '').replace(/^US-?/i,'').trim().toUpperCase();
-      if (!st && coords && coords.length >= 2 && typeof getStateFromCoords === 'function') {
-        st = String(getStateFromCoords(coords[1], coords[0]) || '').toUpperCase();
-      }
-      var county = String(props.POOCounty || '').replace(/\s*county\s*$/i,'').trim();
-      var stFull = (typeof _US_STATE_NAMES !== 'undefined' && _US_STATE_NAMES[st]) || st;
-      if (county && stFull) return county + ' County, ' + stFull;
-      return stFull || '';
-    } catch(e){ return ''; }
-  }
 
   function getStateFromCoords(lat,lon){
     if(!lat||!lon) return '';
@@ -91725,37 +91149,6 @@ function initNowMicroTabs(){
     renderSmokeTransport();
   }
 
-  function _smokeAnimLoop(timestamp){
-    if(!_smokeTransportVisible || hazardActiveTab !== 'fire'){
-      _smokeAnimFrame = null;
-      return;
-    }
-    var dt = (timestamp - _smokeLastFrameTime) / 1000; // seconds
-    _smokeLastFrameTime = timestamp;
-
-    // Wind-proportional drift speed: faster wind = faster smoke movement
-    var hourly = window._wxHourly;
-    var ni = window._wxNearestIdx;
-    var windSpd = 10;
-    if(hourly && hourly.windspeed_10m && ni != null){
-      windSpd = Math.max(3, hourly.windspeed_10m[ni] || 10);
-    }
-    // Scale drift: 5mph wind ≈ 0.03/s, 20mph ≈ 0.12/s, 40mph ≈ 0.24/s
-    var driftRate = windSpd * 0.006;
-    window._smokeTimeOffset += driftRate * dt;
-
-    // Only re-render every ~1.8 seconds to balance smoothness vs performance
-    // But accumulate drift continuously
-    if(!_smokeNeedsRender){
-      _smokeNeedsRender = true;
-      setTimeout(function(){
-        _smokeNeedsRender = false;
-        renderSmokeTransport();
-      }, 1800);
-    }
-
-    _smokeAnimFrame = requestAnimationFrame(_smokeAnimLoop);
-  }
 
 
   // Smoke transport is always live — auto-render on smoke intel updates
@@ -91766,73 +91159,6 @@ function initNowMicroTabs(){
     startSmokeAnimation();
   };
   
-  function loadSmokeLayer(){
-    if (!fireMap) return;
-    
-    // Remove existing layers
-    if (smokeGeoJsonLayer && fireMap.hasLayer(smokeGeoJsonLayer)){
-      fireMap.removeLayer(smokeGeoJsonLayer);
-    }
-    
-    // Fetch real HMS smoke polygons from NOAA via ArcGIS Feature Service
-    // NOAA NESDIS Satellite Analysis Branch HMS smoke (the old services9 org went empty).
-    var hmsUrl = "https://services2.arcgis.com/C8EMgrsFcRFL6LrL/arcgis/rest/services/NOAA_Satellite_Smoke_Detection_%28v1%29/FeatureServer/0/query?where=1%3D1&outFields=Density&returnGeometry=true&outSR=4326&f=geojson";
-    
-    fetchWithTimeout(hmsUrl, null, 15000)
-      .then(function(r){ return r.json(); })
-      .then(function(data){
-        if (!data || !data.features || data.features.length === 0){
-          console.log("HMS Smoke: No smoke polygons found");
-          updateSmokePill("clear");
-          return;
-        }
-        
-        var densityStyles = {
-          "Light":  { color: "#fbbf24", fillColor: "#fbbf24", fillOpacity: 0.06, weight: 1, opacity: 0.28, dashArray: '6,4' },
-          "Medium": { color: "#f97316", fillColor: "#f97316", fillOpacity: 0.13, weight: 1, opacity: 0.32 },
-          "Heavy":  { color: "#dc2626", fillColor: "#dc2626", fillOpacity: 0.26, weight: 1, opacity: 0.35, className: 'hms-heavy' }
-        };
-
-        // Store features for sidebar smoke info
-        window._hmsFeatures = data.features;
-
-        // FLATTEN per density: HMS emits one polygon per analysis window, so
-        // the same plume stacks 3-4 deep and the fills compound to a solid
-        // blob that hides the terrain. Merging each density into ONE
-        // MultiPolygon makes overlaps fill exactly once (fillRule nonzero —
-        // Leaflet's evenodd default would punch holes where windows overlap),
-        // so the core stays at its intended opacity. Heavy draws last, over
-        // Medium over Light. 100+ paths collapse to 3.
-        var _densOrder = ["Light", "Medium", "Heavy"];
-        var _mergedFeats = [];
-        _densOrder.forEach(function(d){
-          var coords = [];
-          data.features.forEach(function(f){
-            if (!f.geometry || ((f.properties && f.properties.Density) || "Light") !== d) return;
-            if (f.geometry.type === "Polygon") coords.push(f.geometry.coordinates);
-            else if (f.geometry.type === "MultiPolygon") coords.push.apply(coords, f.geometry.coordinates);
-          });
-          if (coords.length) _mergedFeats.push({ type: "Feature", properties: { Density: d },
-            geometry: { type: "MultiPolygon", coordinates: coords } });
-        });
-
-        smokeGeoJsonLayer = L.geoJSON({ type: "FeatureCollection", features: _mergedFeats }, {
-          pane: 'smokeHms',
-          style: function(feature){
-            var density = feature.properties.Density || "Light";
-            var st = densityStyles[density] || densityStyles["Light"];
-            st.fillRule = 'nonzero';
-            return st;
-          }
-        }).addTo(fireMap);
-
-        console.log("HMS Smoke: Loaded " + data.features.length + " polygons, flattened to " + _mergedFeats.length + " density layers");
-        updateSmokePill("hms");
-      })
-      .catch(function(err){
-        console.log("HMS Smoke fetch error:", err);
-      });
-  }
   
   
   
@@ -91868,189 +91194,7 @@ function initNowMicroTabs(){
   var NWS_DUST_SFC_WMS = "https://mapservices.weather.noaa.gov/raster/services/air_quality/ndgd_dust_sfc_1hr_avg_time/ImageServer/WMSServer?";
   var NWS_DUST_SFC_INFO = "https://mapservices.weather.noaa.gov/raster/rest/services/air_quality/ndgd_dust_sfc_1hr_avg_time/ImageServer?f=json";
 
-  function loadNWSSmokeForecasts() {
-    if (!fireMap) return;
 
-    // ── Load Surface Smoke (SFC) ──
-    fetchWithTimeout(NWS_SMOKE_SFC_INFO, null, 12000)
-      .then(function(r) { return r.json(); })
-      .then(function(info) {
-        var timeInfo = info && info.timeInfo;
-        if (timeInfo && timeInfo.timeExtent && timeInfo.timeExtent.length === 2) {
-          smokeLayers.sfc.timeExtent = {
-            start: new Date(timeInfo.timeExtent[0]),
-            end: new Date(timeInfo.timeExtent[1])
-          };
-          var ageMins = (new Date() - smokeLayers.sfc.timeExtent.end) / 60000;
-          console.log('NWS Smoke SFC: ends ' + smokeLayers.sfc.timeExtent.end.toISOString() + ' (age: ' + Math.round(ageMins) + 'min)');
-
-          // Always load — WMS server returns valid imagery regardless
-          // NOTE: this ImageServer's WMS layer name is the service name —
-          // layers:"0" returned an XML ServiceException on every tile, so this
-          // layer had been silently invisible since it shipped.
-          smokeLayers.sfc.layer = L.tileLayer.wms(NWS_SMOKE_SFC_WMS, {
-              layers: "ndgd_smoke_sfc_1hr_avg_time",
-              format: "image/png",
-              transparent: true,
-              opacity: 0.4,
-              pane: 'smokeWms',
-              updateWhenZooming: false,
-              updateWhenIdle: true,
-              attribution: "NWS NAQFC Surface Smoke"
-            });
-            // NOT auto-shown: the ECCC RAQDPS layer already provides surface
-            // smoke; stacking a second surface model doubles the haze. Still
-            // available through toggleSmokeLayer('sfc').
-            smokeLayers.sfc.active = false;
-        }
-        checkSmokeComparison();
-      })
-      .catch(function(err) { console.log('NWS Smoke SFC error:', err); });
-
-    // ── Load Column Smoke (COL) ──
-    fetchWithTimeout(NWS_SMOKE_COL_INFO, null, 12000)
-      .then(function(r) { return r.json(); })
-      .then(function(info) {
-        var timeInfo = info && info.timeInfo;
-        if (timeInfo && timeInfo.timeExtent && timeInfo.timeExtent.length === 2) {
-          smokeLayers.col.timeExtent = {
-            start: new Date(timeInfo.timeExtent[0]),
-            end: new Date(timeInfo.timeExtent[1])
-          };
-          var ageMins = (new Date() - smokeLayers.col.timeExtent.end) / 60000;
-          var isCurrent = ageMins < 1440 || ageMins < 0;
-          console.log('NWS Smoke COL: ' + (isCurrent ? 'CURRENT' : 'STALE') + ' — ends ' + smokeLayers.col.timeExtent.end.toISOString());
-
-          if (isCurrent) {
-            smokeLayers.col.layer = L.tileLayer.wms(NWS_SMOKE_COL_WMS, {
-              layers: "ndgd_smoke_vert_1hr_avg_time",
-              format: "image/png",
-              transparent: true,
-              // low: column smoke blankets most of the domain at trace levels —
-              // higher opacities fog the whole map and expose the grid edge
-              opacity: 0.18,
-              pane: 'smokeWms',
-              updateWhenZooming: false,
-              updateWhenIdle: true,
-              attribution: "NWS NAQFC Column Smoke"
-            });
-            // Column smoke ON by default: transported plumes (e.g. Canada →
-            // Northeast) ride aloft, so the surface layer alone shows nothing
-            // where HMS clearly has smoke overhead. (Was off pending a compare
-            // toggle whose button got removed — it was unreachable.)
-            smokeLayers.col.layer.addTo(fireMap);
-            smokeLayers.col.active = true;
-          }
-        }
-        checkSmokeComparison();
-      })
-      .catch(function(err) { console.log('NWS Smoke COL error:', err); });
-
-    // ── Load NWS PM2.5 Forecast (bias-corrected) ──
-    fetchWithTimeout(NWS_PM25_FCAST_INFO, null, 12000)
-      .then(function(r) { return r.json(); })
-      .then(function(info) {
-        var timeInfo = info && info.timeInfo;
-        if (timeInfo && timeInfo.timeExtent && timeInfo.timeExtent.length === 2) {
-          smokeLayers.pm25.timeExtent = { start: new Date(timeInfo.timeExtent[0]), end: new Date(timeInfo.timeExtent[1]) };
-          var ageMins = (new Date() - smokeLayers.pm25.timeExtent.end) / 60000;
-          if (ageMins < 1440 || ageMins < 0) {
-            smokeLayers.pm25.layer = L.tileLayer.wms(NWS_PM25_FCAST_WMS, {
-              layers: "ndgd_apm25_hr01_bc", format: "image/png", transparent: true, opacity: 0.45,
-              pane: 'smokeWms', updateWhenZooming: false, updateWhenIdle: true,
-              attribution: "NWS NAQFC PM2.5 Forecast"
-            });
-            console.log('NWS PM2.5 Forecast layer ready');
-          }
-        }
-        // btn removed
-      })
-      .catch(function(err) { console.log('NWS PM2.5 Forecast error:', err); });
-
-    // ── Load NWS Dust Surface Forecast ──
-    fetchWithTimeout(NWS_DUST_SFC_INFO, null, 12000)
-      .then(function(r) { return r.json(); })
-      .then(function(info) {
-        var timeInfo = info && info.timeInfo;
-        if (timeInfo && timeInfo.timeExtent && timeInfo.timeExtent.length === 2) {
-          smokeLayers.dust.timeExtent = { start: new Date(timeInfo.timeExtent[0]), end: new Date(timeInfo.timeExtent[1]) };
-          var ageMins = (new Date() - smokeLayers.dust.timeExtent.end) / 60000;
-          if (ageMins < 1440 || ageMins < 0) {
-            smokeLayers.dust.layer = L.tileLayer.wms(NWS_DUST_SFC_WMS, {
-              layers: "ndgd_dust_sfc_1hr_avg_time", format: "image/png", transparent: true, opacity: 0.5,
-              pane: 'smokeWms', updateWhenZooming: false, updateWhenIdle: true,
-              attribution: "NWS NAQFC Dust Forecast"
-            });
-            console.log('NWS Dust Forecast layer ready');
-          }
-        }
-        // btn removed
-      })
-      .catch(function(err) { console.log('NWS Dust Forecast error:', err); });
-
-    // HMS polygons already loaded by loadSmokeLayer()
-    smokeLayers.hms.active = true;
-    // btn removed
-
-    // ── Load Environment Canada RAQDPS-FireWork 72hr smoke ──
-    // This shows PM2.5 contribution from wildfire smoke only (DIFF layer)
-    // 72-hour forecast range, 10km resolution, covers all of North America
-    var ECCC_GEOMET_WMS = "https://geo.weather.gc.ca/geomet?";
-    smokeLayers.can.layer = L.tileLayer.wms(ECCC_GEOMET_WMS, {
-      layers: "RAQDPS.Sfc_PM2.5-WildfireSmokePlume",
-      format: "image/png",
-      transparent: true,
-      opacity: 0.55,
-      version: "1.3.0",
-      crs: L.CRS.EPSG3857,
-      pane: 'smokeWms',
-      updateWhenZooming: false,
-      updateWhenIdle: true,
-      attribution: "ECCC RAQDPS"
-    });
-    // Always on — Canadian smoke model
-    smokeLayers.can.active = true;
-    if(smokeLayers.can.layer) smokeLayers.can.layer.addTo(fireMap);
-    console.log('ECCC FireWork 72hr smoke layer ready');
-  }
-
-  // ── Toggle individual smoke layers ──
-  window.toggleSmokeLayer = function(type) {
-    var sl = smokeLayers[type];
-    if (!sl || !fireMap) return;
-
-    if (type === 'hms') {
-      // HMS is the GeoJSON polygon layer
-      if (sl.active && smokeGeoJsonLayer) {
-        fireMap.removeLayer(smokeGeoJsonLayer);
-        sl.active = false;
-      } else if (!sl.active && smokeGeoJsonLayer) {
-        smokeGeoJsonLayer.addTo(fireMap);
-        sl.active = true;
-      }
-    } else {
-      // SFC, COL, CAN are all WMS tile layers
-      if (!sl.layer) {
-        // Layer not loaded yet — flash the button to indicate not available
-        var btnEl = document.getElementById('smoke-' + type + '-btn');
-        if (btnEl) {
-          var origText = btnEl.textContent;
-          btnEl.textContent = 'LOADING…';
-          setTimeout(function(){ btnEl.textContent = origText; }, 2000);
-        }
-        return;
-      }
-      if (sl.active) {
-        fireMap.removeLayer(sl.layer);
-        sl.active = false;
-      } else {
-        sl.layer.addTo(fireMap);
-        sl.active = true;
-      }
-    }
-    // btn removed
-    checkSmokeComparison();
-  };
 
 
   // ═══════════════════════════════════════════════════════════════
@@ -92174,10 +91318,6 @@ function initNowMicroTabs(){
     return best;
   }
 
-  // Back-compat: updateSmokePill was renamed to updateSmokePillAdvanced; two
-  // callers (HMS smoke load) still use the old name with an arg the new fn
-  // ignores. Shim avoids the ReferenceError that aborted the smoke handler.
-  function updateSmokePill(){ return updateSmokePillAdvanced(); }
   function updateSmokePillAdvanced() {
     if (!fireMap) return;
 
@@ -92222,104 +91362,8 @@ function initNowMicroTabs(){
     }
   }
 
-  // ── Smoke detail panel (click pill to open) ──
-  function openSmokeDetail() {
-    var intel = window._smokeIntel || {};
-    var h = '';
-    h += '<div style="font-size:.52rem;font-weight:800;color:#f97316;margin-bottom:6px;">SMOKE LAYER ANALYSIS</div>';
 
-    // Layer status
-    h += '<div style="display:flex;gap:6px;margin-bottom:6px;">';
-    var layerInfo = [
-      { key:'sfc', label:'Surface Smoke', desc:'NWS NAQFC 48hr forecast — near-surface smoke concentration. What you breathe.', color:'#f97316' },
-      { key:'col', label:'Column Smoke', desc:'NWS NAQFC 48hr forecast — vertically integrated from ground to 16 mi. Shows smoke aloft.', color:'#8b5cf6' },
-      { key:'hms', label:'HMS Satellite', desc:'NOAA GOES/VIIRS satellite-detected smoke polygons. Observed, not modeled.', color:'#fbbf24' },
-      { key:'can', label:'Canada FireWork', desc:'ECCC RAQDPS-FW 72hr forecast — PM2.5 from Canadian wildfire smoke only. Models transboundary transport into the US. 6 mi resolution.', color:'#ef4444' },
-      { key:'pm25', label:'PM2.5 Forecast', desc:'NWS NAQFC 48hr bias-corrected total PM2.5 prediction. Compare to actual readings to detect model misses — a sudden gap means unexpected smoke or dust.', color:'#3b82f6' },
-      { key:'dust', label:'Dust Forecast', desc:'NWS NAQFC 48hr dust surface concentration. Identifies Saharan dust plumes and regional dust storms. When PM10 is elevated but this layer shows dust, it\'s not smoke.', color:'#d9a963' }
-    ];
-    layerInfo.forEach(function(li) {
-      var sl = smokeLayers[li.key];
-      var available = li.key === 'hms' ? !!smokeGeoJsonLayer : !!sl.layer;
-      var on = sl.active;
-      h += '<div style="flex:1;padding:4px 5px;background:rgba(255,255,255,.02);border-radius:4px;border:1px solid ' + (on ? li.color + '40' : 'transparent') + ';cursor:pointer;" onclick="toggleSmokeLayer(\'' + li.key + '\');openSmokeDetail();">';
-      h += '<div style="font-size:.34rem;font-weight:700;color:' + (on ? li.color : '#555') + ';">' + (on ? '● ' : '○ ') + li.label + '</div>';
-      h += '<div style="font-size:.26rem;color:#666;line-height:1.2;margin-top:1px;">' + li.desc + '</div>';
-      if (sl.timeExtent) {
-        var hrs = Math.round((sl.timeExtent.end - new Date()) / 3600000);
-        h += '<div style="font-size:.24rem;color:#444;margin-top:1px;">Forecast range: ' + (hrs > 0 ? hrs + 'hr ahead' : 'expired') + '</div>';
-      }
-      if (!available) h += '<div style="font-size:.24rem;color:#f44;">Data unavailable</div>';
-      h += '</div>';
-    });
-    h += '</div>';
 
-    // Surface vs Column comparison
-    h += '<div style="padding:5px 7px;background:rgba(139,92,246,.04);border-radius:5px;border-left:2px solid #8b5cf6;margin-bottom:6px;">';
-    h += '<div style="font-size:.40rem;font-weight:700;color:#8b5cf6;margin-bottom:2px;">SURFACE vs COLUMN COMPARISON</div>';
-    h += '<div style="font-size:.34rem;color:#aaa;line-height:1.35;">';
-    h += 'Professional smoke forecasters compare surface and column smoke to determine smoke altitude. ';
-    h += '<b>Column only</b> = smoke at altitude, not yet impacting ground level. ';
-    h += '<b>Both surface + column</b> = smoke has mixed down to breathing zone. ';
-    h += '<b>Surface only</b> = shallow, locally-trapped smoke (inversion).</div>';
-
-    if (intel.smokeAloft && intel.aloftDetail) {
-      h += '<div style="margin-top:4px;padding:3px 5px;background:rgba(139,92,246,.06);border-radius:3px;">';
-      h += '<div style="font-size:.36rem;color:#8b5cf6;font-weight:700;">⬆ SMOKE ALOFT DETECTED</div>';
-      h += '<div style="font-size:.32rem;color:#aaa;line-height:1.3;">' + intel.aloftDetail + '</div>';
-      h += '</div>';
-    } else if (intel.aloftDetail) {
-      h += '<div style="margin-top:4px;font-size:.32rem;color:#aaa;">' + intel.aloftDetail + '</div>';
-    } else {
-      h += '<div style="margin-top:4px;font-size:.32rem;color:#555;">No smoke aloft vs surface discrepancy detected. Enable both SFC and COL layers on the map to visually compare.</div>';
-    }
-    h += '</div>';
-
-    // How to use
-    h += '<div style="padding:4px 7px;background:rgba(255,255,255,.02);border-radius:4px;margin-bottom:2px;">';
-    h += '<div style="font-size:.36rem;font-weight:700;color:#ddd;margin-bottom:2px;">HOW TO READ SMOKE LAYERS</div>';
-    h += '<div style="font-size:.32rem;color:#888;line-height:1.35;">';
-    h += '<b style="color:#f97316;">SFC (orange)</b> — Toggle on to see where smoke is at ground level right now. This is the layer that affects your air quality and health.<br>';
-    h += '<b style="color:#8b5cf6;">COL (purple)</b> — Toggle on to see total smoke in the atmosphere from ground to 16 mi altitude. Compare with SFC: areas where COL is visible but SFC is not have smoke aloft that hasn\'t descended yet.<br>';
-    h += '<b style="color:#fbbf24;">HMS (yellow outlines)</b> — Satellite-observed smoke plume boundaries from NOAA analysts. Confirms where smoke actually is, vs model predictions.<br>';
-    h += '<b style="color:#ef4444;">CAN (red,)</b> — Environment Canada\'s RAQDPS-FireWork model. 72-hour forecast of PM2.5 specifically from wildfire smoke. This model specifically tracks Canadian fire emissions and their transport into the US — invaluable during cross-border smoke events. Compare with NWS SFC to see where US and Canadian models agree.<br>';
-    h += 'When Canadian smoke arrives, it often appears in COL, HMS, and CAN 12-24 hours before NWS SFC — giving you advance warning before air quality deteriorates.';
-    h += '</div></div>';
-
-    // Sources
-    h += '<div style="font-size:.26rem;color:#444;padding:2px 5px;">';
-    h += 'Sources: <a href="https://airquality.weather.gov/" target="_blank" rel="noopener" style="color:#555;">NWS NAQFC</a> · ';
-    h += '<a href="https://www.ospo.noaa.gov/products/land/hms.html" target="_blank" rel="noopener" style="color:#555;">NOAA HMS</a> · ';
-    h += '<a href="https://rapidrefresh.noaa.gov/hrrr/HRRRsmoke/" target="_blank" rel="noopener" style="color:#555;">HRRR-Smoke</a> · ';
-    h += '<a href="https://weather.gc.ca/firework/" target="_blank" rel="noopener" style="color:#555;">ECCC FireWork</a> · ';
-    h += '<a href="https://cwfis.cfs.nrcan.gc.ca/interactive-map" target="_blank" rel="noopener" style="color:#555;">CWFIS</a>';
-    h += '</div>';
-
-    openSmokeModal(h);
-  }
-
-  function openSmokeModal(bodyHtml) {
-    var existing = document.getElementById('smoke-detail-modal');
-    if (existing) existing.remove();
-    var modal = document.createElement('div');
-    modal.id = 'smoke-detail-modal';
-    modal.innerHTML = '<div style="margin:auto;background:linear-gradient(145deg,rgba(30,30,35,0.98),rgba(20,20,25,0.98));border:1px solid rgba(255,255,255,0.1);border-radius:16px;max-width:520px;width:90vw;max-height:85vh;overflow:auto;display:flex;flex-direction:column;box-shadow:0 25px 80px rgba(0,0,0,0.7);">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(0,0,0,0.2);">' +
-        '<span style="font-size:15px;font-weight:700;color:#f97316;">SMOKE LAYERS</span>' +
-        '<button onclick="var m=document.getElementById(\'smoke-detail-modal\');if(m)m.remove();document.body.style.overflow=\'\';" style="background:none;border:none;color:#888;font-size:24px;cursor:pointer;padding:0 6px;line-height:1;">&times;</button>' +
-      '</div>' +
-      '<div style="padding:14px 16px;overflow-y:auto;flex:1;color:#e0e0e0;font-size:13px;line-height:1.5;">' + bodyHtml + '</div>' +
-    '</div>';
-    modal.setAttribute('style', 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.92);z-index:999999;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;overflow:auto;');
-    modal.onclick = function(e) { if (e.target === modal) { modal.remove(); document.body.style.overflow = ''; } };
-    document.body.appendChild(modal);
-    document.body.style.overflow = 'hidden';
-  }
-
-  // ── Replace old loadHRRRSmokeOverlay with new system ──
-  function loadHRRRSmokeOverlay() {
-    loadNWSSmokeForecasts();
-  }
 
   // ══════════════════════════════════════════════════
   //  HURRICANE TAB — Atlantic Basin Tracker
@@ -92646,32 +91690,6 @@ function initNowMicroTabs(){
       }).catch(function(e){ console.warn('[tornado radar] rotation', e && e.message); });
     }
     function all(){ frames(); warnings(); rotation(); if (window._hzRenderSources) window._hzRenderSources(); }
-    window.toggleTornadoRadar = function(force){
-      if (!hazardMap) return;
-      R.on = (typeof force === 'boolean') ? force : !R.on;
-      if (!hazardMap.getPane(PANE)){
-        hazardMap.createPane(PANE); hazardMap.getPane(PANE).style.zIndex = 360; hazardMap.getPane(PANE).style.pointerEvents = 'none';
-        hazardMap.createPane(PANE + '-warn'); hazardMap.getPane(PANE + '-warn').style.zIndex = 395;
-      }
-      if (!R.on){ clear(); label(); if (window._hzRenderSources) window._hzRenderSources(); return; }
-      label();
-      try { hazardMap.fitBounds([[24.3, -125.0], [49.5, -66.8]], { padding: [6, 6] }); } catch(e){}
-      all();
-      R.tick = setInterval(function(){ if (R.on && !document.hidden) all(); }, 300000);
-    };
-    /* THE CONTROLS LIVE IN THE SUBVIEW, under the map, at every width (user 2026-10-01: "add those to the subview").
-       They were over the map's top-left for an hour; on a phone four rows of them hid a third of it. Moved once into the
-       top of #tornado-subview, on a dark tray because the buttons are styled for the dark map. */
-    window._tnCtlPlace = function(){
-      var col = document.getElementById('tornado-ctl-col');
-      var sub = document.querySelector('#tornado-subview > div[style*="padding"]');
-      if (!col || !sub || col.parentNode === sub) return;
-      sub.insertBefore(col, sub.firstChild);
-      col.style.position = 'static'; col.style.maxWidth = 'none'; col.style.marginBottom = '10px';
-      col.style.background = 'rgba(43,34,244,.05)'; col.style.border = '1px solid rgba(43,34,244,.10)';
-      col.style.padding = '8px'; col.style.borderRadius = '10px';
-      if (window._tnPaintAll) window._tnPaintAll();
-    };
     /* THEME COLOURS (user 2026-10-01: "this shouldnt be dark, make this theme colors"). The buttons were styled for the
        dark map; under it they take the flood panel's pills (window._flPill, theme blue: solid when on, a pale tint when
        off). Each control's own handler still sets its words; this repaints every one from the state it reads, and the
@@ -92698,9 +91716,6 @@ function initNowMicroTabs(){
       if (ol && !ol.id){ ol.style.background = 'transparent'; ol.style.border = 'none'; ol.style.backdropFilter = 'none';
         [].forEach.call(ol.querySelectorAll('div'), function(x){ x.style.color = '#c2410c'; }); }
     };
-    /* leaving the tornado tab drops it: eleven tile layers and a timer have no business under the other hazards */
-    window._tnRadarTab = function(tab){ if (tab !== 'tornado' && R.on){ R.on = false; clear(); label(); }
-      if (tab !== 'tornado' && tab !== 'fire' && window._hzWind && window._hzWind.on) window.toggleHazardWind(false); };
   })();
   /* NATIONAL WIND (user 2026-10-03: "add a national wind to the tornado hazard map? it may be helpful for smoke transport").
      The 850 mb wind -- about a mile up, the level that steers storms and carries a smoke plume once it has lofted -- from the
@@ -92728,52 +91743,6 @@ function initNowMicroTabs(){
   var WNEXT = { sfc: 850, 850: 700, 700: 'sfc' };
   
   window._hzWind.lev = 850; window._hzWind.cache = {};
-     /* every level is a button now: picking one turns the wind on at it */
-  window.toggleHazardWind = function(force){
-    var W = window._hzWind; if (!hazardMap) return;
-    W.on = (typeof force === 'boolean') ? force : !W.on;
-    var btn = document.getElementById('tornado-wind-toggle'), fb = document.getElementById('fire-wind-toggle'), L0 = WLEV[W.lev];
-    if (btn) btn.textContent = W.on ? 'WIND ON' : 'WIND OFF';
-    /* the WILDFIRE tab's pill (user 2026-10-03: "yes add to wildfire too"), painted like EPA TOXICS beside it */
-    W.paintFire = function(txt){ if (!fb) return; fb.textContent = txt || (W.on ? 'WIND ON' : 'WIND OFF');
-      if (window._flPill) window._flPill(fb, W.on, '5,219,50', '#047a1d');
-      fb.style.border = 'none'; fb.style.backdropFilter = 'none'; };
-    W.paintFire();
-    /* ALL THREE LEVELS SHOWN (user 2026-10-03: "dont hide the next option behind itself, show all the buttons"): the one in use is filled */
-    ['sfc', 850, 700].forEach(function(k){ var e = document.getElementById('fire-wind-lev-' + k); if (e && window._flPill){ window._flPill(e, W.on && String(W.lev) === String(k), '5,219,50', '#047a1d'); e.style.border = 'none'; } });
-    window._hzPaneAt(hazardMap, 'hz-wind', 'markerPane');
-    if (!W.on){ if (W.layer){ hazardMap.removeLayer(W.layer); } if (window._tnPaintAll) window._tnPaintAll(); if (window._hzRenderSources) window._hzRenderSources(); return; }
-    if (window._tnPaintAll) window._tnPaintAll(); if (window._hzRenderSources) window._hzRenderSources();
-    var G = window._bvGFSRUN, grey = window._bvGFSgrey;
-    if (!G || !grey){ if (btn) btn.textContent = 'WIND UNAVAILABLE'; W.on = false; W.paintFire('WIND UNAVAILABLE'); return; }
-    /* THE WHOLE MAP, FEATHERED (user 2026-10-03: "fix the wind framing"). The first box (135-55 W, 15-60 N) ended in a hard
-       rectangle inside the map's own frame; this one reaches past what the hazard map shows, and the streaks fade out over
-       the last 6 degrees (FEATHER) instead of stopping on a line. */
-    var BW = -170, BS = 5, BE = -30, BN = 75, RANGE = 45, lev = W.lev; W.box = [BW, BS, BE, BN];
-    var url = function(c){ return 'https://proxy.bluishvoid.com/?url=' + encodeURIComponent(G.base() + '?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=CRS:84&BBOX=' + BW + ',' + BS + ',' + BE + ',' + BN
-      + '&WIDTH=' + ((BE - BW) * 4) + '&HEIGHT=' + ((BN - BS) * 4) + '&FORMAT=image/png&TRANSPARENT=false&NUMCOLORBANDS=250&STYLES=default-scalar/seq-Greys&BELOWMINCOLOR=extend&ABOVEMAXCOLOR=extend'
-      + '&COLORSCALERANGE=' + (-RANGE) + ',' + RANGE + '&LAYERS=' + c + '-component_of_wind_' + WLEV[lev].layer + '&ELEVATION=' + WLEV[lev].elev + '&TIME=' + G.iso()); };
-    var img = function(u){ return new Promise(function(res, rej){ var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function(){ res(im); }; im.onerror = rej; im.src = u; }); };
-    var C = W.cache[lev], fresh = C && Date.now() - C.at < 3 * 36e5;
-    (fresh ? Promise.resolve(C) : G.ready().then(function(){ return Promise.all([img(url('u')), img(url('v'))]); }).then(function(ims){
-      return (W.cache[lev] = { field: { u: grey(ims[0], -RANGE, RANGE), v: grey(ims[1], -RANGE, RANGE) }, at: Date.now(), words: G.words ? G.words() : '' });
-    })).then(function(C2){
-      if (!W.on || W.lev !== lev) return;
-      W.field = C2.field; W.words = C2.words;
-      if (!W.layer) W.layer = new (hzWindLayer())();
-      if (!hazardMap.hasLayer(W.layer)) W.layer.addTo(hazardMap); else if (W.layer._reset) W.layer._reset();   /* a new level: fresh streaks, not the old level's trails */
-      if (btn) btn.title = 'The wind ' + L0.what + ' (' + L0.src + ') -- ' + (W.words || 'latest GFS run');
-      if (fb) fb.title = 'The wind ' + L0.what + ' (' + L0.src + '), which carries the smoke -- ' + (W.words || 'latest GFS run');
-      if (window._hzRenderSources) window._hzRenderSources();
-    }).catch(function(e){ console.warn('[hazard wind]', e && e.message); if (btn) btn.textContent = 'WIND UNAVAILABLE'; W.on = false; W.paintFire('WIND UNAVAILABLE'); if (window._tnPaintAll) window._tnPaintAll(); });
-    /* bilinear [u, v] in m/s at a point, or null outside the US box */
-    W.at2 = function(lat, lon){ var f = W.field; if (!f || lat < BS || lat > BN || lon < BW || lon > BE) return null;
-      var w = f.u.w, h = f.u.h, x = (lon - BW) / (BE - BW) * w - 0.5, y = (BN - lat) / (BN - BS) * h - 0.5;
-      x = Math.max(0, Math.min(w - 1.001, x)); y = Math.max(0, Math.min(h - 1.001, y));
-      var x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * w + x0;
-      var bl = function(D){ return (D[i] * (1 - fx) + D[i + 1] * fx) * (1 - fy) + (D[i + w] * (1 - fx) + D[i + w + 1] * fx) * fy; };
-      return [bl(f.u.d), bl(f.v.d)]; };
-  };
   var hzWindLayer = function(){ return L.Layer.extend({
     onAdd: function(map){
       this._m = map; this._c = L.DomUtil.create('canvas', 'hz-wind-canvas', map.getPane('hz-wind')); this._c.style.pointerEvents = 'none'; this._c.style.position = 'absolute';
@@ -109911,7 +108880,6 @@ function closeAlertModal(){
         + '<div class="dt-vsub dt-vlinks"><a href="https://en.wikipedia.org/wiki/List_of_impact_structures_in_' + encodeURIComponent(String(o.r).replace(/ /g, '_')) + '" target="_blank" rel="noopener" style="color:inherit;">THE LIST FOR ' + esc(String(o.r).toUpperCase()) + ' ↗</a> · ' + (o.ph && o.pu ? '<a href="' + esc(o.pu) + '" target="_blank" rel="noopener" style="color:inherit;">THE PHOTO\u2019S PAGE \u2197</a> · ' : '') + '<button type="button" class="dt-vback">' + (VIEW === 'rock' ? 'ALL CRATERS' : 'ALL FIREBALLS') + '</button></div>';
       F0.sel = null; PICK.show(h, function(){});
       if (M && !TAP.fromMap()) try { M.setView([o.lat, o.lon], Math.max(M.getZoom(), 4), { animate: true }); } catch(e){} };
-    window._bvVolcanoGlobe = function(){ DT.volMode = 'globe'; window._bvVolcanoMap(); };
     window._bvVolcanoMap = function(){ if (DT.volMode !== 'globe') DT.volMode = 'map'; try { window._lcPick('rock'); } catch(e){} setTimeout(function(){ DT.sub = 'volc'; DT.sync(true); try { DT.box().scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch(e){} }, 350); };   /* the hazards overview strip's way in */
     DT.drawVolcanoes = function(g){ var j = DT.volD; if (!j || !j.volcanoes) return; var t = performance.now() / 1000, pts = []; g.textAlign = 'left'; g.textBaseline = 'middle';
       j.volcanoes.forEach(function(v){ var P = DT.proj(v.lat, v.lon); if (!P) return; var col = v.last >= 2000 ? '#ff5a36' : v.last >= 1800 ? '#ffb347' : 'rgba(255,255,255,.55)', r = v.last >= 2000 ? 2.6 : v.last >= 1800 ? 2.2 : 1.7;
@@ -117679,23 +116647,6 @@ function closeAlertModal(){
        Its own mosaic picks the domain (R.reg) and it zooms like any map. */
     var FRAMES = { conus: [[24.2, -125], [50.2, -66.5]], alaska: [[54, -170], [71.6, -128]], hawaii: [[18.4, -161], [22.6, -154]],
                    pr: [[16.8, -68.6], [19.6, -64.2]], guam: [[11.8, 142], [16.3, 148]] };
-    window._bvLcGo = function(where){
-      if (typeof L === 'undefined') return false;
-      window._lcForce = true; try { window.switchCiraTab('local'); } catch(e){} window._lcForce = false;
-      if (window._currentCiraTab !== 'local' || !M) return false;
-      NYS.fitDue = false;                          /* the framing below, not New York's opening box */
-      if (VIEW !== 'radar') view('radar');
-      var tries = 0, frame = function(){
-        if (!M) return; M.invalidateSize(); var sz = M.getSize();
-        if ((sz.x < 50 || sz.y < 50) && tries++ < 20){ setTimeout(frame, 120); return; }
-        var H = window.LOCATION || {};
-        if (FRAMES[where]) M.fitBounds(FRAMES[where], { animate: false, padding: [0, 0] });
-        else if (isFinite(+H.lat)) M.setView([+H.lat, +H.lon], 8, { animate: false });
-        R.rebuild(true);
-      };
-      setTimeout(frame, 80);
-      return true;
-    };
     /* follow the place: the button's name and whether it shows; a move re-centers the map and re-picks the station */
     var lastKey = '';
     var sync = function(){
@@ -128320,18 +127271,6 @@ body.bv-past-hero #bluishvoid-nav{ opacity:0 !important; pointer-events:none !im
 (function(){
   function all(){ return [].slice.call(document.querySelectorAll('#live-view-row .lv-grp')); }
   function close(except){ all().forEach(function(g){ if (g !== except){ g.classList.remove('open'); var b = g.querySelector('.lv-grp-btn'); if (b) b.setAttribute('aria-expanded', 'false'); } }); }
-  window._lvGrpTap = function(btn){
-    var g = btn.closest('.lv-grp'); if (!g) return;
-    var open = !g.classList.contains('open'); close(g);
-    if (!open){ g.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); return; }
-    var pop = g.querySelector('.lv-pop');
-    pop.style.setProperty('--lv-dx', '0px'); g.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
-    /* keep the slide-out on screen: nudge it sideways if it would run past the panel's edge */
-    var host = g.closest('#goes-bands-panel, #radar-widget-body') || document.body, hr = host.getBoundingClientRect();
-    var w = pop.offsetWidth, gr = g.getBoundingClientRect(), c = gr.left + gr.width / 2, lo = hr.left + 4, hi = hr.right - 4, dx = 0;
-    if (c - w / 2 < lo) dx = lo - (c - w / 2); else if (c + w / 2 > hi) dx = hi - (c + w / 2);
-    pop.style.setProperty('--lv-dx', Math.round(dx) + 'px');
-  };
   /* after a view is chosen: fold every slide-out, and light the merged chip that holds the chosen place */
   window._lvGrpSync = function(v){
     close(null);
