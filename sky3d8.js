@@ -776,7 +776,7 @@ function drawLay(sc, w, h, LT){ var vv = vget(sc); if (!vv.p) vv.p = linked(vv.o
   gl.uniform1f(u2('uFlG'), LU ? LU.G : 0); gl.uniform1f(u2('uNoJit'), 0); gl.uniform2f(u2('uJit'), JIT[0], JIT[1]);
   var JJ = jetU(S.t, sc, LT.nt); if (JJ){ gl.uniform3fv(u2('uJP'), JJ.P); gl.uniform3fv(u2('uJV'), JJ.V); gl.uniform3fv(u2('uJW'), JJ.W); gl.uniform4f(u2('uJT'), JJ.A, JJ.life, JJ.spread, 1); } else gl.uniform4f(u2('uJT'), 0, 1, 0, 0);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, NT); gl.uniform1i(u2('uN'), 0);
-  if (STAR.tex){ gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, STAR.tex); gl.uniform1f(u2('uStOn'), 1); gl.activeTexture(gl.TEXTURE0); } else gl.uniform1f(u2('uStOn'), 0);
+  if (STAR.tex && !sc.noStar){ gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, STAR.tex); gl.uniform1f(u2('uStOn'), 1); gl.activeTexture(gl.TEXTURE0); } else gl.uniform1f(u2('uStOn'), 0);
   gl.uniform1i(u2('uSt'), 1); gl.uniform1f(u2('uSkOn'), 0); gl.uniform1i(u2('uSk'), 2); gl.uniform1i(u2('uMw'), 3);
   gl.uniform1i(u2('uMoonT'), 7); if (MOON.on && MOON.tex && !MOON.off){ gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, MOON.tex); gl.activeTexture(gl.TEXTURE0);
     gl.uniform2f(u2('uMoonP'), MOON.x, MOON.y); gl.uniform1f(u2('uMoonR'), MOON.r); gl.uniform1f(u2('uMoonD'), MOON.d); gl.uniform1f(u2('uMoonOn'), 1); } else gl.uniform1f(u2('uMoonOn'), 0);
@@ -1034,7 +1034,7 @@ function stillNext(){ var it = STILLQ.shift(); if (!it){ STILLBUSY = false; retu
   var w = Math.max(32, Math.round(o.w)), h = Math.max(32, Math.round(o.h)), N = Math.max(2, Math.min(10, o.n || 10)), acc = new Float32Array(w * h * 3), px8 = new Uint8Array(w * h * 4), k = 0, F = RT.f16;
   var at = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, at); gl.texImage2D(gl.TEXTURE_2D, 0, F ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, F ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   var afb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, afb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, at, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  var L = layersFromTypes(o.types || []), sc = { lay: L, wx: 0, cb: 0, tilt: 0 };
+  var L = layersFromTypes(o.types || []), sc = { lay: L, wx: 0, cb: 0, tilt: 0, noStar: /^gh/.test(o.tag || '') };   /* golden hour lays the sharp stars and Milky Way over this itself (_ghNightSky); the month's star picture was pulled to the panel's shape under them (user 2026-12-20: "still showing that stretched old sky") */
   var asp = w / h, tH = 0.7, tV = tH / asp, f = Math.max(0.02, Math.min(0.9, o.hzF == null ? 0.27 : o.hzF));
   sc.tilt = -Math.atan(tV) - Math.atan((f - 0.5) * 2 * tV);   /* the bottom ray's elevation that puts the horizon at row f */
   var sa = o.sa == null ? 3 : +o.sa, Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.lat : 40.7, doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5), sea = 0.5 + 0.5 * Math.cos(2 * Math.PI * (doy - 172) / 365) * (lat < 0 ? -1 : 1);
@@ -1100,7 +1100,7 @@ function altView(host, o){ if (!host || !o || !READY || !gl) return false;
   var sa = o.sa == null ? 3 : +o.sa, Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.lat : 40.7, doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5), sea = 0.5 + 0.5 * Math.cos(2 * Math.PI * (doy - 172) / 365) * (lat < 0 ? -1 : 1);
   if (o.sa == null && o.t) sa = Math.max(0.5, Math.min(6, sunAt(lat, isFinite(+Lc.lon) ? +Lc.lon : -74.0, new Date(o.t)).el));   /* the sun's TRUE height at that moment, kept at least on the horizon (it was a fixed 3 degrees: peak orange happens with the sun at the horizon, and 3 degrees lit it as plain daylight -- muted) */
   var lonx = isFinite(+Lc.lon) ? +Lc.lon : -74.0, az = o.az != null ? o.az : o.t ? sunAt(lat, lonx, new Date(o.t)).az : 285, LT = sa > -7 ?   /* (o.t: the moment the view shows -- the sun's real bearing then. It was always 285, the west, so a sunrise was lit as a sunset: user 2026-12-05, "it looks like the sun is in the west") */ { L: azElVec(az, Math.max(sa, -6)), el: sa, nt: 0, sea: sea } : (nightLT(lat, lonx, new Date(o.t || Date.now()), sea) || { L: azElVec((az + 180) % 360, Math.max(-sa * 0.6, 4)), el: 4, nt: 1, sea: sea });   /* golden hour: the real moon, where it really is (where the view draws it) */   /* the light a still of this view has */
-  var sc = { lay: layersFromTypes(o.types || []), wx: 0, cb: 0, tilt: 0 }, was = ALT;
+  var sc = { lay: layersFromTypes(o.types || []), wx: 0, cb: 0, tilt: 0, noStar: true }, was = ALT;   /* (noStar: as a golden hour still) */
   if (was && was.host === host){ was.sc = sc; was.LT = LT; was.hzF = +o.hzF || 0.27; was.onShow = o.onShow || was.onShow; if (vkey(was.sc0 || sc) !== vkey(sc)){ RT.fill = 4; } was.sc0 = sc; return true; }   /* the same view with a new sky or sun: no restart */
   if (was) altStop(true);
   if (raf){ cancelAnimationFrame(raf); raf = 0; } clearTimeout(S.holdT);   /* the hero stops here */
