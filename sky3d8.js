@@ -972,6 +972,10 @@ function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
   var par = host.parentNode;
   if (!sc.inside && par){ if (cv.parentNode !== par || (cv.nextSibling !== host && !(cv.nextSibling === haze && haze.nextSibling === host))) par.insertBefore(cv, host); S.ct = null; placeC(); }
   else { cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0;transition:opacity .6s ease;opacity:' + (S.conv >= 12 ? 1 : 0) + ';'; S.ct = null; if (cv.parentNode !== host || host.firstChild !== cv) host.insertBefore(cv, host.firstChild); }
+  /* IN PLACE BEFORE IT GOES IN (2026-12-20, Cloudflare's layout-shift report, 0.36 on phones): inside the hero the still was put in before any
+     style, so for a frame it stood in the page's flow (its picture's height, ~500 px) and pushed the hero's own drawing down; placeC() then
+     lifted it out and everything jumped back. Given its absolute place first (placeC() still writes the final one) */
+  if (snapImg.style.position !== 'absolute') snapImg.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0;transition:opacity .6s ease;opacity:' + (SNAP.shown && !SNAP.revealAt ? 1 : 0) + ';';
   if (snapImg.parentNode !== cv.parentNode || snapImg.nextSibling !== cv) cv.parentNode.insertBefore(snapImg, cv);
   if (haze.parentNode !== cv.parentNode || haze.previousSibling !== cv) cv.parentNode.insertBefore(haze, cv.nextSibling); hazePlace(); rectHide(!!sc.inside);
   if (par){ var gt = host.offsetTop + host.offsetHeight - 2,   /* 2 px into the hero: its fractional bottom row showed the box's dark background */
