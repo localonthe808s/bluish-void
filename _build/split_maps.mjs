@@ -9,6 +9,7 @@
 // clouds came 3.5 s after the page. Now nothing waits for it. The order still matters: the blocks marked <script data-after-maps> wrap
 // window.switchCiraTab over the maps' own wraps or use what the maps build, so they are published asleep and run right after the maps, in
 // their order (also when the maps cannot be fetched, as before). A new block that needs the maps at load must carry that mark.
+// On a phone it is asked for when the page has appeared (at most 1.5 s after parsing): before that it took the line from the sky (2026-12-20).
 // The phone's setInterval throttle is installed by a block that used to run AFTER the maps: the file takes the plain one while it runs.
 // The name carries the content's hash, so a page can never run with another build's maps. A visitor holding the page from before a deploy
 // still asks for the old name, so the file the live page uses now is copied along. ?v=1 is what the Cloudflare rule "versioned js" matches.
@@ -29,7 +30,8 @@ const file = `(function(){var w=window;w._bvSI1=w.setInterval;if(w._bvSetInterva
 const loader = `<script id="bv-maps-load">(function(){var U='/${name}?v=1',done=0,fin=function(){if(done)return;done=1;window._bvMapsWait=0;if(window._bvSI1)window.setInterval=window._bvSI1;
 [].slice.call(document.querySelectorAll('script[data-after-maps]')).forEach(function(o){var n=document.createElement('script');n.text=o.textContent;o.parentNode.replaceChild(n,o)})},
 go=function(u,again){var e=document.createElement('script');e.id='bv-maps-js';e.charset='utf-8';e.src=u;e.onload=fin;e.onerror=function(){e.remove();if(again)go(U+'&r='+Date.now(),false);else fin()};document.head.appendChild(e)};
-window._bvMapsWait=1;if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){go(U,true)});else go(U,true)})();</script>`;
+window._bvMapsWait=1;var t0=0,ask=function(){if(!t0)t0=Date.now();var d=document.getElementById('dashboard-content');if(matchMedia('(min-width:769px)').matches||!d||d.style.opacity==='1'||Date.now()-t0>1500)go(U,true);else setTimeout(ask,50)};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ask);else ask()})();</script>`;
 await writeFile(`${dist}/${name}`, file);
 let rest = html.slice(0, i) + loader + html.slice(j + 9), asleep = 0;
 rest = rest.replace(/<script data-after-maps(?:="")?>/g, () => { asleep++; return '<script type="text/plain" data-after-maps>'; });
