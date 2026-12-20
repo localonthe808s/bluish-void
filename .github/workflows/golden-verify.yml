@@ -1,0 +1,42 @@
+name: GOLDEN HOUR CHECK
+
+# How each sunset turned out (_ghbake/verify.py): what GOES saw along the sun's line at sunset next to what the forecast had there,
+# for New York and Los Angeles, one line per city per day in _ghbake/verify_log.jsonl. Internal (tuning the score), never published.
+# 04:00Z: after both cities' sunsets all year (LA's latest ~03:10Z in June), within CIRA's ~8 h image list (NYC's earliest ~21:30Z).
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '0 4 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow==11.0.0
+      - name: Check the sunsets
+        run: python3 -u _ghbake/verify.py
+      - name: Commit if changed
+        run: |
+          set -euo pipefail
+          git add _ghbake/verify_log.jsonl 2>/dev/null || true
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "Golden hour check: last sunsets vs the satellite"
+          OURS=$(git rev-parse HEAD)
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            git fetch origin main
+            git rebase origin/main || { git rebase --abort || true; git reset --hard origin/main; git checkout "$OURS" -- _ghbake/verify_log.jsonl; git commit -m "Golden hour check"; }
+            sleep $((RANDOM % 20 + 5))
+          done
+          exit 1
