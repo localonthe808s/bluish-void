@@ -18,7 +18,7 @@ REC_S, LOOP_S, FADE_S = 11.5, 8.0, 2.0; CRF = '18'
 
 class C:
     def __init__(s):
-        ws = [t for t in json.load(urllib.request.urlopen('http://127.0.0.1:9223/json')) if t['type'] == 'page'][0]['webSocketDebuggerUrl']
+        ws = [t for t in json.load(urllib.request.urlopen('http://127.0.0.1:%s/json' % os.environ.get('CDP', '9223'))) if t['type'] == 'page'][0]['webSocketDebuggerUrl']
         s.ws = websocket.create_connection(ws, suppress_origin=True, timeout=600); s.i = 0
     def cmd(s, m, **p):
         s.i += 1; s.ws.send(json.dumps({'id': s.i, 'method': m, 'params': p}))
@@ -40,8 +40,8 @@ def sun_alt(t, lat, lon):
 
 def main():
     c = C(); c.cmd('Page.enable'); c.cmd('Runtime.enable'); c.cmd('Network.enable'); c.cmd('Network.setCacheDisabled', cacheDisabled=True)
-    c.cmd('Emulation.setDeviceMetricsOverride', width=1440, height=900, deviceScaleFactor=1, mobile=False); c.cmd('Page.bringToFront')
-    c.cmd('Page.navigate', url='http://localhost:8000/index.html?bake=%d' % time.time()); time.sleep(16)
+    c.cmd('Emulation.setDeviceMetricsOverride', width=1440, height=900, deviceScaleFactor=float(os.environ.get('DPR', '1')), mobile=False); c.cmd('Page.bringToFront')
+    c.cmd('Page.navigate', url=os.environ.get('PAGE', 'http://localhost:8000/index.html?') + '&bake=%d' % time.time()); time.sleep(16)
     lat, lon = c.ev('[+(window.LOCATION||{}).lat||40.7, +(window.LOCATION||{}).lon||-74]')
     # a spring morning with the sun 38 degrees up at the page's place, and that day's darkest hour
     base = dt.datetime(dt.date.today().year, 4, 10, tzinfo=dt.timezone.utc); best = None; dark = None
@@ -49,6 +49,8 @@ def main():
         t = base + dt.timedelta(minutes=m); a = sun_alt(t, lat, lon); a2 = sun_alt(t + dt.timedelta(minutes=2), lat, lon)
         if a2 > a and (best is None or abs(a - 38) < abs(best[0] - 38)): best = (a, t)
         if dark is None or a < dark[0]: dark = (a, t)
+    if os.environ.get('NIGHT'):   # the engine lights nights by the real moon (2026-12): pick an hour with it up, or the clouds come out flat and brown, e.g. NIGHT=2026-04-02T05:00
+        t = dt.datetime.strptime(os.environ['NIGHT'], '%Y-%m-%dT%H:%M').replace(tzinfo=dt.timezone.utc); dark = (sun_alt(t, lat, lon), t)
     print('place', lat, lon, 'day', best, 'night', dark)
     codes = {'clear-day': 0, 'partly': 2, 'overcast': 3, 'fog': 45, 'drizzle': 53, 'rain': 63, 'rain-heavy': 65, 'freezing': 66, 'snow': 73, 'sleet': 77, 'storm': 95, 'storm-hail': 96}   # index.html heroState()
     KEY = {'drizzle': 's-st-dz', 'rain': 's-ns-rn', 'rain-heavy': 's-ns-rn-heavy', 'freezing': 's-ns-fz', 'snow': 's-ns-sn', 'sleet': 's-ns-sl', 'storm': 's-cb-ov', 'storm-hail': 's-cb-hl'}   # sky3d8 weatherScene()
