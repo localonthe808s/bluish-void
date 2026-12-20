@@ -836,6 +836,11 @@ function precip(){ var sc = S.sc, k = sc.wx || 0;
 
 /* ---------------- 1: the snapshot (Cache Storage) ---------------- */
 var SNAP = { name: 'bv-hero-snap-v4', shown: false, saved: {}, revealAt: 0 };
+/* NO STILL FOR A CHANGE BEFORE THE FIRST TOUCH (2026-12-20, Cloudflare's slowest-load report): a sky that changed under an untouched page
+   (the 10-minute refresh, the cloud reading replacing the first guess) brought its baked still back, often bigger and in the hour strip,
+   and the browser counted that picture as the page's main one, painted 10-40 s in. Until the reader taps, scrolls or types (the window
+   in which browsers measure that; not 'scroll', which the page's own strip scrolling fires) the old sky is kept up and the new one fades in over it; after that a change shows its still as before */
+var TOUCHED = false; ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function(t){ addEventListener(t, function(){ TOUCHED = true; }, { capture: true, passive: true, once: true }); });
 function snapKey(){ return '/__hero_snap/' + (S.sc ? S.sc.key.split('|')[0] : 'x') + '-' + (S.lt && S.lt.nt ? 'n' : 'd'); }
 function bkName(){ return snapKey().slice(13).replace('+', '-'); }
 function snapBaked(key){ if (!S.sc || S.sc.hold || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; var im = new Image(); im.onload = function(){ if (!S.sc || SNAP.revealAt || SNAP.shown || snapKey() !== key) return; snapImg.src = im.src; snapImg.style.opacity = '1'; SNAP.shown = true; }; im.src = BAKED.base + bkName() + '.webp?v=3';   /* v3 (2026-12-20): partly-n baked again without the old star picture */ }
@@ -951,7 +956,7 @@ function frame(now){
   var deck = sc.lay[0] && sc.lay[0][3] > 0.75, dim = (!S.lt.nt && deck) ? (sc.key === 'fog' ? 0.72 : 0.85) : 1, fl = dim < 1 ? 'brightness(' + dim + ')' : ''; if (cv.style.filter !== fl) cv.style.filter = fl;
   /* 1 + 6: reveal once the history has settled (12 frames); then keep a snapshot of this sky for the next visit */
   S.conv = (S.conv || 0) + 1;
-  if (S.conv === 12){ S.shown = true; SNAP.revealAt = now; holdDrop(); cv.style.opacity = '1'; if (S.glowReady) glow.style.opacity = '1'; haze.style.opacity = '1'; if (SNAP.shown){ snapImg.style.opacity = '0'; } loopDrop(false); var ee = document.getElementById('hero-snap-early'); if (ee){ ee.style.opacity = '0'; setTimeout(function(){ if (ee.parentNode) ee.parentNode.removeChild(ee); }, 700); } }   /* and the page's own early snapshot (index.html) */
+  if (S.conv === 12){ S.keep = false; S.shown = true; SNAP.revealAt = now; holdDrop(); cv.style.opacity = '1'; if (S.glowReady) glow.style.opacity = '1'; haze.style.opacity = '1'; if (SNAP.shown){ snapImg.style.opacity = '0'; } loopDrop(false); var ee = document.getElementById('hero-snap-early'); if (ee){ ee.style.opacity = '0'; setTimeout(function(){ if (ee.parentNode) ee.parentNode.removeChild(ee); }, 700); } }   /* and the page's own early snapshot (index.html) */
   if (S.conv === 40 || S.conv === 900) snapSave();
   glowTop();
   if (sc.inside && S.frame % 15 === 0) rectHide(true);   /* the hero re-renders its SVG */
@@ -1003,10 +1008,10 @@ function sync(host, o){
   var key = sc.key + '|' + (o.night ? 1 : 0);
   var _newSky = S.key !== key;
   if (S.key !== key && S.shown && S.sc && !!S.sc.inside === !!sc.inside){ S.key = key; JET.J = null; }   /* ONE CLEAN LAUNCH (user 11-24: the fade bar "bounces around a lot" on launch): once the sky has appeared it never fades out again -- a new scene (the cloud reading arriving, the weather changing) morphs in through the frame history instead of a fade to empty and back */
-  else if (S.key !== key){ var wasUp = S.shown && S.sc && !S.sc.hold && S.conv >= 12; if (wasUp) holdOld(host); S.key = key; RT.cal = 1; RT.fill = 4; S.conv = 0; if (!wasUp){ S.glowReady = false; S.pre = false; glow.style.opacity = '0'; }   /* the band keeps its old colour while the held sky is up */ if (!(SNAP.shown && !S.sc)) SNAP.shown = false; SNAP.revealAt = 0; cv.style.opacity = '0'; JET.J = null; if (LOOP.v) loopDrop(true); }   /* an early snapshot stays up through the first sync */
+  else if (S.key !== key){ var wasUp = S.shown && S.sc && !S.sc.hold && S.conv >= 12; if (wasUp) holdOld(host); S.keep = wasUp && !TOUCHED && holdUp(); S.key = key; RT.cal = 1; RT.fill = 4; S.conv = 0; if (!wasUp){ S.glowReady = false; S.pre = false; glow.style.opacity = '0'; }   /* the band keeps its old colour while the held sky is up */ if (!(SNAP.shown && !S.sc)) SNAP.shown = false; SNAP.revealAt = 0; cv.style.opacity = '0'; JET.J = null; if (LOOP.v) loopDrop(true); }   /* an early snapshot stays up through the first sync */
   if (_newSky || !S.sc || !S.sc.hold){ S.holdF = null; S.holdAt = 0; }   /* a new sky (or a new hold): settle and read again before holding */
   S.sc = sc; S.host = host; S.sunAlt = +o.sunAlt; S.eve = !!o.eve; S.night = o.night ? 1 : 0; S.pal = o.pal || null; S.lt = light();
-  windFetch(); preBlend(); attach(); try { moonSync(); } catch(e){}   /* the moon hands over the moment a new sky arrives */ if (!READY || S.conv < 12) snapShow(); lxSync(sc);
+  windFetch(); preBlend(); attach(); try { moonSync(); } catch(e){}   /* the moon hands over the moment a new sky arrives */ if ((!READY || S.conv < 12) && !S.keep) snapShow(); lxSync(sc);
   startSoon(); if (!READY && (_newSky || !LOOP.v) && !LOOP.t) loopArm(); if (LOOP.v) loopPlace();
   kick(); return true; }
 /* ---------------- STILLS for other views (11-24, user: "i dont think golden hour is useing the new clouds yet") ----------------
