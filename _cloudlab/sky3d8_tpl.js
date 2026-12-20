@@ -494,7 +494,7 @@ function frame(now){
 }
 
 /* ---------------- placement (as v7: cloudy skies run on below the hero box; clear-ish skies sit inside it) ---------------- */
-var EXT = (window._bvHZ && window._bvHZ.fade) || 72;   /* (the same fade as the clear sky's mirror below the hero: _bvHZ.fade in index.html; 40, was 120 -- user 2026-12-18) */
+var EXT = (window._bvHZ && window._bvHZ.fade) || 130;   /* (the same fade as the clear sky's mirror below the hero: _bvHZ.fade in index.html; 40, was 120 -- user 2026-12-18) */
 function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
   var par = host.parentNode;
   if (!sc.inside && par){ if (cv.parentNode !== par || (cv.nextSibling !== host && !(cv.nextSibling === haze && haze.nextSibling === host))) par.insertBefore(cv, host); S.ct = null; placeC(); }
@@ -502,7 +502,7 @@ function attach(){ var host = S.host, sc = S.sc; if (!host || !sc) return;
   if (snapImg.parentNode !== cv.parentNode || snapImg.nextSibling !== cv) cv.parentNode.insertBefore(snapImg, cv);
   if (haze.parentNode !== cv.parentNode || haze.previousSibling !== cv) cv.parentNode.insertBefore(haze, cv.nextSibling); hazePlace(); rectHide(!!sc.inside);
   if (par){ var gt = host.offsetTop + host.offsetHeight - 2,   /* 2 px into the hero: its fractional bottom row showed the box's dark background */
-    m = 'linear-gradient(to bottom,#000 0,rgba(0,0,0,.97) 12%,rgba(0,0,0,.86) 28%,rgba(0,0,0,.62) 46%,rgba(0,0,0,.36) 64%,rgba(0,0,0,.14) 82%,transparent 100%)', gb = glow.style.backgroundColor;
+    m = 'linear-gradient(to bottom,rgba(0,0,0,1.000) 0.0%,rgba(0,0,0,0.998) 6.2%,rgba(0,0,0,0.984) 12.5%,rgba(0,0,0,0.951) 18.8%,rgba(0,0,0,0.896) 25.0%,rgba(0,0,0,0.820) 31.2%,rgba(0,0,0,0.725) 37.5%,rgba(0,0,0,0.616) 43.8%,rgba(0,0,0,0.500) 50.0%,rgba(0,0,0,0.384) 56.2%,rgba(0,0,0,0.275) 62.5%,rgba(0,0,0,0.180) 68.8%,rgba(0,0,0,0.104) 75.0%,rgba(0,0,0,0.049) 81.2%,rgba(0,0,0,0.016) 87.5%,rgba(0,0,0,0.002) 93.8%,rgba(0,0,0,0.000) 100.0%)', gb = glow.style.backgroundColor;
     glow.style.cssText = 'position:absolute;left:0;top:' + gt + 'px;width:100%;height:' + EXT + 'px;pointer-events:none;z-index:0;opacity:' + ((S.conv >= 12 && S.glowReady) || S.bk || S.pre ? 1 : 0) + ';-webkit-mask-image:' + m + ';mask-image:' + m + ';' + (gb ? 'background-color:' + gb + ';' : '');   /* NO fade (user 11-24: "i dont want an intial animated fade, i just want the end result"): it appears once, already its colour */
     if (glow.parentNode !== par || glow.previousSibling !== host) par.insertBefore(glow, host.nextSibling);
     if (px.parentNode !== par || px.previousSibling !== glow) par.insertBefore(px, glow.nextSibling); if (lxc.parentNode !== par || lxc.previousSibling !== px) par.insertBefore(lxc, px.nextSibling); S.pt = null; place(); }
