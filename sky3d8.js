@@ -930,7 +930,7 @@ function frame(now){
      under the hero. Once that colour is in, the engine holds (2 checks a second, no drawing) and redraws for a fresh colour each minute */
   if (sc.hold){
     if (S.holdF == null) S.holdF = S.frame + 16;   /* let the new sky settle, then take ONE fresh colour read of it, then hold */
-    if (S.frame === S.holdF){ S.holdDone = GLOW.done; GLOW.at = 0; }
+    if (S.frame === S.holdF){ S.holdDone = GLOW.done; GLOW.at = -1e9; }
     if (S.frame > S.holdF && GLOW.done > S.holdDone){
       if (!S.holdAt) S.holdAt = now;
       if (now - S.holdAt < 60000){ glowTop(); if (MOON.on || (MOON.el && MOON.el.classList.contains('s3d-moon-in-sky'))){ MOON.on = false; moonShow(true); } cancelAnimationFrame(raf); raf = 0; clearTimeout(S.holdT); S.holdT = setTimeout(kick, 500); S.tick = 0; S.fps = 0; fr = 0; return; }
@@ -955,7 +955,8 @@ function frame(now){
   if (S.conv === 40 || S.conv === 900) snapSave();
   glowTop();
   if (sc.inside && S.frame % 15 === 0) rectHide(true);   /* the hero re-renders its SVG */
-  if (S.conv === 6 || S.conv === 10 || now - GLOW.at > 1000) glowRequest();
+  /* once the sky has settled, a read every 10 s (2026-12-20): it was every second, and each one held the page ~85 ms, a tenth of its time at rest. The color drifts far slower; a new sky starts S.conv over */
+  if (S.conv === 6 || S.conv === 10 || now - GLOW.at > (S.conv > 240 ? 10000 : S.conv > 40 ? 2500 : 1000)) glowRequest();
   if (S.frame % 6 === 0 || S.conv === 12) moonSync();   /* the moon's image, place and size follow the page's */   /* reads at frames 6 and 10: the colour is in before the reveal at 12 */   /* once a second, async (PERF 3) */
   fr++; if (now - f0 > 1000){ S.fps = fr; fr = 0; f0 = now; if (sc.cb) lxLive(true); }
 }
@@ -1111,8 +1112,8 @@ window.bvSky3D8 = { view: altView, viewStop: function(){ altStop(); }, viewing: 
 
 /* THE SWITCH: v8 is THE DEFAULT for everyone, phones included, since 2026-11-24 (user: "go for it"). ?s3d8=0 in the address turns it off
    (v7 again). Where v8 cannot run (no WebGL2), v7 keeps every sky. */
-(function(){ var on = !/[?&]s3d8=0/.test(location.search); if (!on || !window.bvSky3D8 || !window.bvSky3D8.ok()) return; var v7 = window.bvSky3D, v8 = window.bvSky3D8; window.bvSky3D7 = v7; v8.early();   /* LAUNCH STEPS 2 + 3: start compiling and building the noise now, in the background */
-  window.bvSky3D = { ok: function(){ return v8.ok() || !!(v7 && v7.ok()); },
-    sync: function(h, o){ if (v7) v7.stop(); return v8.sync(h, o); },   /* clear nights too, since 11-24 */
-    stop: function(){ v8.stop(); if (v7) v7.stop(); }, stats: function(){ return v8.stats(); } };
+(function(){ var on = !/[?&]s3d8=0/.test(location.search); if (!on || !window.bvSky3D8 || !window.bvSky3D8.ok()) return; var v8 = window.bvSky3D8; window.bvSky3D7 = true;   /* (the page reads it as "this engine is in charge"; the old engine it named, sky3d.js, is gone since 2026-12-20: nothing had used it) */ v8.early();   /* LAUNCH STEPS 2 + 3: start compiling and building the noise now, in the background */
+  window.bvSky3D = { ok: function(){ return v8.ok(); },
+    sync: function(h, o){ return v8.sync(h, o); },   /* clear nights too, since 11-24 */
+    stop: function(){ v8.stop(); }, stats: function(){ return v8.stats(); } };
   try { if (typeof window._updateHeroWx === 'function' && window._lastWxCode != null) setTimeout(function(){ try { window._updateHeroWx(window._lastWxCode, window._lastWxNight); } catch(e){} }, 0); } catch(e){} })();
