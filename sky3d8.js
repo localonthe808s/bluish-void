@@ -220,7 +220,7 @@ var FS2 = [
 '#version 300 es',
 'precision highp float;',
 'in vec2 vUV; out vec4 o;',
-'uniform vec2 uRes; uniform float uTime, uFrame, uPit, uE0, uK0, uB00, uB01, uC0, uK1, uB10, uB11, uC1, uK2, uC2, uPalK, uNt, uSea, uDkL; uniform vec2 uMoonP; uniform float uMoonR, uMoonOn, uMoonD, uMoonHi, uMk; uniform sampler2D uMoonT; uniform vec4 uFl, uFlB, uJT; uniform float uFlG, uNoJit; uniform vec2 uJit; uniform vec2 uWV[6], uWO[6]; uniform float uWA, uStOn, uSkOn; uniform sampler2D uSt, uSk, uMw; uniform mat3 uEq; uniform vec3 uJP, uJV, uJW; uniform vec3 uP0, uP1, uP2, uP3; uniform vec3 uL; uniform highp sampler3D uN;',
+'uniform vec2 uRes; uniform float uTime, uFrame, uPit, uE0, uK0, uB00, uB01, uC0, uK1, uB10, uB11, uC1, uK2, uC2, uPalK, uNt, uSea, uDkL; uniform vec2 uMoonP; uniform float uMoonR, uMoonOn, uMoonD, uMoonHi, uMk; uniform sampler2D uMoonT; uniform vec4 uFl, uFlB, uJT; uniform float uFlG, uNoJit; uniform vec2 uJit; uniform vec2 uWV[6], uWO[6]; uniform float uWA, uSkOn; uniform sampler2D uSk, uMw; uniform mat3 uEq; uniform vec3 uJP, uJV, uJW; uniform vec3 uP0, uP1, uP2, uP3; uniform vec3 uL; uniform highp sampler3D uN;',
 'float nz(vec3 p){ return textureLod(uN, p, 0.0).r; }',
 'float WA = 2.09; vec3 gW = vec3(0.0), gSky = vec3(0.0), gLx = vec3(0.0), gHor = vec3(0.0); float gGnd = 0.0; vec2 gVm = vec2(0.0), gDm = vec2(0.0);',   /* WA: set from the live upper wind in main; gW / gVm: the current layer's drift offset and mid-height wind */
 'vec2 wInt(float h, bool off){ float z[6] = float[6](0.01, 1.5, 3.0, 5.6, 9.2, 10.4); vec2 a = off ? uWO[0] : uWV[0]; if (h <= z[0]) return a; for (int i = 1; i < 6; i++){ vec2 b = off ? uWO[i] : uWV[i]; if (h <= z[i]) return mix(a, b, (h - z[i - 1]) / (z[i] - z[i - 1])); a = b; } return a; }',   /* the wind (m/s) or the integrated drift (km) at height h, linear between the six levels */   /* keep every derived angle away from 0 and pi/2: the noise lattice is axis-aligned, and an aligned sample shows it as a grid */   /* THE WIND (user 11-23: "these views will always be looking west so motion flow and direction ... should reflect that"): westerlies aloft blow from the western horizon toward and over the viewer: WA 2.09 = from the WSW, ~30 deg off the view axis: the southwesterly flow cirrus uncinus runs in ahead of warm fronts, and streaks rise to the right with the hooked heads up-right, as in the user's photos (11-23); due west they were end-on lines. Streaks lie along it and converge on the horizon; uncinus heads lead downwind (near, high), tails trail west toward the horizon */
@@ -413,7 +413,7 @@ var FS2 = [
 '  if (uNt > 0.0){ float ml = dot(col, vec3(0.3, 0.55, 0.15)); col = mix(col, mix(col, vec3(ml) * vec3(0.72, 0.84, 1.12), 0.6) * 0.075 * uMk, uNt);',   /* uMk: the REAL moon's light, 0 (new, or down) to 1 (full and up) -- it was always a full moon's worth (user 2026-12-10, "what is this big glow") */
 '    col += uNt * (1.0 - Tall) * vec3(0.05, 0.039, 0.031) * (0.3 + 0.7 * exp(-max(rd.y, 0.0) * 5.0)) * (1.0 - 0.6 * uMk);',   /* THE CITY UNDER THE DECK: on a dark night a cloud deck over a city glows a dull warm grey from the streetlights below, evenly, brightest low over the skyline -- not a spot */   /* NIGHT: L is the moon; its light is ~0.075 of the lit-sky render and bluer (rod vision) */
 '    vec2 sa = vec2(atan(rd.z, rd.x), asin(clamp(rd.y, -1.0, 1.0))) * 260.0, sc = floor(sa); float sh = hs(sc), sb = smoothstep(0.9965, 1.0, sh) * smoothstep(0.42, 0.0, length(fract(sa) - 0.5)) * (0.4 + 0.6 * hs(sc + 7.1));',
-'    vec3 stx = vec3(0.0);   /* (the engine’s own stars are gone, 2026-12-05: hashed onto a grid, they fell in straight lines. Stars come from the month’s star map or the photo sky, or not at all) */ if (uStOn > 0.5){ stx = texture(uSt, uv).rgb * (0.78 + 0.44 * nz(vec3(uv.x * 7.0, uTime * 0.06, uv.y * 2.8))); }',
+'    vec3 stx = vec3(0.0);   /* (the engine’s own stars are gone, 2026-12-05: hashed onto a grid, they fell in straight lines. The month’s star picture that followed is gone too, 2026-12-20: it stretched to any frame. The page lays the sharp stars and Milky Way over the sky: _ghNightSky, _bvHeroStars) */',
 '    if (uSkOn > 0.5){ vec3 e = uEq * rd; vec2 su = vec2(fract(0.5 - atan(e.y, e.x) / 6.2831853), (0.5 - asin(clamp(e.z, -1.0, 1.0)) / 3.14159265) / 0.77783), gx = dFdx(su), gy = dFdy(su); gx.x -= floor(gx.x + 0.5); gy.x -= floor(gy.x + 0.5);',   /* RA/Dec of this ray at the lab clock; gradients fixed across the RA wrap so the mipmaps leave no seam */
 '      vec2 sv = textureGrad(uSk, su, gx, gy).rg; float sl = pow(sv.r, 2.2), vis = smoothstep(0.03, 0.09, sl) * sl * 3.0, X = 1.0 / (max(rd.y, 0.0) + 0.025 * exp(-11.0 * max(rd.y, 0.0))), ext = exp(-0.28 * (min(X, 12.0) - 1.0));',   /* the moon and the city wash out the faint ones (a soft limiting magnitude: the star haze in the Milky Way read as sand); airmass dims everything low down */
 '      vec3 sc2 = mix(vec3(1.0, 0.72, 0.5), vec3(0.68, 0.8, 1.0), sv.g), mw = textureGrad(uMw, su, gx, gy).rgb; float ml = dot(mw, vec3(0.33));',
@@ -676,16 +676,6 @@ function WA(){ var a = wAt(9.8), A = Math.atan2(-a[1], -a[0]), q = Math.PI / 2, 
 function windTick(dt){ for (var i = 0; i < 6; i++){ WND.off[i][0] += WND.v[i][0] * 0.0025 * dt; WND.off[i][1] += WND.v[i][1] * 0.0025 * dt; } }
 window._bvSkyWind = { at: wAt, tempC: function(){ return WND.tC; }, surface: function(){ return WND.v[0]; } };   /* for the birds */
 
-/* ---------------- the night sky of the month (a baked west view) ---------------- */
-var STAR = { tex: null, m: 0, busy: 0 };
-function starLoad(){ var m = new Date().getMonth() + 1; if (STAR.m === m || STAR.busy) return;
-  if ((window.innerWidth || 1200) <= 768) return;   /* NOT ON PHONES (user 2026-12-17: "find and remove the vertical haze on the phone hero"): on a tall phone frame this west view's Milky Way stood as a vertical smear down the hero's right side, beside the hero's own Milky Way photo */ STAR.busy = 1; var im = new Image(); im.crossOrigin = 'anonymous';
-  im.onload = function(){ gl.activeTexture(gl.TEXTURE1); var T = STAR.tex || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, T); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, im); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.activeTexture(gl.TEXTURE0); STAR.tex = T; STAR.m = m; STAR.busy = 0; };
-  im.onerror = function(){ STAR.busy = 0; }; im.src = CDN + 'sky/m' + (m < 10 ? '0' : '') + m + '.webp?v=2'; }   /* v2 (2026-12-07): lossless; the quality-88 lossy month skies showed 16-px blocks once the night exposure lifted them */
-
 /* ---------------- the jet (sun up only) ---------------- */
 var JET = { J: null, next: 6 }, JV = 0.6;
 /* does a contrail form, and does it last? rh: the model's relative humidity at 250 hPa (%), tC: the temperature there. Formation needs air colder than about -40 C (the
@@ -776,8 +766,7 @@ function drawLay(sc, w, h, LT){ var vv = vget(sc); if (!vv.p) vv.p = linked(vv.o
   gl.uniform1f(u2('uFlG'), LU ? LU.G : 0); gl.uniform1f(u2('uNoJit'), 0); gl.uniform2f(u2('uJit'), JIT[0], JIT[1]);
   var JJ = jetU(S.t, sc, LT.nt); if (JJ){ gl.uniform3fv(u2('uJP'), JJ.P); gl.uniform3fv(u2('uJV'), JJ.V); gl.uniform3fv(u2('uJW'), JJ.W); gl.uniform4f(u2('uJT'), JJ.A, JJ.life, JJ.spread, 1); } else gl.uniform4f(u2('uJT'), 0, 1, 0, 0);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, NT); gl.uniform1i(u2('uN'), 0);
-  if (STAR.tex && !sc.noStar){ gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, STAR.tex); gl.uniform1f(u2('uStOn'), 1); gl.activeTexture(gl.TEXTURE0); } else gl.uniform1f(u2('uStOn'), 0);
-  gl.uniform1i(u2('uSt'), 1); gl.uniform1f(u2('uSkOn'), 0); gl.uniform1i(u2('uSk'), 2); gl.uniform1i(u2('uMw'), 3);
+  gl.uniform1f(u2('uSkOn'), 0); gl.uniform1i(u2('uSk'), 2); gl.uniform1i(u2('uMw'), 3);
   gl.uniform1i(u2('uMoonT'), 7); if (MOON.on && MOON.tex && !MOON.off){ gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, MOON.tex); gl.activeTexture(gl.TEXTURE0);
     gl.uniform2f(u2('uMoonP'), MOON.x, MOON.y); gl.uniform1f(u2('uMoonR'), MOON.r); gl.uniform1f(u2('uMoonD'), MOON.d); gl.uniform1f(u2('uMoonOn'), 1); } else gl.uniform1f(u2('uMoonOn'), 0);
   gl.uniform1f(u2('uMoonHi'), moonHi(sc) ? 1 : 0);   /* the sharp moon is drawn in present(); storms keep their alpha for lightning and the soft moon here */
@@ -1016,7 +1005,7 @@ function sync(host, o){
   else if (S.key !== key){ var wasUp = S.shown && S.sc && !S.sc.hold && S.conv >= 12; if (wasUp) holdOld(host); S.key = key; RT.cal = 1; RT.fill = 4; S.conv = 0; if (!wasUp){ S.glowReady = false; S.pre = false; glow.style.opacity = '0'; }   /* the band keeps its old colour while the held sky is up */ if (!(SNAP.shown && !S.sc)) SNAP.shown = false; SNAP.revealAt = 0; cv.style.opacity = '0'; JET.J = null; if (LOOP.v) loopDrop(true); }   /* an early snapshot stays up through the first sync */
   if (_newSky || !S.sc || !S.sc.hold){ S.holdF = null; S.holdAt = 0; }   /* a new sky (or a new hold): settle and read again before holding */
   S.sc = sc; S.host = host; S.sunAlt = +o.sunAlt; S.eve = !!o.eve; S.night = o.night ? 1 : 0; S.pal = o.pal || null; S.lt = light();
-  windFetch(); starLoad(); preBlend(); attach(); try { moonSync(); } catch(e){}   /* the moon hands over the moment a new sky arrives */ if (!READY || S.conv < 12) snapShow(); lxSync(sc);
+  windFetch(); preBlend(); attach(); try { moonSync(); } catch(e){}   /* the moon hands over the moment a new sky arrives */ if (!READY || S.conv < 12) snapShow(); lxSync(sc);
   startSoon(); if (!READY && (_newSky || !LOOP.v) && !LOOP.t) loopArm(); if (LOOP.v) loopPlace();
   kick(); return true; }
 /* ---------------- STILLS for other views (11-24, user: "i dont think golden hour is useing the new clouds yet") ----------------
@@ -1034,7 +1023,7 @@ function stillNext(){ var it = STILLQ.shift(); if (!it){ STILLBUSY = false; retu
   var w = Math.max(32, Math.round(o.w)), h = Math.max(32, Math.round(o.h)), N = Math.max(2, Math.min(10, o.n || 10)), acc = new Float32Array(w * h * 3), px8 = new Uint8Array(w * h * 4), k = 0, F = RT.f16;
   var at = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, at); gl.texImage2D(gl.TEXTURE_2D, 0, F ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, F ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   var afb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, afb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, at, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  var L = layersFromTypes(o.types || []), sc = { lay: L, wx: 0, cb: 0, tilt: 0, noStar: /^gh/.test(o.tag || '') };   /* golden hour lays the sharp stars and Milky Way over this itself (_ghNightSky); the month's star picture was pulled to the panel's shape under them (user 2026-12-20: "still showing that stretched old sky") */
+  var L = layersFromTypes(o.types || []), sc = { lay: L, wx: 0, cb: 0, tilt: 0 };
   var asp = w / h, tH = 0.7, tV = tH / asp, f = Math.max(0.02, Math.min(0.9, o.hzF == null ? 0.27 : o.hzF));
   sc.tilt = -Math.atan(tV) - Math.atan((f - 0.5) * 2 * tV);   /* the bottom ray's elevation that puts the horizon at row f */
   var sa = o.sa == null ? 3 : +o.sa, Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.lat : 40.7, doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5), sea = 0.5 + 0.5 * Math.cos(2 * Math.PI * (doy - 172) / 365) * (lat < 0 ? -1 : 1);
@@ -1100,7 +1089,7 @@ function altView(host, o){ if (!host || !o || !READY || !gl) return false;
   var sa = o.sa == null ? 3 : +o.sa, Lc = window.LOCATION || {}, lat = isFinite(+Lc.lat) ? +Lc.lat : 40.7, doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5), sea = 0.5 + 0.5 * Math.cos(2 * Math.PI * (doy - 172) / 365) * (lat < 0 ? -1 : 1);
   if (o.sa == null && o.t) sa = Math.max(0.5, Math.min(6, sunAt(lat, isFinite(+Lc.lon) ? +Lc.lon : -74.0, new Date(o.t)).el));   /* the sun's TRUE height at that moment, kept at least on the horizon (it was a fixed 3 degrees: peak orange happens with the sun at the horizon, and 3 degrees lit it as plain daylight -- muted) */
   var lonx = isFinite(+Lc.lon) ? +Lc.lon : -74.0, az = o.az != null ? o.az : o.t ? sunAt(lat, lonx, new Date(o.t)).az : 285, LT = sa > -7 ?   /* (o.t: the moment the view shows -- the sun's real bearing then. It was always 285, the west, so a sunrise was lit as a sunset: user 2026-12-05, "it looks like the sun is in the west") */ { L: azElVec(az, Math.max(sa, -6)), el: sa, nt: 0, sea: sea } : (nightLT(lat, lonx, new Date(o.t || Date.now()), sea) || { L: azElVec((az + 180) % 360, Math.max(-sa * 0.6, 4)), el: 4, nt: 1, sea: sea });   /* golden hour: the real moon, where it really is (where the view draws it) */   /* the light a still of this view has */
-  var sc = { lay: layersFromTypes(o.types || []), wx: 0, cb: 0, tilt: 0, noStar: true }, was = ALT;   /* (noStar: as a golden hour still) */
+  var sc = { lay: layersFromTypes(o.types || []), wx: 0, cb: 0, tilt: 0 }, was = ALT;
   if (was && was.host === host){ was.sc = sc; was.LT = LT; was.hzF = +o.hzF || 0.27; was.onShow = o.onShow || was.onShow; if (vkey(was.sc0 || sc) !== vkey(sc)){ RT.fill = 4; } was.sc0 = sc; return true; }   /* the same view with a new sky or sun: no restart */
   if (was) altStop(true);
   if (raf){ cancelAnimationFrame(raf); raf = 0; } clearTimeout(S.holdT);   /* the hero stops here */
