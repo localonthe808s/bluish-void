@@ -5,8 +5,11 @@
 //
 //   node _build/split_maps.mjs dist [live page to keep the previous file of]
 //
-// SAME PLACE, NOT defer/async: later blocks wrap window.switchCiraTab over the maps' own wraps, so the order of the scripts is part of
-// how the tabs work. A plain <script src> in the same spot runs exactly when the inline block did.
+// FETCHED ONCE THE PAGE IS PARSED (2026-12-20, user: "do it"): in its old place the file held up the sky engine's start, so on a phone the
+// clouds came 3.5 s after the page. Now nothing waits for it. The order still matters: the blocks marked <script data-after-maps> wrap
+// window.switchCiraTab over the maps' own wraps or use what the maps build, so they are published asleep and run right after the maps, in
+// their order (also when the maps cannot be fetched, as before). A new block that needs the maps at load must carry that mark.
+// The phone's setInterval throttle is installed by a block that used to run AFTER the maps: the file takes the plain one while it runs.
 // The name carries the content's hash, so a page can never run with another build's maps. A visitor holding the page from before a deploy
 // still asks for the old name, so the file the live page uses now is copied along. ?v=1 is what the Cloudflare rule "versioned js" matches.
 import { readFile, writeFile } from 'node:fs/promises';
@@ -20,11 +23,18 @@ const i = html.indexOf(open), j = html.indexOf('</script>', i), code = html.slic
 if (code.length < 1e6) fail(`the maps block is only ${code.length} characters`);
 for (const bad of ['document.currentScript', 'document.write(']) if (code.includes(bad)) fail(`the block uses ${bad}, which needs it inline`);
 new Function(code.replace(/<\\\/script/g, '</script'));   // it parses on its own
-const name = `bv-maps.${createHash('sha256').update(code).digest('hex').slice(0, 12)}.js`;
-// one more try, past any bad cached answer, if the file does not arrive
-const retry = "this.onerror=null;var s=document.createElement('script');s.src=this.src+'&amp;r='+Date.now();document.head.appendChild(s)";
-await writeFile(`${dist}/${name}`, code);
-await writeFile(page, html.slice(0, i) + `<script id="bv-maps-js" charset="utf-8" src="/${name}?v=1" onerror="${retry}"></script>` + html.slice(j + 9));
+const name = `bv-maps.${createHash('sha256').update('2' + code).digest('hex').slice(0, 12)}.js`;
+const file = `(function(){var w=window;w._bvSI1=w.setInterval;if(w._bvSetInterval0)w.setInterval=w._bvSetInterval0})();\n${code}\n;(function(){window.setInterval=window._bvSI1;window._bvMapsIn=1})();\n`;
+// one more try, past any bad cached answer, if the file does not arrive; the timers are put back even if the maps stop on an error
+const loader = `<script id="bv-maps-load">(function(){var U='/${name}?v=1',done=0,fin=function(){if(done)return;done=1;window._bvMapsWait=0;if(window._bvSI1)window.setInterval=window._bvSI1;
+[].slice.call(document.querySelectorAll('script[data-after-maps]')).forEach(function(o){var n=document.createElement('script');n.text=o.textContent;o.parentNode.replaceChild(n,o)})},
+go=function(u,again){var e=document.createElement('script');e.id='bv-maps-js';e.charset='utf-8';e.src=u;e.onload=fin;e.onerror=function(){e.remove();if(again)go(U+'&r='+Date.now(),false);else fin()};document.head.appendChild(e)};
+window._bvMapsWait=1;if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){go(U,true)});else go(U,true)})();</script>`;
+await writeFile(`${dist}/${name}`, file);
+let rest = html.slice(0, i) + loader + html.slice(j + 9), asleep = 0;
+rest = rest.replace(/<script data-after-maps(?:="")?>/g, () => { asleep++; return '<script type="text/plain" data-after-maps>'; });
+if (asleep !== 7) fail(`${asleep} blocks marked data-after-maps, 7 expected (change this number when one is added or removed)`);
+await writeFile(page, rest);
 console.log(`maps -> ${name}  ${(code.length / 1e6).toFixed(2)} MB; page ${(html.length / 1e6).toFixed(2)} -> ${((html.length - code.length) / 1e6).toFixed(2)} MB`);
 if (live) try {
   const was = /\/(bv-maps\.[0-9a-f]{12}\.js)\?v=1/.exec(await (await fetch(live + '/?split=' + Date.now())).text());
