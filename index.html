@@ -29603,9 +29603,13 @@ function dayRangeAround(d, days){
          (window._sunPathAt); the worse of the two decides. It used to be only the overhead number. */
       var _sp2 = (window._sunPathAt && ssDate) ? window._sunPathAt(ssDate.getTime(), isAmEv) : null;
       var _effL = _sp2 ? Math.max(gh.cL, Math.round(_sp2.block * 100)) : gh.cL;
+      /* radar (near the event): rain on the line toward the sun blocks like low cloud; rain over the city with the line clear = clearing storm */
+      var _rdC = false; try { var _rd = (window._ghRadAt && ssDate) ? window._ghRadAt(ssDate.getTime(), isAmEv) : null;
+        if (_rd){ var _rp = _rd.r.pts; _effL = Math.max(_effL, Math.round(Math.max(0.7 * _rp[40].wet, _rp[90].wet, 0.8 * _rp[150].wet) * _rd.w));
+          _rdC = _rp[0].wet >= 15 && _rp[40].wet < 5 && _rp[90].wet < 5; } } catch(e){}
       var ls = _effL<=10?18 : _effL<=25?14 : _effL<=40?9 : _effL<=60?4 : 1;
-      // Bonus: clearing low clouds
-      if (cloudClearing && ghPre.cL && ghPre.cL > 40 && _effL < 30) ls = Math.min(18, ls + 4);
+      // Bonus: clearing low clouds (the forecast's trend, or the radar's rain moving off with the line to the sun open)
+      if (((cloudClearing && ghPre.cL && ghPre.cL > 40) || _rdC) && _effL < 30) ls = Math.min(18, ls + 4);
       score+=ls; bd2.push({l:(isAmEv ? 'Eastern' : 'Western') + ' horizon clear',v:ls,m:18,n:gh.cL+'% low overhead'+(_sp2 ? ' \u00b7 path to the sun ' + Math.round(_sp2.block * 100) + '% blocked (' + _sp2.low.join('/') + '% low at 37/93/155/250 mi)' : '')+(cloudClearing?' \u2193clearing':'')});
     }
 
@@ -40018,8 +40022,45 @@ function dayRangeAround(d, days){
           return { s: s, w: lead <= 90 * 60000 ? 1 : 1 - 0.5 * (lead - 90 * 60000) / (60 * 60000) }; };
         /* when to look: the event is within 2.5 h ahead or 40 min behind; every 10 min while the page is visible */
         function tick(){ if (document.hidden || !window._ghTimingCache) return; var tc = window._ghTimingCache, ev = tc.sunEvent ? +tc.sunEvent : 0, now = Date.now();
-          if (ev && ev - now < 150 * 60000 && now - ev < 40 * 60000) window._ghSatRun(!!tc.isAm); }
+          if (ev && ev - now < 150 * 60000 && now - ev < 40 * 60000){ window._ghSatRun(!!tc.isAm); if (window._ghRadRun) window._ghRadRun(!!tc.isAm); } }
         setTimeout(tick, 4000); setInterval(tick, 10 * 60000);
+      })();
+      /* RAIN ON THE LINE (2026-12-20, user: "add the radar check to the sunset score"): NOAA's live reflectivity mosaic (the radar layer the
+         site already uses; it sends CORS) read over the same fan as the satellite -- the city, ~40/90/150 mi toward the sun, +-24 deg. Rain on
+         the line shuts the light out; rain ending over the city with the line clear is the clearing-storm sunset. Score-only, like the satellite.
+         Colors map back to dBZ by NOAA's own legend (GetLegendGraphic, 12-20). */
+      (function(){
+        var PAL = [[-25,146,137,106],[-22.5,150,145,84],[-20,164,162,107],[-17.5,179,179,132],[-15,194,195,156],[-12.5,209,211,179],[-10,193,197,180],[-7.5,175,182,180],[-5,162,169,181],[-2.5,149,156,181],[0,124,137,175],[2.5,98,118,168],[5,83,106,164],[7.5,68,95,159],[10,81,134,183],[12.5,94,174,206],[15,88,194,185],[17.5,82,213,163],[20,48,214,91],[22.5,14,213,20],[25,13,175,18],[27.5,11,138,15],[30,10,115,12],[32.5,14,97,9],[35,132,160,5],[37.5,250,223,0],[40,245,203,23],[42.5,235,179,45],[45,245,178,23],[47.5,255,177,1],[50,209,8,9],[52.5,162,16,17],[55,170,8,9],[57.5,177,0,0],[60,241,186,254],[62.5,228,116,252],[65,241,117,254],[67.5,255,117,255],[70,131,0,231]];
+        function dbz(R, G, B){ var bd = 1e9, bv = null; for (var i = 0; i < PAL.length; i++){ var q = PAL[i], e = (q[1] - R) * (q[1] - R) + (q[2] - G) * (q[2] - G) + (q[3] - B) * (q[3] - B); if (e < bd){ bd = e; bv = q[0]; } } return bd < 2500 ? bv : null; }
+        function dest(lat, lon, az, mi){ var dl = mi * 1.609 / 6371, a = az * Math.PI / 180, l1 = lat * Math.PI / 180, o1 = lon * Math.PI / 180, l2 = Math.asin(Math.sin(l1) * Math.cos(dl) + Math.cos(l1) * Math.sin(dl) * Math.cos(a));
+          return [l2 * 180 / Math.PI, (o1 + Math.atan2(Math.sin(a) * Math.sin(dl) * Math.cos(l1), Math.cos(dl) - Math.sin(l1) * Math.sin(l2))) * 180 / Math.PI]; }
+        var busy = false, last = 0;
+        window._ghRadRun = function(rise){ var loc = window.LOCATION || {}; if (busy || loc.lat == null || !window._sunAz || Date.now() - last < 8 * 60000) return;
+          busy = true; last = Date.now(); var az = window._sunAz(loc.lat, Date.now(), !!rise), D = [0, 40, 90, 150], pts = D.map(function(mi){ var g = [];
+            if (!mi){ for (var a = -12; a <= 12; a += 4) for (var s2 = -12; s2 <= 12; s2 += 4){ var p0 = dest(loc.lat, loc.lon, 0, a); g.push(dest(p0[0], p0[1], 90, s2)); } }
+            else for (var fz = -24; fz <= 24; fz += 6) for (var a2 = -8; a2 <= 8; a2 += 4) g.push(dest(loc.lat, loc.lon, az + fz, mi + a2));
+            return g; });
+          var all = [].concat.apply([], pts), la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+          all.forEach(function(p){ la0 = Math.min(la0, p[0]); la1 = Math.max(la1, p[0]); lo0 = Math.min(lo0, p[1]); lo1 = Math.max(lo1, p[1]); });
+          la0 -= 0.1; la1 += 0.1; lo0 -= 0.1; lo1 += 0.1; var W = 360, H = Math.max(60, Math.round(W * (la1 - la0) / ((lo1 - lo0) * Math.cos((la0 + la1) * Math.PI / 360))));
+          var im = new Image(); im.crossOrigin = 'anonymous';
+          im.onload = function(){ try {
+              var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0, W, H); var px = cx.getImageData(0, 0, W, H).data;
+              var out = { t: Date.now(), rise: !!rise, lat: loc.lat, lon: loc.lon, pts: {} };
+              pts.forEach(function(g, i){ var n = g.length || 1, wet = 0, hv = 0;
+                g.forEach(function(p){ var x = Math.round((p[1] - lo0) / (lo1 - lo0) * (W - 1)), y = Math.round((la1 - p[0]) / (la1 - la0) * (H - 1)), k = (y * W + x) * 4;
+                  if (px[k + 3] < 100) return; var v = dbz(px[k], px[k + 1], px[k + 2]); if (v == null) return; if (v >= 15) wet++; if (v >= 35) hv++; });
+                out.pts[D[i]] = { wet: Math.round(wet / n * 100), heavy: Math.round(hv / n * 100) }; });
+              window._ghRad = out; window._lastGHRenderKey = null;
+            } catch(e){} busy = false; };
+          im.onerror = function(){ busy = false; };
+          im.src = 'https://opengeo.ncep.noaa.gov/geoserver/conus/ows?service=WMS&version=1.1.0&request=GetMap&layers=conus_bref_qcd&styles=&format=image/png&transparent=true&srs=EPSG:4326'
+            + '&bbox=' + [lo0, la0, lo1, la1].map(function(v){ return v.toFixed(3); }).join(',') + '&width=' + W + '&height=' + H + '&_=' + Math.floor(Date.now() / 300000);
+        };
+        /* fresh (20 min) and near the event; rain moves ~30 mph, so it counts fully within an hour of the event and fades to 0.4 at 2.5 h */
+        window._ghRadAt = function(evMs, rise){ var r = window._ghRad, loc = window.LOCATION || {}; if (!r || r.rise !== !!rise || Math.abs(r.lat - loc.lat) > 0.3 || Math.abs(r.lon - loc.lon) > 0.3) return null;
+          var age = Date.now() - r.t, lead = evMs - r.t; if (age > 20 * 60000 || lead < -40 * 60000 || lead > 150 * 60000) return null;
+          return { r: r, w: lead <= 60 * 60000 ? 1 : 1 - 0.6 * (lead - 60 * 60000) / (90 * 60000) }; };
       })();
       /* THE DECK TOWARD THE SUN (2026-12-20): the forecast's light path (37/93/155 mi) and, near the event, the satellite's view of the same
          line, blended by how recent and how close the satellite is. Used by the score's cloud canvas and the panel's "color from" / "lit until" */
