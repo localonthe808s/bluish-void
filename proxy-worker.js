@@ -281,8 +281,13 @@ function ttlFor(host, override) {
   return CACHE_RULES[host] || DEFAULT_TTL;
 }
 
-function withCors(resp, cors, state, age) {
+function withCors(resp, cors, state, age, fresh) {
   const h = new Headers(resp.headers);
+  // HOW LONG A BROWSER MAY KEEP IT (2026-12-22): a copy read back from the edge cache came out marked max-age=14400 -- Cloudflare's zone
+  // browser TTL (4 h) laid over the 300 s it was stored with -- so a returning visitor's browser reused station reports, radar lists and
+  // feeds for hours (the hero's "now" fell back to the model: its reports were past 90 min). Every answer now says what is LEFT of its
+  // freshness here; a stale stand-in (STALE-ERR / STALE-SLOW) is not kept at all.
+  if (fresh != null) h.set('Cache-Control', fresh >= 1 ? `public, max-age=${Math.floor(fresh)}` : 'no-cache');
   for (const k in cors) h.set(k, cors[k]);
   if (state) h.set('X-BV-Cache', state);
   if (age != null) h.set('Age', String(age));
@@ -347,7 +352,7 @@ async function vehicleBox(targetUrl, box, ttl, cors, ctx) {
   // 1) a fresh cut of this box (its age is the RAW copy's, so cutting never stacks a second TTL on the data)
   let cut = null;
   try { cut = await cache.match(boxKey); } catch (e) { cut = null; }
-  if (cut) { const a = ageOf(cut); if (a >= 0 && a < ttl) return withCors(cut, cors, 'HIT', Math.floor(a)); }
+  if (cut) { const a = ageOf(cut); if (a >= 0 && a < ttl) return withCors(cut, cors, 'HIT', Math.floor(a), ttl - a); }
   // 2) the raw feed: the shared cached copy if fresh, else the origin (stored exactly as the plain path stores it)
   let raw = null, rawBuf = null, rawAt = 0, state = 'MISS';
   try { raw = await cache.match(rawKey); } catch (e) { raw = null; }
@@ -360,7 +365,7 @@ async function vehicleBox(targetUrl, box, ttl, cors, ctx) {
       const rh = { 'Content-Type': up.headers.get('Content-Type') || 'application/octet-stream', 'Cache-Control': `public, max-age=${ttl}`,
                    'X-BV-Cached-At': String(rawAt), 'X-BV-Upstream': targetUrl.hostname };
       try { ctx.waitUntil(cache.put(rawKey, new Response(rawBuf, { status: 200, headers: rh }))); } catch (e) { /* best-effort */ }
-    } else if (cut) return withCors(cut, cors, 'STALE-ERR', null);
+    } else if (cut) return withCors(cut, cors, 'STALE-ERR', null, 0);
     else if (raw) { rawAt = Number(raw.headers.get('X-BV-Cached-At') || 0); rawBuf = await raw.arrayBuffer(); state = 'STALE-ERR'; }
     else return json({ error: 'Upstream fetch failed', status: up ? up.status : 0 }, 502, cors);
   }
@@ -368,12 +373,12 @@ async function vehicleBox(targetUrl, box, ttl, cors, ctx) {
   let body;
   try { body = JSON.stringify({ box, v: vbDecode(rawBuf, box) }); }
   catch (e) {
-    if (cut) return withCors(cut, cors, 'STALE-ERR', null);
+    if (cut) return withCors(cut, cors, 'STALE-ERR', null, 0);
     return json({ error: 'Vehicle decode failed', detail: String(e) }, 502, cors);
   }
   const sh = { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}`, 'X-BV-Cached-At': String(rawAt), 'X-BV-Upstream': targetUrl.hostname };
   if (state !== 'STALE-ERR') { try { ctx.waitUntil(cache.put(boxKey, new Response(body, { status: 200, headers: sh }))); } catch (e) { /* best-effort */ } }
-  return withCors(new Response(body, { status: 200, headers: sh }), cors, state, Math.max(0, Math.floor((Date.now() - rawAt) / 1000)));
+  return withCors(new Response(body, { status: 200, headers: sh }), cors, state, Math.max(0, Math.floor((Date.now() - rawAt) / 1000)), ttl - (Date.now() - rawAt) / 1000);
 }
 
 // AIRNOW (2026-10-29): EPA's measured AQI. The key lives in the worker secret AIRNOW_KEY (wrangler secret put AIRNOW_KEY), never in the
@@ -389,19 +394,19 @@ async function airnow(reqUrl, env, cors, ctx) {
   const cache = caches.default;
   let hit = null;
   try { hit = await cache.match(key); } catch (e) { hit = null; }
-  if (hit) { const a = (Date.now() - Number(hit.headers.get('X-BV-Cached-At') || 0)) / 1000; if (a >= 0 && a < ttl) return withCors(hit, cors, 'HIT', Math.floor(a)); }
+  if (hit) { const a = (Date.now() - Number(hit.headers.get('X-BV-Cached-At') || 0)) / 1000; if (a >= 0 && a < ttl) return withCors(hit, cors, 'HIT', Math.floor(a), ttl - a); }
   const path = kind === 'fc' ? 'aq/forecast/current/' : 'aq/observation/current/ziplatlong/';
   const up = `https://www.airnowapi.org/${path}?format=application/json&latitude=${lat}&longitude=${lon}&distance=${kind === 'fc' ? 50 : 25}&API_KEY=${encodeURIComponent(env.AIRNOW_KEY)}`;
   let r = null;
   try { r = await fetch(up, { headers: { 'User-Agent': 'bluishvoid-edge/1.0 (+https://bluishvoid.com)' } }); } catch (e) { r = null; }
   const body = r && r.ok ? await r.text() : null;
   if (!body || body.charAt(0) !== '[') {   // AirNow answers errors as an object; serve the last good copy if there is one
-    if (hit) return withCors(hit, cors, 'STALE-ERR', null);
+    if (hit) return withCors(hit, cors, 'STALE-ERR', null, 0);
     return json({ error: 'AirNow fetch failed', status: r ? r.status : 0 }, 502, cors);
   }
   const h = { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}`, 'X-BV-Cached-At': String(Date.now()), 'X-BV-Upstream': 'www.airnowapi.org' };
   try { ctx.waitUntil(cache.put(key, new Response(body, { status: 200, headers: h }))); } catch (e) { /* best-effort */ }
-  return withCors(new Response(body, { status: 200, headers: h }), cors, hit ? 'REVALIDATED' : 'MISS', 0);
+  return withCors(new Response(body, { status: 200, headers: h }), cors, hit ? 'REVALIDATED' : 'MISS', 0, ttl);
 }
 
 // WORLD ALERTS (2026-11-25, user: "yes for Hero alerts" -- the hero's warnings outside the US). /wxalerts?lat=&lon= answers with the
@@ -484,12 +489,12 @@ async function wxAlerts(reqUrl, cors, ctx) {
   const lat = Math.round(parseFloat(reqUrl.searchParams.get('lat')) * 20) / 20, lon = Math.round(parseFloat(reqUrl.searchParams.get('lon')) * 20) / 20;
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: 'bad lat/lon' }, 400, cors);
   const key = new Request(`https://proxy.bluishvoid.com/__wxalerts/${lat}/${lon}`, { method: 'GET' }), cache = caches.default;
-  try { const hit = await cache.match(key); if (hit) { const a = (Date.now() - Number(hit.headers.get('X-BV-Cached-At') || 0)) / 1000; if (a >= 0 && a < 300) return withCors(hit, cors, 'HIT', Math.floor(a)); } } catch (e) {}
+  try { const hit = await cache.match(key); if (hit) { const a = (Date.now() - Number(hit.headers.get('X-BV-Cached-At') || 0)) / 1000; if (a >= 0 && a < 300) return withCors(hit, cors, 'HIT', Math.floor(a), 300 - a); } } catch (e) {}
   const [ma, ec] = await Promise.all([maAlerts(lat, lon, ctx).catch(() => []), ecccAlerts(lat, lon, ctx).catch(() => [])]);
   const body = JSON.stringify({ type: 'FeatureCollection', features: ma.concat(ec) });
   const h = { 'Content-Type': 'application/geo+json', 'Cache-Control': 'public, max-age=300', 'X-BV-Cached-At': String(Date.now()) };
   try { ctx.waitUntil(cache.put(key, new Response(body, { status: 200, headers: h }))); } catch (e) {}
-  return withCors(new Response(body, { status: 200, headers: h }), cors, 'MISS', 0);
+  return withCors(new Response(body, { status: 200, headers: h }), cors, 'MISS', 0, 300);
 }
 
 export default {
@@ -549,7 +554,7 @@ export default {
     try { cached = await cache.match(cacheKey); } catch (e) { cached = null; }
     if (cached) {
       const age = (Date.now() - Number(cached.headers.get('X-BV-Cached-At') || 0)) / 1000;
-      if (age >= 0 && age < ttl) return withCors(cached, cors, 'HIT', Math.floor(age));
+      if (age >= 0 && age < ttl) return withCors(cached, cors, 'HIT', Math.floor(age), ttl - age);
     }
 
     // 2) Miss or stale → revalidate from origin
@@ -572,20 +577,20 @@ export default {
             'Cache-Control': `public, max-age=${Math.max(ttl, KEEP_STALE_S)}`,
             'X-BV-Cached-At': String(Date.now()), 'X-BV-Upstream': targetUrl.hostname } }));
         }).catch(() => {}));
-        return withCors(cached, cors, 'STALE-SLOW', null);
+        return withCors(cached, cors, 'STALE-SLOW', null, 0);
       }
     }
     let upstream;
     try {
       upstream = await originP;
     } catch (e) {
-      if (cached) return withCors(cached, cors, 'STALE-ERR', null);
+      if (cached) return withCors(cached, cors, 'STALE-ERR', null, 0);
       return json({ error: 'Upstream fetch failed', detail: String(e) }, 502, cors);
     }
 
     if (!upstream.ok) {
       // serve stale rather than propagate a flaky 5xx, if we have anything
-      if (cached) return withCors(cached, cors, 'STALE-ERR', null);
+      if (cached) return withCors(cached, cors, 'STALE-ERR', null, 0);
       const errBody = await upstream.arrayBuffer();
       return new Response(errBody, {
         status: upstream.status,
@@ -599,7 +604,7 @@ export default {
       // if the upstream changes its format the shape throws: serve stale if we have it, else say so
       try { body = new TextEncoder().encode(shape(new TextDecoder().decode(body))).buffer; shaped = true; }
       catch (e) {
-        if (cached) return withCors(cached, cors, 'STALE-ERR', null);
+        if (cached) return withCors(cached, cors, 'STALE-ERR', null, 0);
         return json({ error: 'Shape failed', shape: shapeName, detail: String(e) }, 502, cors);
       }
     }
@@ -614,6 +619,6 @@ export default {
     try { ctx.waitUntil(cache.put(cacheKey, new Response(body, { status: 200, headers: storeHeaders }))); }
     catch (e) { /* caching is best-effort */ }
 
-    return withCors(new Response(body, { status: 200, headers: storeHeaders }), cors, cached ? 'REVALIDATED' : 'MISS', 0);
+    return withCors(new Response(body, { status: 200, headers: storeHeaders }), cors, cached ? 'REVALIDATED' : 'MISS', 0, ttl);
   }
 };
