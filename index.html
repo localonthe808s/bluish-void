@@ -12596,26 +12596,46 @@ const SHAPES = {
   deck:    [[50,56,48,8],[18,58,18,6],[82,58,18,6],[34,51,18,7],[66,52,17,7],[50,49,15,6],[8,57,11,5],[92,57,11,5]],
 };
 let CLOUD_SHAPE = 'widelow';
-function cloud(ox,oy,s,variant,seed,shapeName){
-  const fx=uid();
-  const lc = /^#/.test(variant||'') ? variant : variant==='dark' ? '#c4cdda' : variant==='grey' ? '#e8eef5' : '#ffffff';   // lighting-colour tints the mass; a hex lights it that colour (the hourly strip's rain decks, from the data -- 2026-12-17)
-  const ell = (SHAPES[shapeName||CLOUD_SHAPE]||SHAPES.classic).map(([cx,cy,rx,ry])=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`).join('');
-  // positioning lives on an OUTER wrapper (attribute transform); the bob animation
-  // lives on an INNER group — a CSS `transform` replaces any inline transform
-  // ATTRIBUTE on the same element, so mixing them there would strip the position.
-  return `<g transform="translate(${ox},${oy}) scale(${s})">
-    <defs>
-      <filter id="${fx}" x="-45%" y="-55%" width="190%" height="215%" color-interpolation-filters="sRGB">
+/* ONE FILTER PER LOOK (2026-12-21, first-visit memory): every cloud carried its own copy of this filter -- 25 hours of the strip, the week, the heroes:
+   hundreds of identical turbulence/lighting filters (~8 elements each). The filter depends only on the seed and the light colour, and its region and
+   noise are in the cloud's own space, so clouds of one look now share a single copy in #bv-cloud-fx and draw the same pixels. A drawing turned into an
+   image (data: URL) cannot reach the page's filters: _bvFxInline copies the ones it uses into it first. */
+const _cfFilter = (id, seed, lc) => `<filter id="${id}" x="-45%" y="-55%" width="190%" height="215%" color-interpolation-filters="sRGB">
         <feGaussianBlur in="SourceAlpha" stdDeviation="3.4" result="blob"/>
-        <feTurbulence type="fractalNoise" baseFrequency="0.03 0.043" numOctaves="4" seed="${seed||8}" result="nz"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.03 0.043" numOctaves="4" seed="${seed}" result="nz"/>
         <feDisplacementMap in="blob" in2="nz" scale="19" xChannelSelector="R" yChannelSelector="G" result="shape"/>
         <feDiffuseLighting in="nz" surfaceScale="3.2" diffuseConstant="1.15" lighting-color="${lc}" result="lit">
           <feDistantLight azimuth="235" elevation="60"/>
         </feDiffuseLighting>
         <feComposite in="lit" in2="shape" operator="in" result="cloud"/>
         <feGaussianBlur in="cloud" stdDeviation="0.4"/>
-      </filter>
-    </defs>
+      </filter>`;
+function _cfShared(seed, lc){
+  if (!document.body) return null;
+  const id = 'bvcf-' + String(seed).replace(/[^\w]/g, '_') + '-' + lc.replace(/[^\w]/g, '');
+  if (document.getElementById(id)) return id;
+  let host = document.getElementById('bv-cloud-fx');
+  if (!host){ host = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); host.id = 'bv-cloud-fx'; host.setAttribute('width', '0'); host.setAttribute('height', '0'); host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none'; host.innerHTML = '<defs></defs>'; document.body.appendChild(host); }
+  host.firstChild.insertAdjacentHTML('beforeend', _cfFilter(id, seed, lc));
+  return id;
+}
+window._bvFxInline = function(svg){ try {
+  const ids = {}; svg.querySelectorAll('[filter^="url(#bvcf-"]').forEach(function(e){ const m = /#(bvcf-[^)"']+)/.exec(e.getAttribute('filter')); if (m) ids[m[1]] = 1; });
+  const keys = Object.keys(ids); if (!keys.length) return svg;
+  const d = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  keys.forEach(function(id){ const f = document.getElementById(id); if (f) d.appendChild(f.cloneNode(true)); });
+  svg.insertBefore(d, svg.firstChild);
+} catch(e){} return svg; };
+function cloud(ox,oy,s,variant,seed,shapeName){
+  const lc = /^#/.test(variant||'') ? variant : variant==='dark' ? '#c4cdda' : variant==='grey' ? '#e8eef5' : '#ffffff';   // lighting-colour tints the mass; a hex lights it that colour (the hourly strip's rain decks, from the data -- 2026-12-17)
+  const ell = (SHAPES[shapeName||CLOUD_SHAPE]||SHAPES.classic).map(([cx,cy,rx,ry])=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`).join('');
+  // positioning lives on an OUTER wrapper (attribute transform); the bob animation
+  // lives on an INNER group — a CSS `transform` replaces any inline transform
+  // ATTRIBUTE on the same element, so mixing them there would strip the position.
+  const shared = _cfShared(seed||8, lc), fx = shared || uid();
+  return `<g transform="translate(${ox},${oy}) scale(${s})">
+    ${shared ? '' : '<defs>' + _cfFilter(fx, seed||8, lc) + '</defs>'}
     <g class="an-cloud"><g filter="url(#${fx})">${ell}</g></g>
   </g>`;
 }
@@ -42804,7 +42824,7 @@ function dayRangeAround(d, days){
                     var r=n.getBoundingClientRect(), dx=r.left-hw0.getBoundingClientRect().left, dy=r.top-ref;
                     if(n.tagName.toLowerCase()==='canvas'){ try{ var cb=lastStop(n); if(cb){ g.fillStyle=cb; g.fillRect(dx,dy,r.width,r.height); }   /* a canvas's CSS background is not in its pixels: overcast's sky is one (user 2026-11-05: "why isnt this line blended on mobile") */
                       g.drawImage(n,dx,dy,r.width,r.height); }catch(err){} res(); return; }
-                    try{ var xml=new XMLSerializer().serializeToString(n); if(!/xmlns=/.test(xml)) xml=xml.replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"');
+                    try{ var xml=new XMLSerializer().serializeToString(window._bvFxInline ? window._bvFxInline(n.cloneNode(true)) : n); if(!/xmlns=/.test(xml)) xml=xml.replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"');
                       var im=new Image(); im.onload=function(){ try{ g.drawImage(im,dx,dy,r.width,r.height); }catch(err){} res(); }; im.onerror=function(){ res(); };
                       im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml); }catch(err){ res(); } }); });
                 });
@@ -129586,6 +129606,7 @@ function bandTags(g, y0){ var W = g.W, placed = [], out = [], od = overDrain(g),
     var vb = (sv.getAttribute('viewBox') || '0 0 100 100').split(/\s+/).map(Number), W0 = parseFloat(sv.getAttribute('width')), H0 = parseFloat(sv.getAttribute('height')), top0 = parseFloat(sv.style.top) || 0, PX = 40, PY = 70;
     var k = W0 / vb[2], ky = H0 / vb[3]; sv.setAttribute('viewBox', (vb[0] - PX) + ' ' + (vb[1] - PY) + ' ' + (vb[2] + 2 * PX) + ' ' + (vb[3] + 2 * PY)); sv.setAttribute('width', (W0 + 2 * PX * k).toFixed(1)); sv.setAttribute('height', (H0 + 2 * PY * ky).toFixed(1)); sv.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); sv.removeAttribute('style'); sv.removeAttribute('class');
     var im = new Image(); im.className = 'bv-clouds'; im.alt = ''; im.decoding = 'async'; im.style.cssText = 'position:absolute;left:' + (-PX * k).toFixed(1) + 'px;top:' + (top0 - PY * ky).toFixed(1) + 'px;width:' + (W0 + 2 * PX * k).toFixed(1) + 'px;height:' + (H0 + 2 * PY * ky).toFixed(1) + 'px;pointer-events:none';
+    if (window._bvFxInline) window._bvFxInline(sv);
     im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(sv)); return im; }
   function tzOffsetH(tz, y, m, d){ try { var dt = new Date(Date.UTC(y, m - 1, d, 12)), p = {}; new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(dt).forEach(function(q){ p[q.type] = q.value; });
     return (Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute) - dt.getTime()) / 36e5; } catch(e){ return -new Date().getTimezoneOffset() / 60; } }
