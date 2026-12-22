@@ -21,6 +21,11 @@
 //
 // Deploy:  wrangler deploy        (route: proxy.bluishvoid.com/*  — keep existing)
 
+// the forecast hosts whose last good answer is kept, and served when the origin is slow (see step 2 of the proxy path)
+const KEEP_STALE = new Set(['api.open-meteo.com']);
+const KEEP_STALE_S = 3 * 3600;   // how long the last good copy is kept
+const SLOW_MS = 2500;             // how long a stale copy waits for the origin before going out
+
 const ALLOWED_ORIGINS = [
   'https://bluishvoid.com',
   'https://www.bluishvoid.com',
@@ -548,11 +553,31 @@ export default {
     }
 
     // 2) Miss or stale → revalidate from origin
+    // A SLOW FORECAST GETS THE LAST GOOD COPY (2026-12-21, user: "do 1"): Open-Meteo took 12-20 s for the site's full forecast one evening and a
+    // first visitor waited on it through every fallback. For the hosts in KEEP_STALE the last good answer is kept for KEEP_STALE_S (fresh still
+    // means ttl); when a copy is past ttl and the origin has not answered in SLOW_MS, the old copy goes out at once (X-BV-Cache: STALE-SLOW)
+    // and the origin's answer, whenever it lands, refreshes the cache in the background.
+    const keepStale = KEEP_STALE.has(targetUrl.hostname);
+    const originP = fetch(targetUrl.toString(), {
+      headers: { 'User-Agent': 'bluishvoid-edge/1.0 (+https://bluishvoid.com)' }
+    });
+    if (keepStale && cached) {
+      const slow = await Promise.race([originP.then(() => false, () => false), new Promise((r) => setTimeout(() => r(true), SLOW_MS))]);
+      if (slow) {
+        ctx.waitUntil(originP.then(async (up) => {
+          if (!up.ok) return;
+          const b = await up.arrayBuffer();
+          await cache.put(cacheKey, new Response(b, { status: 200, headers: {
+            'Content-Type': up.headers.get('Content-Type') || 'application/json',
+            'Cache-Control': `public, max-age=${Math.max(ttl, KEEP_STALE_S)}`,
+            'X-BV-Cached-At': String(Date.now()), 'X-BV-Upstream': targetUrl.hostname } }));
+        }).catch(() => {}));
+        return withCors(cached, cors, 'STALE-SLOW', null);
+      }
+    }
     let upstream;
     try {
-      upstream = await fetch(targetUrl.toString(), {
-        headers: { 'User-Agent': 'bluishvoid-edge/1.0 (+https://bluishvoid.com)' }
-      });
+      upstream = await originP;
     } catch (e) {
       if (cached) return withCors(cached, cors, 'STALE-ERR', null);
       return json({ error: 'Upstream fetch failed', detail: String(e) }, 502, cors);
@@ -580,7 +605,7 @@ export default {
     }
     const storeHeaders = {
       'Content-Type': shaped ? 'application/json' : (upstream.headers.get('Content-Type') || 'application/octet-stream'),
-      'Cache-Control': `public, max-age=${ttl}`,
+      'Cache-Control': `public, max-age=${keepStale ? Math.max(ttl, KEEP_STALE_S) : ttl}`,   // (kept longer for KEEP_STALE hosts; fresh is still ttl, from X-BV-Cached-At)
       'X-BV-Cached-At': String(Date.now()),
       'X-BV-Upstream': targetUrl.hostname
     };
