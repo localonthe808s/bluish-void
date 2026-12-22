@@ -808,7 +808,10 @@ function moonSync(){ var e = moonEl(); MOON.el = e; MOON.on = false;
       im.onload = function(){ if (MOON.loading !== src) return; try { var t = MOON.tex || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         MOON.tex = t; MOON.src = src; } catch(err){ MOON.off = true; } MOON.loading = ''; };
-      im.onerror = function(){ if (MOON.loading === src) MOON.loading = ''; MOON.src = ''; MOON.bad = src; MOON.badAt = performance.now(); };   /* a photo that fails was asked for again on every frame (60 requests a second) */ im.src = src; }
+      im.onerror = function(){ if (MOON.loading === src) MOON.loading = ''; MOON.src = ''; MOON.bad = src; MOON.badAt = performance.now(); };   /* a photo that fails was asked for again on every frame (60 requests a second) */
+      /* its own address for this CORS copy (2026-12-21, first-visit load): the CDN answers with Vary: Origin, so this request and the page's plain <img>s
+         evicted each other's cached copy and the 107 KB photo was downloaded again and again (three to five times a visit) */
+      im.src = /^https?:/.test(src) ? src + (src.indexOf('?') < 0 ? '?' : '&') + 'gl=1' : src; }
   }   /* loaded even on a clear night: a switch to a cloudy sky then has the photo ready (waiting for it showed the page's moon) */
   if (window._bvMoonInSky !== true){ MOON.on = false; moonShow(true); moonWait(false); return; }   /* (the page's moon stays IN FRONT of the clouds -- user 2026-12-18 "bring the moon back to front and keep the clouds behind it"; set window._bvMoonInSky = true to hand it to the sky again) */
   if (!e || !S.sc || S.sc.hold || !e.isConnected){ moonShow(true); moonWait(false); return; }
