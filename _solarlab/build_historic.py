@@ -296,6 +296,36 @@ SETS['pioneer_film'] = [
      {'cap': 'JUPITER UP CLOSE', 'yr': '1973\u20131974', 'target': 'Jupiter', 'poster': 15}),
 ]
 
+# SKYLAB (user 2026-12-23: "make a tab for skylab"): the station, the Sun through its telescopes, and Earth below; no crew, no launch.
+# Photos from NASA's image library; clips from NASA Johnson's uploads of its own 1970s films (the Periscope copy was rejected: burned-in timecodes)
+IA_SH = 'NASA film Skylab: A Scientific Harvest \u00b7 public domain'
+IA_S1 = 'NASA film Skylab: Space Station I \u00b7 public domain'
+SH = 'iavideo:JSC627_Skylab_The_2nd_Manned_Mission_A_Scientific_Harvest.wmv|Jsc-627_skylabThe2ndMannedMissionAScientificHarvest.mp4|'
+S1 = 'iavideo:Skylab-SpaceStationI|Jsc651Skylab_spaceStationI.mp4|'
+SETS['skylab'] = [
+    ('url:https://images-assets.nasa.gov/image/sl3-114-1660/sl3-114-1660~large.jpg|https://images.nasa.gov/details/sl3-114-1660', 'The station as the second crew flew around it before docking, one workshop wing torn away at launch', '1973-07-28', 'Skylab 3 command module camera', 'NASA', {'target': 'Skylab'}),
+    ('url:https://images-assets.nasa.gov/image/9606705/9606705~large.jpg|https://images.nasa.gov/details/9606705', 'A prominence surging off the Sun in ultraviolet, the kind of eruption that set off a coronal transient', '1973-08', 'Skylab ultraviolet spectroheliograph', 'NASA', {'target': 'Sun'}),
+    ('url:https://images-assets.nasa.gov/image/S74-23458/S74-23458~large.jpg|https://images.nasa.gov/details/S74-23458', 'One of the greatest flares ever recorded, arcing 365,000 miles over the Sun', '1973-12-19', 'Skylab extreme ultraviolet spectroheliograph', 'NASA', {'target': 'Sun'}),
+    ('url:https://images-assets.nasa.gov/image/s74-15697/s74-15697~large.jpg|https://images.nasa.gov/details/s74-15697', 'The corona, made by blocking the Sun inside the telescope, a prominence on its edge', '1974-01-17', 'Skylab white light coronagraph (S052)', 'NASA', {'target': 'Sun'}),
+    ('url:https://images-assets.nasa.gov/image/sl4-136-3388/sl4-136-3388~large.jpg|https://images.nasa.gov/details/sl4-136-3388', 'A low-pressure storm over the South Pacific', '1973-12-02', 'Hand-held Hasselblad, Skylab 4', 'NASA', {'target': 'Earth'}),
+    ('url:https://images-assets.nasa.gov/image/sl4-138-3820/sl4-138-3820~large.jpg|https://images.nasa.gov/details/sl4-138-3820', 'Chains of star dunes in eastern Algeria, lit by a low sun', '1973-12-31', 'Hand-held Hasselblad, Skylab 4', 'NASA', {'target': 'Earth'}),
+]
+SETS['skylab_film'] = [
+    (SH + '104|134', 'Skylab over the clouds, filmed from the arriving crew\u2019s ship', '1973', 'NASA film', IA_SH,
+     {'cap': 'THE STATION OVER EARTH', 'yr': '1973', 'target': 'Skylab', 'poster': 12}),
+    (SH + '1100|1134', 'The corona as the coronagraph saw it, the Sun hidden behind a disk', '1973', 'NASA film', IA_SH,
+     {'cap': 'THE SUN\u2019S CORONA', 'yr': '1973', 'target': 'Sun', 'poster': 14}),
+    (S1 + '791|811', 'A prominence lifting off the Sun\u2019s edge', '1973', 'NASA film', IA_S1,
+     {'cap': 'A PROMINENCE LIFTS OFF', 'yr': '1973', 'target': 'Sun', 'poster': 8}),
+    (S1 + '884|898', 'Comet Kohoutek, filmed from orbit', '1973', 'NASA film', IA_S1,
+     {'cap': 'COMET KOHOUTEK', 'yr': '1973', 'target': 'Comet Kohoutek', 'poster': 7}),
+    (S1 + '1611|1625', 'Loops of hot gas over the Sun, then the same in false color', '1973\u20131974', 'NASA film', IA_S1,
+     {'cap': 'LOOPS ABOVE THE SUN', 'yr': '1973\u20131974', 'target': 'Sun', 'poster': 6}),
+    (SH + '1851|1876', 'Storms, an eye, and coastlines from 270 miles up', '1973', 'NASA film', IA_SH,
+     {'cap': 'EARTH BELOW', 'yr': '1973', 'target': 'Earth', 'poster': 10}),
+]
+HEROES['skylab'] = 'View of Skylab space station cluster in Earth orbit from CSM (sl4-143-4707).jpg'
+
 
 def publish(path):
     """PHOTOS LIVE ON R2 (user 2026-10-23: "move the other archive photos to cloudflare too"): the picture goes up as
