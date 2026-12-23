@@ -249,7 +249,52 @@ SETS['lageos_ground'] = [
 ]
 HEROES = {'planck': 'Model of the Planck Satellite.jpg', 'herschel': 'Model of the Herschel space telescope.jpg', 'smart1': 'SMART-1 is packed as it will be for launch ESA228534.jpg', 'rosetta': 'Rosetta Electrical Qualification Model at ESOC.jpg', 'huygens': 'Huygens Titan Lander (5951413737).jpg', 'mir': 'Mir STS-89.jpg', 'luna': 'Luna-9 (Memorial Museum of Astronautics).JPG', 'venera': 'Cut-away model of a Soviet Venera 12 lander.jpg', 'lageos': 'Laser Geodynamics Satellite I (5278072466).jpg', 'tiros1': 'TIROS-1 satellite.png', 'erts1': 'Landsat-1.jpg', 'tiros9': 'TIROS IX Spac0021-repair.jpg', 'seasat': 'Seasat in orbit.jpg',
           'explorer6': 'Explorer 6 paddles up.jpg', 'ats1': 'Applications Technology Satellite 1 (ATS 1).jpg', 'ats3': 'Applications Technology Satellite 3 (ATS 3).png',
-          'lo1': 'Lunar Orbiter.jpg', 'goes': 'SMS 1 satellite.jpg', 'nimbus7': 'Nimbus rendering.jpg', 'corona': 'Kh-4b corona.jpg'}
+          'lo1': 'Lunar Orbiter.jpg', 'goes': 'SMS 1 satellite.jpg', 'nimbus7': 'Nimbus rendering.jpg', 'corona': 'Kh-4b corona.jpg',
+          'pioneer': 'Pioneer 10 Construction.jpg'}   # a photograph of the real craft, not a painting (user 2026-12-23)
+
+# FILMS FROM THE INTERNET ARCHIVE (user 2026-12-23: "a few of these are for voyager, lets add those to the voyager tab first", then Pioneer's
+# own tab): an 'iavideo:<identifier>|<file>|<from s>|<to s>' row is cut from that archive.org file, NASA's own uploads (public domain).
+# The optional last item holds the tile's short caption and year (GREATEST HITS' look), its target, and where the poster frame sits.
+IA_V = 'NASA/JPL film Voyagers \u00b7 public domain'
+IA_J = 'NASA Journey Through the Solar System \u00b7 public domain'
+IA_P = 'NASA film Jupiter Odyssey \u00b7 public domain'
+SETS['voyager_film'] = [
+    ('iavideo:voyagers|voyagers.mp4|239|280', 'Building the Voyagers at JPL: the clean room and the cameras', '1977', 'JPL film', IA_V,
+     {'cap': 'BUILDING THE VOYAGERS', 'yr': '1977', 'target': 'Voyager', 'poster': 31}),
+    ('iavideo:voyagers|voyagers.mp4|310|348', 'Closing in on Jupiter, with Io and Europa crossing its face', '1979', 'Voyager 1 cameras', IA_V,
+     {'cap': 'CLOSING IN ON JUPITER', 'yr': '1979', 'target': 'Jupiter', 'poster': 12}),
+    ('iavideo:voyagers|voyagers.mp4|360|417', 'Jupiter\u2019s four big moons: Europa, Io, Ganymede, Callisto', '1979', 'Voyager 1 and 2 cameras', IA_V,
+     {'cap': 'JUPITER\u2019S FOUR BIG MOONS', 'yr': '1979', 'target': 'Jupiter', 'poster': 20}),
+    ('iavideo:voyagers|voyagers.mp4|1215|1274', 'Jupiter\u2019s clouds and the Great Red Spot, then the same storm in false color', '1979', 'Voyager 1 cameras', IA_V,
+     {'cap': 'THE GREAT RED SPOT', 'yr': '1979', 'target': 'Jupiter', 'poster': 26}),
+    ('iavideo:Voyager2-SaturnEncounterjourneyThroughTheSolarSystem-Episode12|Voyager2-SaturnEncounterjourneyThroughTheSolarSystem-Episode12.mp4|347|370',
+     'Voyager 2\u2019s raw movie of the dark spokes riding Saturn\u2019s rings', '1981-08', 'Voyager 2 cameras', IA_J,
+     {'cap': 'SATURN\u2019S RING SPOKES', 'yr': '1981', 'target': 'Saturn', 'poster': 10}),
+    ('iavideo:voyagers|voyagers.mp4|944|1002', 'Saturn\u2019s icy moons, one by one', '1980-1981', 'Voyager 1 and 2 cameras', IA_V,
+     {'cap': 'SATURN\u2019S ICY MOONS', 'yr': '1980\u20131981', 'target': 'Saturn', 'poster': 24}),
+]
+# PIONEER 10 AND 11 (user 2026-12-23: "pioneer should have an THE ARCHIVE tab"): real pictures only, what they saw and the craft itself
+# (user 2026-12-23 on the NASA Ames paintings: "these 3 are fake, no fan art")
+SETS['pioneer'] = [
+    ('Pioneer10 Image a51.jpg', 'Jupiter, with the shadow of its moon Io', '1973-12', 'Pioneer 10 imaging photopolarimeter', 'NASA Ames', {'target': 'Jupiter'}),
+    ('Pioneer 10 Jupiter 1974 GPN-2000-001698.jpg', 'Jupiter and the Great Red Spot, with the data strip as it was printed', '1973-12-01', 'Pioneer 10 imaging photopolarimeter', 'NASA Ames / University of Arizona', {'target': 'Jupiter'}),
+    ('Ganymede as seen by Pioneer 10 (ARC-1973-AC73-9279).jpg', 'Ganymede, the first close look at a moon of Jupiter', '1973-12', 'Pioneer 10 imaging photopolarimeter', 'NASA Ames', {'target': 'Ganymede'}),
+    ('Saturn and Titan from Pioneer 11 - GPN-2002-000060.jpg', 'Saturn and its moon Titan, the first spacecraft view', '1979-08-26', 'Pioneer 11 imaging photopolarimeter', 'NASA Ames', {'target': 'Saturn'}),
+    ('PIONEER 10 SPACECRAFT FINAL ASSEMBLY AT TRW (TRW SYSTEMS GROUP, REDONDO BEACH, CALIFORNIA DESIGNED AND FABRICATED THE PIONEER SPACECRAFT) (ARC-1973-AC73-9019).jpg', 'Final assembly at TRW, Redondo Beach', '1971-1972', 'NASA Ames photograph', 'NASA Ames', {'target': 'Pioneer 10'}),
+    ('PIONEER F (PIONEER-10) SPACECRAFT AT CAPE KENNEDY BEING READIED FOR MISSION (SHOWS THE POSITION OF THE PIONEER INTERSTALLER PLAQUE) (ARC-1972-AC72-2135).jpg', 'Readied at Cape Kennedy, the plaque on its frame', '1972', 'NASA Ames photograph', 'NASA Ames', {'target': 'Pioneer 10'}),
+]
+SETS['pioneer_film'] = [
+    ('iavideo:JupiterOdyssey|Cmp-243_jupiterOdyssey_ep9.mp4|394|408', 'Pioneer 10 in the clean room before launch', '1972', 'NASA film', IA_P,
+     {'cap': 'THE CRAFT BEFORE LAUNCH', 'yr': '1972', 'target': 'Pioneer 10', 'poster': 6}),
+    ('iavideo:JupiterOdyssey|Cmp-243_jupiterOdyssey_ep9.mp4|556|598', 'Pioneer 10 leaves Cape Kennedy on an Atlas-Centaur, Mar 2, 1972', '1972', 'NASA film', IA_P,
+     {'cap': 'THE NIGHT LAUNCH', 'yr': '1972', 'target': 'Pioneer 10', 'poster': 14}),
+    ('iavideo:JupiterOdyssey|Cmp-243_jupiterOdyssey_ep9.mp4|1086|1113', 'A Pioneer 10 picture coming in at Ames, then the frame with the Great Red Spot and a moon\u2019s shadow', '1973', 'NASA film', IA_P,
+     {'cap': 'JUPITER ON THE MONITOR', 'yr': '1973', 'target': 'Jupiter', 'poster': 16}),
+    ('iavideo:JupiterOdyssey|Cmp-243_jupiterOdyssey_ep9.mp4|1426|1453', 'Jupiter as the raw scans came in, before processing', '1973', 'NASA film', IA_P,
+     {'cap': 'THE RAW FRAMES', 'yr': '1973', 'target': 'Jupiter', 'poster': 10}),
+    ('iavideo:JupiterOdyssey|Cmp-243_jupiterOdyssey_ep9.mp4|1529|1552', 'Pioneer\u2019s close pictures of Jupiter\u2019s bands', '1973\u20131974', 'NASA film', IA_P,
+     {'cap': 'JUPITER UP CLOSE', 'yr': '1973\u20131974', 'target': 'Jupiter', 'poster': 15}),
+]
 
 
 def publish(path):
@@ -299,7 +344,16 @@ def save(raw, path, side):
 
 def main():
     man = json.loads((OUT / 'probes.json').read_text())
-    names = [t.split('|')[0][6:] if t.startswith('video:') else t for s in SETS.values() for t, *_ in s if not t.startswith('url:')] + list(HEROES.values())
+    import sys
+    dry = '--dry' in sys.argv   # print what a run would bake, and touch nothing: no download, no upload, no manifest write
+    if dry:
+        for key, rows in SETS.items():
+            have = man['sets'].get(key) or []
+            print(key, 'kept' if len(have) == len(rows) and all(uploaded(e) for e in have) else 'WOULD BAKE (%d rows, %d in manifest)' % (len(rows), len(have)))
+        for key in HEROES:
+            if not (HERE / 'sprites' / (key + '.webp')).exists(): print('hero', key, 'WOULD BAKE')
+        return
+    names = [t.split('|')[0][6:] if t.startswith('video:') else t for s in SETS.values() for t, *_ in s if not t.startswith(('url:', 'iavideo:'))] + list(HEROES.values())
     I = {}
     for k in range(0, len(names), 10): I.update(info(names[k:k + 10]))
     for key, rows in SETS.items():
@@ -307,7 +361,29 @@ def main():
         if len(have) == len(rows) and all(uploaded(e) for e in have):
             print(key, 'kept'); continue                              # already baked: Commons rate-limits quick bursts
         entries = []
-        for n, (t, title, date, inst, credit) in enumerate(rows, 1):
+        for n, (t, title, date, inst, credit, *more) in enumerate(rows, 1):
+            ex = more[0] if more else {}
+            if t.startswith('iavideo:'):
+                # A CLIP FROM AN INTERNET ARCHIVE FILM: the file comes down once per set and is cut like the newsreels below
+                import subprocess
+                ident, name, a, b = t[8:].split('|')
+                src = OUT / ('_' + key + '_' + ident + '.mp4')
+                if not src.exists(): src.write_bytes(fetch('https://archive.org/download/' + ident + '/' + urllib.parse.quote(name)))
+                f = '%s_%02d.mp4' % (key, n); poster = '%s_%02d.webp' % (key, n)
+                subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', a, '-to', b, '-i', str(src), '-an', '-vf', 'scale=640:-2', '-c:v', 'libx264', '-crf', '26',
+                                '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(OUT / f)], check=True)
+                png = OUT / ('_' + key + '.png')
+                subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(ex.get('poster', min(22, (float(b) - float(a)) / 2))), '-i', str(OUT / f), '-frames:v', '1', str(png)], check=True)
+                save(png.read_bytes(), OUT / poster, 900); png.unlink(); poster = publish(OUT / poster)
+                VER = 'v1'
+                subprocess.run(['rclone', 'copyto', str(OUT / f), 'r2:bluishvoid-bg/archive/%s-%s.mp4' % (f[:-4], VER), '--s3-no-check-bucket',
+                                '--header-upload', 'Cache-Control: public, max-age=31536000, immutable', '--header-upload', 'Content-Type: video/mp4'], check=True)
+                (OUT / f).unlink(); f = 'https://cdn.bluishvoid.com/archive/%s-%s.mp4' % (f[:-4], VER)
+                e = {'file': poster, 'video': f, 'title': title, 'date': date, 'target': ex.get('target', 'Earth'), 'instrument': inst,
+                     'credit': credit, 'source_url': 'https://archive.org/details/' + ident}
+                for k2 in ('cap', 'yr'):
+                    if k2 in ex: e[k2] = ex[k2]
+                entries.append(e); print(key, f, title); continue
             if t.startswith('video:'):
                 # A NEWSREEL CLIP: the satellite's part only, silent H.264 (the panel's videos autoplay muted, with no controls)
                 import subprocess
@@ -335,9 +411,10 @@ def main():
                 print(key, f, title); continue
             url, page = t[4:].split('|') if t.startswith('url:') else I[t]; f = '%s_%02d.webp' % (key, n)
             save(fetch(url), OUT / f, 900); time.sleep(3); f = publish(OUT / f)
-            entries.append({'file': f, 'title': title, 'date': date, 'target': 'Earth', 'instrument': inst,
+            entries.append({'file': f, 'title': title, 'date': date, 'target': ex.get('target', 'Earth'), 'instrument': inst,
                             'credit': credit if '\u00b7' in credit else credit + ' · public domain', 'source_url': page})   # a credit naming its own licence keeps it
             print(key, f, title)
+        for tmp in OUT.glob('_' + key + '_*.mp4'): tmp.unlink()
         man['sets'][key] = entries
     for key, t in HEROES.items():
         if (HERE / 'sprites' / (key + '.webp')).exists(): continue
