@@ -250,7 +250,7 @@ SETS['lageos_ground'] = [
 HEROES = {'planck': 'Model of the Planck Satellite.jpg', 'herschel': 'Model of the Herschel space telescope.jpg', 'smart1': 'SMART-1 is packed as it will be for launch ESA228534.jpg', 'rosetta': 'Rosetta Electrical Qualification Model at ESOC.jpg', 'huygens': 'Huygens Titan Lander (5951413737).jpg', 'mir': 'Mir STS-89.jpg', 'luna': 'Luna-9 (Memorial Museum of Astronautics).JPG', 'venera': 'Cut-away model of a Soviet Venera 12 lander.jpg', 'lageos': 'Laser Geodynamics Satellite I (5278072466).jpg', 'tiros1': 'TIROS-1 satellite.png', 'erts1': 'Landsat-1.jpg', 'tiros9': 'TIROS IX Spac0021-repair.jpg', 'seasat': 'Seasat in orbit.jpg',
           'explorer6': 'Explorer 6 paddles up.jpg', 'ats1': 'Applications Technology Satellite 1 (ATS 1).jpg', 'ats3': 'Applications Technology Satellite 3 (ATS 3).png',
           'lo1': 'Lunar Orbiter.jpg', 'goes': 'SMS 1 satellite.jpg', 'nimbus7': 'Nimbus rendering.jpg', 'corona': 'Kh-4b corona.jpg',
-          'pioneer': 'Pioneer 10 Construction.jpg'}   # a photograph of the real craft, not a painting (user 2026-12-23)
+          'pioneer': 'Pioneer 11 prior to launch.jpg'}   # a photograph of the real craft, not a painting (user 2026-12-23)
 
 # FILMS FROM THE INTERNET ARCHIVE (user 2026-12-23: "a few of these are for voyager, lets add those to the voyager tab first", then Pioneer's
 # own tab): an 'iavideo:<identifier>|<file>|<from s>|<to s>' row is cut from that archive.org file, NASA's own uploads (public domain).
