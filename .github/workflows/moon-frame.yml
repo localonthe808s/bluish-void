@@ -46,10 +46,16 @@ jobs:
           URL=$(python3 frame.py)
           echo "Fetching $URL"
           # -k: NASA's cert is often expired; we validate the payload instead. -L: since 2026-12 NASA redirects SVS frames to assets.science.nasa.gov
-          curl -fsSkL --retry 3 --retry-delay 5 -o moon.jpg "$URL"
-          # sanity-check it's a real JPEG of plausible size before publishing
-          file moon.jpg | grep -q 'JPEG'
-          test "$(stat -c%s moon.jpg)" -gt 10000
+          # A NASA OUTAGE IS A WARNING, NOT A FAILED RUN (2026-12-23; the rule every other bake follows): 3 tries, 2 min apart, each
+          # checked as a real JPEG of plausible size; if NASA is still down the last good moon stays up and the run ends green.
+          # Freshness watch (_ops/freshness.py: moon/current.jpg, restart at 6 h, alarm at 24 h) is the one alarm if it lasts.
+          # Months of notices came from this: NASA down 11-26..29, its redirect 12-16..21, 2027's frames not posted 12-22..
+          OK=0
+          for i in 1 2 3; do
+            if curl -fsSkL --retry 3 --retry-delay 5 -o moon.jpg "$URL" && file moon.jpg | grep -q 'JPEG' && [ "$(stat -c%s moon.jpg)" -gt 10000 ]; then OK=1; break; fi
+            echo "attempt $i failed"; [ $i -lt 3 ] && sleep 120
+          done
+          if [ "$OK" != 1 ]; then echo "::warning::NASA moon frame unavailable after 3 tries; keeping the last good moon"; exit 0; fi
           aws s3 cp moon.jpg "s3://bluishvoid-bg/moon/current.jpg" \
             --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
             --content-type "image/jpeg" \
