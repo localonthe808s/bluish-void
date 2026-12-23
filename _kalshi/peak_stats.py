@@ -93,6 +93,17 @@ def main():
                     H, 100 * b.get('p_done', 0), ('%.0f' % (100 * b['p_done_cooling'])) if b.get('p_done_cooling') is not None else ' -', b.get('n_cooling')))
         except Exception as e:
             print(key, 'FAILED', e)
+    # A CITY THAT FAILED KEEPS LAST NIGHT'S TABLE (2026-12-22), as kernel_study does: on 12-21 the runner could not
+    # reach IEM, this wrote cities {}, and with no peak-behind-us row the bake never decided New York that evening
+    # (53-54 at 57% against a climate report, six-hour group and daily summary all at 52). Marked 'carried'.
+    try:
+        old = json.load(open(OUT))
+        for k, v in (old.get('cities') or {}).items():
+            if k not in doc['cities'] and k in CITIES and isinstance(v, dict) and v.get('by_hour'):
+                doc['cities'][k] = dict(v, carried=v.get('carried') or old.get('built'))
+                print('%s: kept the table from %s' % (k, doc['cities'][k]['carried']))
+    except Exception:
+        pass
     json.dump(doc, open(OUT, 'w'), indent=1)
     print('wrote', OUT)
 
