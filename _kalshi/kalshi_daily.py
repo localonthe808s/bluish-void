@@ -3828,7 +3828,7 @@ def compose_review(cfg, hist, obh, cli, fills_by_day, now, record=None):
             L.append('The market agreed at noon (%s at %.0f%%)%s.' % (mp, 100 * (lk.get('market_p') or 0),
                      ' and both were right' if hit else ' and both were wrong'))
         else:
-            L.append('The market disagreed at noon, on <b>%s</b> \u2014 %s. Morning disagreements have favoured the forecast in the record; afternoon ones favour the market.' % (
+            L.append('The market disagreed at noon, on <b>%s</b> \u2014 %s. Morning disagreements have favored the forecast in the record; afternoon ones favor the market.' % (
                 mp, 'the market was right' if mh else ('we were right' if hit else 'neither was right')))
     # 3. where the day was decided, and what the hourly stream showed
     hrs = obh.get(k) or {}
