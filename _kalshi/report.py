@@ -317,7 +317,9 @@ def main():
     for i, d in enumerate(dates):
         win = [m for x in dates[max(0, i - 6):i + 1] for m in days[x]['markets']]
         pr = [m for m in win if m['mkt_hit'] is not None]
-        if len(win) >= 12:
+        # (5, not 12: the floor was set for six markets a day; with New York's high alone a week holds 7 calls, so the
+        #  rolling week came out empty and the REPORT's chart never drew -- found 2026-12-22)
+        if len(win) >= 5:
             rolling.append({'date': d, 'n': len(win), 'ours': round(sum(1 for m in win if m['hit']) / len(win), 3),
                             'mkt': round(sum(1 for m in pr if m['mkt_hit']) / len(pr), 3) if pr else None})
 
