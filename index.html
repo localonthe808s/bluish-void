@@ -114044,10 +114044,19 @@ function closeAlertModal(){
     /* THE RIVER ITSELF (user 2026-12-24: "they're just dots, that's not showing river flow"): each gauge lights its river about 19 miles
        up and down (USGS NLDI mainstem flowlines, drawn in the direction the water runs) in its own color, with the water moving along it:
        thicker and faster for more flow; on a tidal river it runs whichever way the gauge reads now */
-    FLW.LN = {};
-    FLW.line = function(id){ if (FLW.LN[id]) return FLW.LN[id];
-      var u = 'https://api.water.usgs.gov/nldi/linked-data/nwissite/' + encodeURIComponent(id) + '/navigation/';
-      return FLW.LN[id] = Promise.all([FLW.J(u + 'UM/flowlines?distance=30&f=json'), FLW.J(u + 'DM/flowlines?distance=30&f=json')]).then(function(r){
+    /* BAKED FIRST (user 2026-12-24: "fix 1 and 2"): each gauge's river comes from our CDN (_riverlinebake -> rivers/lines), so a view
+       asks USGS for none; a gauge the bake has not reached yet is asked for live, at most 40 a view (USGS allows a browser 1,000
+       requests an hour, two a river) */
+    FLW.LN = {}; FLW.LB = {}; FLW.CDN = 'https://cdn.bluishvoid.com/rivers/lines/';
+    FLW.baked = function(g){ var k = 'l_' + Math.floor(g.lat / 2) * 2 + '_' + Math.floor(g.lon / 2) * 2;
+      if (!FLW.lbIx) FLW.lbIx = FLW.J(FLW.CDN + 'index.json').then(function(j){ var o = {}; ((j || {}).cells || []).forEach(function(c){ o[c] = 1; }); return o; });
+      return FLW.lbIx.then(function(ix){ return ix[k] ? (FLW.LB[k] || (FLW.LB[k] = FLW.J(FLW.CDN + k + '.json'))) : null; }).then(function(c){ return c && g.id in c ? c[g.id] : undefined; }); };
+    FLW.line = function(g, live){ var id = g.id; if (FLW.LN[id]) return FLW.LN[id];
+      return FLW.LN[id] = FLW.baked(g).then(function(b){ if (b !== undefined) return b && b.length > 1 ? b : null;
+        if (!live()){ delete FLW.LN[id]; return null; }
+        return FLW.nldi(id); }); };
+    FLW.nldi = function(id){ var u = 'https://api.water.usgs.gov/nldi/linked-data/nwissite/' + encodeURIComponent(id) + '/navigation/';
+      return Promise.all([FLW.J(u + 'UM/flowlines?distance=30&f=json'), FLW.J(u + 'DM/flowlines?distance=30&f=json')]).then(function(r){
         var up = ((r[0] || {}).features || []).slice().reverse(), seen = {}, out = [];
         up.forEach(function(f){ seen[(f.properties || {}).nhdplus_comid] = 1; });
         var dn = ((r[1] || {}).features || []).filter(function(f){ return !seen[(f.properties || {}).nhdplus_comid]; });
@@ -114093,11 +114102,12 @@ function closeAlertModal(){
     FLW.R = [];
     FLW.lines = function(G, lay){ FLW.R = []; FLW.shInit();
       var vb = M.getBounds(), rb = L.latLngBounds([vb.getSouth() - .3, vb.getWest() - .36], [vb.getNorth() + .3, vb.getEast() + .36]);   /* a gauge whose 19 mi of river can reach the view */
-      var Q = G.filter(function(g){ return rb.contains([g.lat, g.lon]); }).sort(function(a, b){ return Math.abs(a.v) - Math.abs(b.v); }).slice(-90), k = 0;
+      var Q = G.filter(function(g){ return rb.contains([g.lat, g.lon]); }).sort(function(a, b){ return Math.abs(a.v) - Math.abs(b.v); }).slice(-90).reverse(), k = 0, budget = 40;
+      var live = function(){ return budget-- > 0; };   /* biggest rivers first, so the live budget goes to them */
       var draw = function(g, ll, rt){ if (!ll || lay !== FLW.lay) return; g.sp = FLW.speed(g, rt);
         FLW.R.push({ g: g, ll: ll, lg: Math.log10(Math.max(1, Math.abs(g.v))), cur: g.sp.v }); FLW.shDirty(); };
       var next = function(){ if (lay !== FLW.lay || k >= Q.length) return; var g = Q[k++];
-        Promise.all([FLW.line(g.id), g.vel ? null : FLW.rate(g)]).then(function(r){ draw(g, r[0], r[1]); }, function(){}).then(next); };
+        Promise.all([FLW.line(g, live), g.vel ? null : FLW.rate(g)]).then(function(r){ draw(g, r[0], r[1]); }, function(){}).then(next); };
       for (var i = 0; i < 6; i++) next(); };
     FLW.SH = { cap: 2.4e6 };
     FLW.SH_ADV = ['precision highp float;',
@@ -114202,7 +114212,7 @@ function closeAlertModal(){
       var bc = H.bc || (H.bc = document.createElement('canvas')); bc.width = w; bc.height = h; var bx = bc.getContext('2d', { willReadFrequently: true });
       var cr = M.getContainer().getBoundingClientRect(), tiles = M.getPane('tilePane').querySelectorAll('.leaflet-tile'), drawn = 0;
       for (var i = 0; i < tiles.length; i++){ var el = tiles[i], r = el.getBoundingClientRect(); if (r.right < cr.left || r.left > cr.right || r.bottom < cr.top || r.top > cr.bottom || !r.width) continue;
-        if (el.tagName === 'IMG' ? !(el.complete && el.naturalWidth) : el.tagName !== 'CANVAS' || !el.width) continue; bx.drawImage(el, (r.left - cr.left) * k, (r.top - cr.top) * k, r.width * k, r.height * k); drawn++; }
+        if (el.tagName === 'IMG' ? !(el.complete && el.naturalWidth) : el.tagName !== 'CANVAS' || !el.width || !el.classList.contains('leaflet-tile-loaded')) continue;   /* only tiles already painted: a blank one reads as all water */ bx.drawImage(el, (r.left - cr.left) * k, (r.top - cr.top) * k, r.width * k, r.height * k); drawn++; }
       if (!drawn) return null;
       var B = bx.getImageData(0, 0, w, h).data;
       var rc = H.rc || (H.rc = document.createElement('canvas')); rc.width = w; rc.height = h; var rx = rc.getContext('2d', { willReadFrequently: true });
