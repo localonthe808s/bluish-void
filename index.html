@@ -114004,7 +114004,10 @@ function closeAlertModal(){
       FLW.zoomOut = false;
       var b = M.getBounds().pad(0.15), q = function(v){ return Math.round(v * 4) / 4; };
       var bb = [q(b.getWest()) - .25, q(b.getSouth()) - .25, q(b.getEast()) + .25, q(b.getNorth()) + .25], key = bb.join(',');
-      if (FLW.lay && FLW.box && FLW.box.contains(M.getBounds()) && Date.now() - FLW.at < 10 * 6e4){ if (!M.hasLayer(FLW.lay)) FLW.lay.addTo(M); return; }
+      if (FLW.lay && FLW.box && FLW.box.contains(M.getBounds()) && Date.now() - FLW.at < 10 * 6e4){ if (!M.hasLayer(FLW.lay)) FLW.lay.addTo(M);
+        var zin = M.getZoom() >= FLW.ZMIN; if (zin !== FLW.kz){ FLW.kz = zin; try { EK.sync(); } catch(e){} }
+        if (zin ? !FLW.lb || !FLW.lb.contains(M.getBounds()) : FLW.R.length) FLW.lines(FLW.G, FLW.lay);
+        FLW.shWake(); return; }
       if (key === FLW.bk && FLW.busy) return; FLW.bk = key; FLW.busy = true; var tok = ++FLW.req;
       var since = Date.now() - 2 * 864e5, md = new Date().toISOString().slice(5, 10);
       Promise.all([
@@ -114040,7 +114043,7 @@ function closeAlertModal(){
         L.circleMarker([g.lat, g.lon], { pane: 'lcFlow', radius: r, color: col, weight: 1, fillColor: col, fillOpacity: 1 })
           .on('click', function(e){ L.DomEvent.stop(e); FLW.card(g); }).addTo(FLW.lay); });
       FLW.box = L.latLngBounds([[bb[1], bb[0]], [bb[3], bb[2]]]); FLW.at = Date.now(); FLW.lines(G, FLW.lay); FLW.shDirty();
-      if (FLW.want()) FLW.lay.addTo(M); try { EK.sync(); } catch(e){} };
+      FLW.kz = M.getZoom() >= FLW.ZMIN; if (FLW.want()) FLW.lay.addTo(M); try { EK.sync(); } catch(e){} };
     /* THE RIVER ITSELF (user 2026-12-24: "they're just dots, that's not showing river flow"): each gauge lights its river about 19 miles
        up and down (USGS NLDI mainstem flowlines, drawn in the direction the water runs) in its own color, with the water moving along it:
        thicker and faster for more flow; on a tidal river it runs whichever way the gauge reads now */
@@ -114100,7 +114103,10 @@ function closeAlertModal(){
       return { v: q < .01 ? 0 : s * .12 * Math.pow(q, .33), how: 'est' }; };
     FLW.ft = function(v){ var a = Math.abs(v); return (a < .1 ? a.toFixed(2) : a.toFixed(1)) + ' FEET A SECOND'; };
     FLW.R = [];
-    FLW.lines = function(G, lay){ FLW.R = []; FLW.shInit();
+    FLW.ZMIN = 9;   /* the water moves from regional zoom in; wider views keep the gauge dots only */
+    FLW.lines = function(G, lay){ FLW.R = []; FLW.shInit(); FLW.lb = null; FLW.shDirty();
+      if (M.getZoom() < FLW.ZMIN) return;
+      FLW.lb = M.getBounds().pad(.15);   /* the view these rivers were picked for; a pan past it picks again */
       var vb = M.getBounds(), rb = L.latLngBounds([vb.getSouth() - .3, vb.getWest() - .36], [vb.getNorth() + .3, vb.getEast() + .36]);   /* a gauge whose 19 mi of river can reach the view */
       var Q = G.filter(function(g){ return rb.contains([g.lat, g.lon]); }).sort(function(a, b){ return Math.abs(a.v) - Math.abs(b.v); }).slice(-90).reverse(), k = 0, budget = 40;
       var live = function(){ return budget-- > 0; };   /* biggest rivers first, so the live budget goes to them */
@@ -114165,7 +114171,7 @@ function closeAlertModal(){
         T.forEach(function(rr){ var g = rr.g, nq = q[g.id], nv = vel[g.id]; var newer = (nq && Date.parse(nq.t) > Date.parse(g.t)) || (nv && (!g.vel || Date.parse(nv.t) > Date.parse(g.vel.t)));
           if (!newer) return; if (nq){ g.v = nq.v; g.t = nq.t; } if (nv) g.vel = nv;
           Promise.resolve(g.vel ? null : FLW.rate(g)).then(function(rt){ g.sp = FLW.speed(g, rt); rr.from = rr.cur; rr.to = g.sp.v; rr.t0 = Date.now(); }); }); }); };
-    FLW.shDirty = function(){ FLW.SH.dirty = true; };
+    FLW.shDirty = function(){ FLW.SH.dirty = true; FLW.shWake(); };
     FLW.shTex = function(gl, w, h, data){ var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -114318,11 +114324,15 @@ function closeAlertModal(){
           prev = p; }); }); }
       return any ? g.getImageData(0, 0, w, h).data : null; };
     FLW.shLoop = function(){ var H = FLW.SH, last = 0, chk = 0, seen = true;
-      var frame = function(ts){ requestAnimationFrame(frame);
+      /* ASLEEP WHEN THERE IS NOTHING TO MOVE (user 2026-12-25: "localize the flow animations so they arent firing at the
+         continental level"): no frame is asked for while the layer is off, the map is off screen, the tab is hidden or no river
+         is lit; a pan, a zoom, the layer, the map scrolling back or the tab returning wakes it (FLW.shWake) */
+      var frame = function(ts){ H.raf = 0;
         var sdt = last ? Math.min(1 / 30, (ts - last) / 1000) : 1 / 60; last = ts;
         if (ts - chk > 800){ chk = ts; var bx = M.getContainer().getBoundingClientRect(); seen = bx.bottom > 0 && bx.top < innerHeight; }
         var on = seen && FLW.lay && M.hasLayer(FLW.lay) && (FLW.R.length || H.cn || H.dirty) && !document.hidden;
-        if (!on){ if (H.cv && H.cv.style.visibility !== 'hidden') H.cv.style.visibility = 'hidden'; return; }
+        if (!on){ if (H.cv && H.cv.style.visibility !== 'hidden') H.cv.style.visibility = 'hidden'; last = 0; chk = 0; return; }
+        H.raf = requestAnimationFrame(frame);
         if (ts - (H.ez || 0) > 3000){ H.ez = ts; var nw = Date.now(), nk = typeof SEA !== 'undefined' ? Object.keys(SEA.all).length : 0;
           if (nk !== H.seaN){ H.seaN = nk; H.dirty = true; } if (H.cn && nw - (H.curAt || 0) > 6e4){ H.curAt = nw; H.dirty = true; } FLW.R.forEach(function(r){ if (r.t0 == null) return; var f = Math.min(1, (nw - r.t0) / 45000), e = f * f * (3 - 2 * f);
           r.cur = r.from + (r.to - r.from) * e; if (f >= 1) r.t0 = null; H.dirty = true; }); }
@@ -114340,7 +114350,11 @@ function closeAlertModal(){
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(H.pd);
         gl.uniform2f(U(H.pd, 'uRes'), H.W, H.H); gl.uniform1i(U(H.pd, 'uSim'), 0); gl.uniform1i(U(H.pd, 'uFd'), 1);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, H.t0); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
-      requestAnimationFrame(frame); };
+      H.frame = function(ts){ chk = 0; frame(ts); };
+      if (window.IntersectionObserver){ new IntersectionObserver(function(es){ if (es.some(function(e){ return e.isIntersecting; })) FLW.shWake(); }).observe(M.getContainer()); }
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) FLW.shWake(); });
+      FLW.shWake(); };
+    FLW.shWake = function(){ var H = FLW.SH; if (H.frame && !H.raf) H.raf = requestAnimationFrame(H.frame); };
     /* a small line chart: [[ms, cfs]...] measured, the forecast dashed; a zero line when the water ran both ways */
     FLW.chart = function(S, F){ var all = S.concat(F || []); if (all.length < 3) return '';
       var W = 300, H = 74, pl = 34, pr = 4, pt = 6, pb = 14, t0 = all[0][0], t1 = all[all.length - 1][0], lo = Math.min.apply(null, all.map(function(x){ return x[1]; })), hi = Math.max.apply(null, all.map(function(x){ return x[1]; }));
@@ -114407,8 +114421,8 @@ function closeAlertModal(){
       if (FLW.zoomOut) return [[EK.dot('#4ade80'), 'RIVER FLOW · ZOOM IN TO SEE THE GAUGES']];
       var has = {}; (FLW.G || []).forEach(function(g){ has[g.c] = 1; });
       return ['mb', 'b', 'n', 'a', 'ma', 't', 'u'].filter(function(k){ return has[k]; }).map(function(k){ return [EK.dot(FLW.FLC[k][0]), k === 't' ? 'TIDAL GAUGE · FLOWS BOTH WAYS' : FLW.FLC[k][1] + ' FOR THE DATE']; })
-        .concat([[EK.dot('#5b8fd6'), 'THE MOVING WATER · ITS REAL SPEED AT THE GAUGE, PLAYED ' + ((FLW.SH && FLW.SH.fx) || 600) + '\u00d7 FASTER THAN LIFE · CREEKS RUN THEIR OWN WAY']])
-        .concat(FLW.SH && FLW.SH.cn ? [[EK.dot('#5eead4'), 'HARBORS AND SOUNDS · NOAA\u2019S TIDAL CURRENT PREDICTIONS FOR NOW, THE SAME 600\u00d7']] : []).concat([[EK.dot('rgba(255,255,255,.5)', true), 'TAP A GAUGE FOR ITS FLOW · TAP ANY STREAM FOR NOAA’S MODELED FLOW']]); };
+        .concat([[EK.dot('#5b8fd6'), M.getZoom() < FLW.ZMIN ? 'THE MOVING WATER · ZOOM IN TO A REGION TO SEE IT RUN' : 'THE MOVING WATER · ITS REAL SPEED AT THE GAUGE, PLAYED ' + ((FLW.SH && FLW.SH.fx) || 600) + '\u00d7 FASTER THAN LIFE · CREEKS RUN THEIR OWN WAY']])
+        .concat(FLW.SH && FLW.SH.cn && M.getZoom() >= 11 ? [[EK.dot('#5eead4'), 'HARBORS AND SOUNDS · NOAA\u2019S TIDAL CURRENT PREDICTIONS FOR NOW, THE SAME 600\u00d7']] : []).concat([[EK.dot('rgba(255,255,255,.5)', true), 'TAP A GAUGE FOR ITS FLOW · TAP ANY STREAM FOR NOAA’S MODELED FLOW']]); };
     FLN.el = function(){ var e = document.getElementById('lc-floods'); if (!e){ e = document.createElement('div'); e.id = 'lc-floods'; e.style.display = 'none'; mapEl.parentNode.insertBefore(e, mapEl); } return e; };
     FLN.pane = function(n, z){ if (!M.getPane(n)){ var p = M.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; } return n; };
     FLN.dist = function(lat, lon){ var H = window.LOCATION || {}; if (!isFinite(+H.lat)) return null; var D = Math.PI / 180; return Math.round(6371 * 0.621 * Math.acos(Math.max(-1, Math.min(1, Math.sin(H.lat * D) * Math.sin(lat * D) + Math.cos(H.lat * D) * Math.cos(lat * D) * Math.cos((lon - H.lon) * D))))); };
