@@ -114367,7 +114367,7 @@ function closeAlertModal(){
       if (lo > 0) lo = 0; if (hi <= lo) hi = lo + 1; if (lo < 0) pr = 76;   /* room on the right for which way the water runs */
       var X = function(t){ return pl + (t - t0) / Math.max(1, t1 - t0) * (W - pl - pr); }, Y = function(v){ return pt + (hi - v) / (hi - lo) * (H - pt - pb); };
       var path = function(A){ return A.map(function(x, i){ return (i ? 'L' : 'M') + X(x[0]).toFixed(1) + ' ' + Y(x[1]).toFixed(1); }).join(''); };
-      var lab = function(v){ var a = Math.abs(v); return (v < 0 ? '\u2212' : '') + (a >= 1e4 ? Math.round(a / 1e3) + 'K' : a >= 1e3 ? (a / 1e3).toFixed(1) + 'K' : Math.round(a)); };
+      var lab = function(v){ var a = Math.abs(v); return (v < 0 ? '\u2212' : '') + (a >= 1e4 ? Math.round(a / 1e3) + 'K' : a >= 1e3 ? (a / 1e3).toFixed(1) + 'K' : a < 10 && a % 1 ? a.toFixed(1) : Math.round(a)); };
       var o = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="display:block;width:100%;max-width:460px;height:auto;margin:6px 0 2px;font-family:system-ui,sans-serif;">';
       [hi, lo < 0 ? 0 : null, lo].forEach(function(v){ if (v == null) return; o += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" stroke="rgba(255,255,255,' + (v === 0 && lo < 0 ? '.6' : '.18') + ')" stroke-width="1"/>'
         + '<text x="' + (pl - 3) + '" y="' + (Y(v) + 3).toFixed(1) + '" text-anchor="end" font-size="8" font-weight="800" fill="rgba(255,255,255,.8)">' + lab(v) + '</text>'; });
@@ -114397,6 +114397,73 @@ function closeAlertModal(){
         var S = ((j || {}).features || []).map(function(f){ return [Date.parse(f.properties.time), parseFloat(f.properties.value)]; }).filter(function(x){ return isFinite(x[0]) && isFinite(x[1]); }).sort(function(a, b){ return a[0] - b[0]; });
         var ch = FLW.chart(S, null);
         show(ch ? ch + '<div class="dt-text" style="opacity:.75;margin-top:0;">THE LAST TWO DAYS, MEASURED EVERY 15 MINUTES' + (S.some(function(x){ return x[1] < 0; }) ? ' · BELOW THE LINE THE WATER RAN UPSTREAM' : '') + '</div>' : ''); }); };
+    /* HARBORS AND WIDE TIDAL RIVERS (user 2026-12-26: "thats an odd line for the cooper river"): the national stream map runs open
+       water as made-up straight segments (Charleston Harbor: two points, half a mile to 0.8 mile long) that NOAA's model leaves
+       unnamed, or it answers with a side creek far from the tap (Shipyard Creek for the Cooper off Daniel Island). There the tap
+       draws no line and shows the nearest NOAA tidal current station instead, under the water's own name (FLW.nameAt) */
+    FLW.mDist = function(la, lo, pts){ var kx = 111320 * Math.cos(la * Math.PI / 180), ky = 110540, best = Infinity;
+      for (var i = 0; i < pts.length; i++){ var a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)];
+        var ax = (a[1] - lo) * kx, ay = (a[0] - la) * ky, bx = (b[1] - lo) * kx, by = (b[0] - la) * ky, dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+        var t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, x = ax + t * dx, y = ay + t * dy, d = Math.sqrt(x * x + y * y);
+        if (d < best) best = d; }
+      return best; };
+    FLW.openWater = function(la, lo, cs){ if (!cs || cs.length < 2) return 'none';
+      var kx = 111320 * Math.cos(la * Math.PI / 180), ky = 110540, len = 0;
+      for (var i = 1; i < cs.length; i++) len += Math.hypot((cs[i][1] - cs[i - 1][1]) * kx, (cs[i][0] - cs[i - 1][0]) * ky);
+      var ch = Math.hypot((cs[cs.length - 1][1] - cs[0][1]) * kx, (cs[cs.length - 1][0] - cs[0][0]) * ky);
+      if (cs.length <= 3 && len > 250 && ch / len > .97) return 'straight';   /* a made-up path through open water */
+      if (FLW.mDist(la, lo, cs) > 250) return 'far';                          /* a stream somewhere else, not the water tapped */
+      return null; };
+    FLW.waterName = function(la, lo){
+      var nm = function(g){ var m = String((g && g.name) || '').toUpperCase().match(/^(.*?)\s+(RIVER|R|CREEK|CR|CK|HARBOR|HBR|SOUND|BAY)\b/);
+        return m ? m[1] + ' ' + ({ R: 'RIVER', CR: 'CREEK', CK: 'CREEK', HBR: 'HARBOR' }[m[2]] || m[2]) : ''; };
+      var gd = function(g){ return Math.hypot((g.lon - lo) * 111320 * Math.cos(la * Math.PI / 180), (g.lat - la) * 110540); };
+      var G = (FLW.G || []).filter(function(g){ return nm(g) && gd(g) < 4000; }).sort(function(a, b){ return gd(a) - gd(b); });
+      return G.length ? nm(G[0]) : ''; };
+    /* the water's own name: the basemap's named river and creek lines (OpenStreetMap's centerlines, "Cooper River"), the nearest
+       to the tap in the 3 x 3 tiles around it; a tributary's gauge line runs on down the main river, so the gauges only stand in.
+       Open water with no river line near: the harbor or sound the nearby gauges and stations are named for */
+    FLW.nameAt = function(la, lo){ var P = typeof protomapsL !== 'undefined' ? protomapsL : null; if (!P || !window.BV_BASEMAP_URL) return Promise.resolve('');
+      if (!FLW.wmV){ try { FLW.waterPx(1, 1, 1); } catch(e){} } if (!FLW.wmV) return Promise.resolve('');
+      var z = 14, p = M.project([la, lo], z), tx = Math.floor(p.x / 256), ty = Math.floor(p.y / 256), T = [];
+      for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) T.push([tx + dx, ty + dy]);
+      return Promise.all(T.map(function(c){ return FLW.wmV.getDisplayTile({ x: c[0], y: c[1], z: z }).then(function(pt){ return [c, pt]; }, function(){ return null; }); })).then(function(A){
+        var mpp = 40075016.7 * Math.cos(la * Math.PI / 180) / (256 * Math.pow(2, z)), D = {};
+        A.forEach(function(r){ if (!r) return; var c = r[0], pt = r[1], k = pt.dim / 256, fs = pt.data.get('water') || [];
+          var px = (p.x - 256 * c[0]) * k, py = (p.y - 256 * c[1]) * k;
+          fs.forEach(function(f){ var n = f.props && f.props.name; if (f.geomType !== 2 || !n || !/^(river|stream|canal)$/.test(f.props.kind || '')) return;
+            (f.geom || []).forEach(function(ln){ for (var i = 0; i + 1 < ln.length; i++){ var ax = ln[i].x - px, ay = ln[i].y - py, ex = ln[i + 1].x - ln[i].x, ey = ln[i + 1].y - ln[i].y, L2 = ex * ex + ey * ey;
+              var t = L2 ? Math.max(0, Math.min(1, -(ax * ex + ay * ey) / L2)) : 0, d = Math.hypot(ax + t * ex, ay + t * ey) / k * mpp, u = String(n).toUpperCase(); if (!(u in D) || d < D[u]) D[u] = d; } }); }); });
+        /* a river within 400 m (not the Intracoastal Waterway, which runs through everything); a creek only when the tap is on it;
+           open water past both: the harbor, sound or bay a nearby gauge or NOAA station is named for (CHARLESTON HARBOR AT FT SUMTER) */
+        var near = function(ok, lim){ var b = '', bd = lim; for (var u in D) if (ok(u) && D[u] < bd){ bd = D[u]; b = u; } return b; };
+        var wide = /\b(HARBOR|HBR|SOUND|BAY)\b/, ll = function(a, b){ return Math.hypot((b - lo) * 111320 * Math.cos(la * Math.PI / 180), (a - la) * 110540); };
+        var r = near(function(u){ return /\bRIVER$/.test(u) && !/INTRACOASTAL/.test(u); }, 400) || near(function(u){ return !/INTRACOASTAL/.test(u); }, 120);
+        if (r) return r;
+        var W = [], cut = function(n){ var m = String(n || '').toUpperCase().match(/^(.*?\b(HARBOR|HBR|SOUND|BAY))\b/); return m ? m[1].replace(/\bHBR\b/, 'HARBOR') : ''; };
+        (FLW.G || []).forEach(function(g){ var c = cut(g.name); if (c) W.push([c, ll(g.lat, g.lon)]); });
+        if (typeof SEA !== 'undefined') for (var k in SEA.all){ var q = SEA.all[k], c = cut(q.n); if (c) W.push([c, ll(q.la, q.lo)]); }
+        W = W.filter(function(w){ return w[1] < 5000; }).sort(function(a, b){ return a[1] - b[1]; });
+        return W.length ? W[0][0] : ''; }).catch(function(){ return ''; }); };
+    FLW.harbor = function(la, lo, say){
+      if (typeof SEA === 'undefined' || typeof seaSpeed !== 'function') return false;
+      try { SEA.read(); } catch(e){}
+      var kx = 111320 * Math.cos(la * Math.PI / 180), best = null, bd = 2000, now = Date.now();
+      for (var k in SEA.all){ var q = SEA.all[k], d = Math.hypot((q.lo - lo) * kx, (q.la - la) * 110540); if (d < bd && SEA.cp[k] && seaSpeed(SEA.cp[k], now)){ bd = d; best = q; } }
+      if (!best) return false;
+      var ev = SEA.cp[best.i], r = seaSpeed(ev, now), K = 1.68781, ft = r.v * K;
+      var hm = function(t){ return new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toUpperCase(); };
+      var S = [], F = [];   /* out to sea above the line, the way a river's flow reads */
+      for (var t = now - 6 * 36e5; t <= now + 12 * 36e5; t += 6e5){ var x = seaSpeed(ev, t); if (x) (t <= now ? S : F).push([t, -x.v * K]); }
+      var sl = ev.filter(function(e){ return e.t > now && e.v === 0; })[0], nx = sl && ev.filter(function(e){ return e.t > sl.t && e.v !== 0; })[0];
+      var mi = bd / 1609.34;
+      Promise.race([FLW.nameAt(la, lo), new Promise(function(ok){ setTimeout(function(){ ok(''); }, 2500); })]).then(function(wn){ wn = wn || FLW.waterName(la, lo);
+      say('<div class="dt-vbig">' + esc(wn || 'THE WATER HERE') + '</div><div class="dt-vsub">NOAA TIDAL CURRENT · ' + esc(String(best.n || '').toUpperCase()) + ' · PREDICTED, NOT MEASURED</div>'
+        + '<div class="dt-vlab">' + (Math.abs(ft) < .15 ? 'SLACK WATER · THE TIDE IS TURNING' : FLW.ft(ft) + ' · ' + (ft > 0 ? 'COMING IN WITH THE TIDE' : 'RUNNING OUT TO SEA')) + '</div>'
+        + (sl ? '<div class="dt-vlab">TURNS AT ' + hm(sl.t) + (nx ? ' · THEN ' + (nx.v > 0 ? 'IN' : 'OUT') + ' AT UP TO ' + FLW.ft(nx.v * K) + ' BY ' + hm(nx.t) : '') + '</div>' : '')
+        + FLW.chart(S, F) + '<div class="dt-text" style="opacity:.75;margin-top:0;">THE LAST 6 HOURS AND THE NEXT 12 · DASHED: AHEAD · ABOVE THE LINE IT RUNS OUT TO SEA</div>'
+        + '<div class="dt-text">Here the tide, not the river, moves the water, in and out about twice a day. NOAA’s prediction for its station ' + (mi < .1 ? 'right here' : (mi < .95 ? mi.toFixed(1) : Math.round(mi * 10) / 10) + ' mile' + (mi >= 1.05 ? 's' : '') + ' from the spot you tapped') + '.</div>'); });
+      return true; };
     /* ANY STREAM: the one that drains the tapped spot, from NOAA's model */
     FLW.tap = function(e){ if (!FLW.want() || !e || !e.latlng) return;
       if (typeof POL !== 'undefined' && (POL.imp || POL.pfas || POL.hab || POL.spill || POL.pipe)) return;   /* the pollution maps have their own taps */
@@ -114406,8 +114473,11 @@ function closeAlertModal(){
       say('<div class="dt-vbig">THE STREAM HERE</div><div class="dt-vsub">FINDING WHICH STREAM DRAINS THIS SPOT…</div>');
       FLW.J('https://api.water.usgs.gov/nldi/linked-data/comid/position?f=json&coords=' + encodeURIComponent('POINT(' + lo.toFixed(5) + ' ' + la.toFixed(5) + ')')).then(function(j){ if (tok !== FLW.tok) return;
         var f = j && (j.features || [])[0], id = f && f.properties && f.properties.comid;
+        var cs = null; try { cs = (f.geometry.type === 'MultiLineString' ? [].concat.apply([], f.geometry.coordinates) : f.geometry.coordinates).map(function(c){ return [c[1], c[0]]; }); } catch(x){}
+        var ow = id ? FLW.openWater(la, lo, cs) : 'none';
+        if (ow && FLW.harbor(la, lo, say)) return;
         if (!id){ say('<div class="dt-vbig">NO STREAM FOUND</div><div class="dt-vsub">USGS HAS NO MAPPED STREAM FOR THIS SPOT</div><div class="dt-text">Open water, or ground outside the national stream map. Tap closer to a river line.</div>'); return; }
-        try { var cs = (f.geometry.type === 'MultiLineString' ? [].concat.apply([], f.geometry.coordinates) : f.geometry.coordinates).map(function(c){ return [c[1], c[0]]; });
+        if (cs && ow !== 'straight') try {
           if (!M.getPane('lcFlowHi')){ var pn = M.createPane('lcFlowHi'); pn.style.zIndex = 635; pn.style.pointerEvents = 'none'; }
           FLW.hiL = L.polyline(cs, { pane: 'lcFlowHi', color: '#fff', weight: 4, opacity: .95, interactive: false }).addTo(M); } catch(x){}
         var N = 'https://api.water.noaa.gov/nwps/v1/reaches/' + id;
