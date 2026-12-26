@@ -10,9 +10,10 @@ asked for here once and served from our CDN:
   rivers/lines/index.json           {"built", "cells": [...], "done", "total"}
 
 The page uses the baked line when its cell has the gauge and asks NLDI itself (at most 40 a view) only when it does not.
-USGS allows this runner 1,000 requests an hour too, so each run takes up to RUN_MAX gauges not yet baked (nearest Charleston,
-New York and Los Angeles first) and stops at the first rate limit, keeping what it has; hourly runs fill the country in about
-a day, and after that each run only picks up new gauges.
+USGS allows this runner 1,000 requests an hour too, so each call takes up to RUN_MAX gauges not yet baked (nearest Charleston,
+New York and Los Angeles first) and stops at the first rate limit, keeping what it has, and writes OUTDIR/left (how many are
+still to do). The workflow calls it up to 5 times a run, an hour apart on the same runner (user 2026-12-26: "do the multi-batch
+bake"; GitHub starts the hourly schedule only about 5 times a day); after the country is done a run only picks up new gauges.
 
     python3 bake.py OUTDIR [RUN_MAX]
 """
@@ -86,7 +87,7 @@ def main(out, run_max):
     now = int(time.time()); retry = now - 30 * 86400
     todo = [i for i in G if i not in have and stamp.get(i, 0) < retry]
     todo.sort(key=lambda i: min((G[i][0] - a) ** 2 + ((G[i][1] - b) * math.cos(math.radians(a))) ** 2 for a, b in SEEDS))
-    todo = todo[:run_max]; print('to bake this run', len(todo), 'of', len(G) - len(have), 'missing')
+    nall = len(todo); todo = todo[:run_max]; print('to bake this run', len(todo), 'of', nall, 'to do')
     stop = [False]; made = 0
     def one(gid):
         if stop[0]: return gid, 'skip'
@@ -105,4 +106,6 @@ def main(out, run_max):
     json.dump({'built': datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'cells': sorted(k for k, v in cells.items() if v), 'done': done, 'total': len(G)},
               open(os.path.join(od, 'index.json'), 'w'), separators=(',', ':'))
     print('cells', len(cells), 'lines', done, 'of', len(G))
+    # how many are still to do, for the workflow's batch loop (0 = it stops early)
+    open(os.path.join(out, 'left'), 'w').write(str(nall - made - sum(1 for v in stamp.values() if v == now)))
 if __name__ == '__main__': main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 420)

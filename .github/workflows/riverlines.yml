@@ -1,6 +1,7 @@
 # EACH GAUGE'S RIVER (2026-12-24). USGS NLDI main-stem lines for every stream gauge with flow, baked to the CDN so the RIVER
-# FLOW map does not ask NLDI per gauge (USGS allows a browser 1,000 requests an hour). Hourly: each run bakes up to 420 gauges
-# not yet baked and stops at the first rate limit; once the country is done a run only picks up new gauges. See _riverlinebake/bake.py.
+# FLOW map does not ask NLDI per gauge (USGS allows a browser 1,000 requests an hour). Hourly: each run bakes up to 5 batches of
+# 420 gauges (about 840 requests each), one an hour on the same runner so its own 1,000-an-hour allowance resets between them,
+# uploading after each; it ends early once nothing is left (2026-12-26, multi-batch). See _riverlinebake/bake.py.
 name: River lines bake
 
 on:
@@ -18,20 +19,25 @@ concurrency:
 jobs:
   bake:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: _riverlinebake/bake.py
-      - name: Bake
-        run: python3 -u _riverlinebake/bake.py out 420
-      - name: Upload to R2
+      - name: Bake and upload, up to 5 batches an hour apart
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
         run: |
-          aws s3 cp out/lines "s3://bluishvoid-bg/rivers/lines" --recursive \
-            --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
-            --content-type application/json --cache-control "public, max-age=3600"
+          for b in 1 2 3 4 5; do
+            echo "== batch $b"; rm -rf out
+            python3 -u _riverlinebake/bake.py out 420
+            aws s3 cp out/lines "s3://bluishvoid-bg/rivers/lines" --recursive \
+              --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+              --content-type application/json --cache-control "public, max-age=3600"
+            left=$(cat out/left 2>/dev/null || echo 0); echo "still to do: $left"
+            if [ "$left" -le 0 ] || [ "$b" = 5 ]; then break; fi
+            sleep 3720   # 62 minutes: this runner's USGS allowance resets
+          done
