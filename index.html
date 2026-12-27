@@ -80606,7 +80606,7 @@ var CW_EWR = [[[-73.935,40.849],[-73.9342,40.8486],[-73.9347,40.848],[-73.9369,4
       window._goesSleeping = false; // resume GOES animation
       if (imgContainer) imgContainer.style.display = 'none';
       if (playBar) { playBar.style.opacity = '0'; playBar.style.pointerEvents = 'none'; }
-      if (widgetTitle) widgetTitle.textContent = 'CLOUDS';
+      if (widgetTitle && !/^(local|city)$/.test(window._currentCiraTab || '')) widgetTitle.textContent = 'CLOUDS';   /* not over a place's title: a phone starts this widget late, on scroll (2026-12-27) */
       if (srcLink && window._bvGoesSrc) { window._bvLiveSrc = window._bvGoesSrc; window._bvSrc(window._bvGoesSrc); }
       else if (srcLink) { window._bvLiveSrc = null; window._bvSrc([['NESDIS/STAR GOES', (typeof goesCurrentSat !== 'undefined') ? 'https://www.star.nesdis.noaa.gov/goes/sector_band.php?sat=' + goesCurrentSat + '&sector=' + goesCurrentSector + '&band=' + goesCurrentBand + '&length=12' : 'https://www.star.nesdis.noaa.gov/GOES/sector.php?sat=G19&sector=ne']]); }
       if (badge) { badge.textContent = 'GOES SATELLITE'; }
@@ -100506,7 +100506,7 @@ function closeAlertModal(){
        tabs behind their own WIND FLOW chip (WF.onW, off on every visit). Nowhere else. */
     WF.want = function(){ if (!M) return false;
       if (VIEW === 'radar') return WF.on && OV.on && OV.mode === 'radar' && !(typeof HZ !== 'undefined' && HZ.mode);
-      if (VIEW === 'map') return !!WF.onW && typeof WT !== 'undefined' && (WT.tab === 'coast' || WT.tab === 'sea') && !window._waterEs;
+      if (VIEW === 'map') return !!WF.onW && typeof WT !== 'undefined' && (WT.cz() || WT.tab === 'sea') && !window._waterEs;
       if (VIEW === 'land') return typeof BZ !== 'undefined' && BZ.lit && !!BZ.sw.wind;   /* LAND > WILDFIRES NOW, behind its own WIND FLOW chip (user 2026-12-04: "add the current airflow on SKY to wildfires too") */
       return false; };
     WF.STEP = 36;                                                   /* the field is kept on a screen lattice this many px apart */
@@ -102808,25 +102808,31 @@ function closeAlertModal(){
       if (sr === 4326){ var a0 = toM(bbox[0], bbox[1]), a1 = toM(bbox[2], bbox[3]); X0 = a0[0]; Y0 = a0[1]; X1 = a1[0]; Y1 = a1[1]; }
       else { X0 = bbox[0]; Y0 = bbox[1]; X1 = bbox[2]; Y1 = bbox[3]; }
       var mpp = (X1 - X0) / w, z = Math.max(5, Math.min(12, Math.ceil(Math.log(2 * PR / (256 * mpp)) / Math.LN2)));
-      var N = w * h, mx = new Float64Array(N), my = new Float64Array(N);
-      for (var j = 0; j < h; j++) for (var i = 0; i < w; i++){ var k = j * w + i;
-        if (sr === 4326){ var lo = bbox[0] + (i + .5) / w * (bbox[2] - bbox[0]), la = bbox[3] - (j + .5) / h * (bbox[3] - bbox[1]); mx[k] = swlX(lo); my[k] = swlY(la); }
-        else { mx[k] = X0 + (i + .5) * mpp; my[k] = Y1 - (j + .5) * (Y1 - Y0) / h; } }
+      /* BY COLUMN AND ROW (perf 2026-12-27, "optimize the flow and wave animations"): a pixel's x in meters depends on its column
+         only and its y on its row only, in both projections -- so the tile and the place in it are worked out once a column and once
+         a row, not once a pixel (two 8-byte arrays a pixel, 17 MB a view, and a Map lookup each); the same numbers come out */
+      var N = w * h, mxc = new Float64Array(w), myr = new Float64Array(h);
+      for (var i = 0; i < w; i++) mxc[i] = sr === 4326 ? swlX(bbox[0] + (i + .5) / w * (bbox[2] - bbox[0])) : X0 + (i + .5) * mpp;
+      for (var j = 0; j < h; j++) myr[j] = sr === 4326 ? swlY(bbox[3] - (j + .5) / h * (bbox[3] - bbox[1])) : Y1 - (j + .5) * (Y1 - Y0) / h;
       var a = new Float32Array(N), ok = new Uint8Array(N), todo = new Uint8Array(N).fill(1);
       /* NUMBER KEYS, NOT STRINGS (2026-11-04, phone memory): the per-pixel "tx,ty" string here was the page's largest churn --
          ~900 MB of short-lived strings over one tour of the views, the garbage that pushes a phone's WebKit over its limit.
          tx * n2 + ty is the same tile, and a small number allocates nothing. */
       var pass = function(zz){
-        var n2 = Math.pow(2, zz), span = 2 * PR / n2, need = new Map();
-        for (var k = 0; k < N; k++){ if (!todo[k]) continue; var tx = Math.floor((mx[k] + PR) / span), ty = Math.floor((PR - my[k]) / span), q = tx * n2 + ty; if (!need.has(q)) need.set(q, [tx, ty]); }
+        var n2 = Math.pow(2, zz), span = 2 * PR / n2, need = new Map(), i, j, k, q;
+        var cT = new Float64Array(w), cP = new Uint16Array(w), rT = new Float64Array(h), rP = new Uint16Array(h);
+        for (i = 0; i < w; i++){ var fx = (mxc[i] + PR) / span, tx = Math.floor(fx); cT[i] = tx; cP[i] = Math.min(255, Math.floor((fx - tx) * 256)); }
+        for (j = 0; j < h; j++){ var fy = (PR - myr[j]) / span, ty = Math.floor(fy); rT[j] = ty; rP[j] = Math.min(255, Math.floor((fy - ty) * 256)); }
+        for (j = 0; j < h; j++) for (i = 0, k = j * w; i < w; i++, k++){ if (!todo[k]) continue; q = cT[i] * n2 + rT[j]; if (!need.has(q)) need.set(q, [cT[i], rT[j]]); }
         var keys = Array.from(need.keys());
         return Promise.all(keys.map(function(q){ var t = need.get(q); return swlTile(zz, t[0], t[1]); })).then(function(D){
           var byK = new Map(); keys.forEach(function(q, i){ byK.set(q, D[i]); });
-          for (var k = 0; k < N; k++){ if (!todo[k]) continue;
-            var fx = (mx[k] + PR) / span, fy = (PR - my[k]) / span, tx = Math.floor(fx), ty = Math.floor(fy), d = byK.get(tx * n2 + ty); if (!d) continue;
-            var px = Math.min(255, Math.floor((fx - tx) * 256)), py = Math.min(255, Math.floor((fy - ty) * 256)), o = (py * 256 + px) * 4;
-            if (d[o + 3] < 128) continue;
-            todo[k] = 0; ok[k] = 1; a[k] = d[o + 2] >= 128 ? 1 : -(d[o] * 256 + d[o + 1]) / 10; } }); };
+          for (var j = 0; j < h; j++){ var ty = rT[j], row = rP[j] * 256, lq = NaN, d = null;
+            for (var i = 0, k = j * w; i < w; i++, k++){ if (!todo[k]) continue;
+              var q = cT[i] * n2 + ty; if (q !== lq){ lq = q; d = byK.get(q); } if (!d) continue;
+              var o = (row + cP[i]) * 4;
+              if (d[o + 3] < 128) continue;
+              todo[k] = 0; ok[k] = 1; a[k] = d[o + 2] >= 128 ? 1 : -(d[o] * 256 + d[o + 1]) / 10; } } }); };
       /* A WIDE GRID READS ITS OWN LEVEL (perf 2026-11-17): the nine far-field context grids (2 degrees across, 167 px) resolve to
          z7, and this list held nothing for them -- z8 and up, then 7 only "if z > 7" -- so they never read a depth tile, reported
          no coverage, and fell back to NOAA's image server on every view: 18 requests, 1.8 MB a zoom step, on the live site.
@@ -102932,8 +102938,15 @@ function closeAlertModal(){
       });
     };
     SWL.workerField = swlWorkerField; window._bvSwl = SWL;   /* the harness reads SWL.wF / wDead / wErr and can call workerField on lastFo */
+    /* NOT BUILT WHERE NOT SHOWN (user 2026-12-27: "optimize the flow and wave animations together"): the moving sea's field (depths,
+       the ocean's reach, the swell solve; 1.9 s on a phone-speed processor) was rebuilt on every pan while the tides were on -- on every
+       WATER tab, with WAVES off too -- though only RIVERS & COAST shows it. Hidden, a build only marks itself owed; showing it again
+       (WT.apply -> SWL.wakeB) builds it then */
+    SWL.hid = function(){ return pane.classList.contains('lc-co-no-waves') || pane.classList.contains('lc-wt-far'); };
+    SWL.wakeB = function(){ if (SWL.owed && SEA.lit && !SWL.hid()){ SWL.owed = false; clearTimeout(SWL.deb); SWL.deb = setTimeout(SWL.build, 60); } };
     SWL.build = function(){
       if (!SEA.lit || !M) return;
+      if (SWL.hid()){ SWL.owed = true; return; }
       var gen = ++SWL.gen, stale = function(){ return gen !== SWL.gen || !SEA.lit; };
       var tB = Date.now();
       var z = M.getZoom(), sz = M.getSize();
@@ -103039,10 +103052,16 @@ function closeAlertModal(){
                WATER tab but COAST & SEA (lc-co-no-waves) and for a view away from the place (lc-wt-far), and the loop drew under it
                60 times a second on RIVERS; now it stops there, and WT.apply wakes it (SWL.wake) when the waves show again */
             var off = function(){ return pane.classList.contains('lc-co-no-waves') || pane.classList.contains('lc-wt-far'); };
+            /* SHARED WITH THE RIVERS (2026-12-27, "optimize the flow and wave animations together"): the swell is drawn 60 times a
+               second at most -- a 120 Hz screen (Macs, recent iPhones) asked for 120 -- and 30 while the river flow runs on the same
+               map (window._bvFlowOn; the flow lives in another scope). Its waves are long and slow and move by the clock, so 30 reads
+               the same, and the two together cost what one did */
+            var lastW = 0;
             var frame = function(now){
               if (!SEA.lit || SWL.draw !== dr){ if (SWL.draw === dr) SWL.raf = 0; return; }
               if (off()){ SWL.raf = 0; return; }
-              if (!document.hidden && paneOn() && cv.style.visibility !== 'hidden') SWL.draw(now);
+              var gap = window._bvFlowOn && window._bvFlowOn() ? 28 : 12;   /* a 60 Hz frame is 16.7 ms, give or take; never skip one there */
+              if (now - lastW >= gap && !document.hidden && paneOn() && cv.style.visibility !== 'hidden'){ lastW = now; SWL.draw(now); }
               SWL.raf = requestAnimationFrame(frame);
             };
             SWL.wake = function(){ if (SWL.draw === dr && SEA.lit && !SWL.raf && !off()) SWL.raf = requestAnimationFrame(frame); };
@@ -111691,7 +111710,13 @@ function closeAlertModal(){
       if (WT.smt && !window._bvSeaNamesData && !WT.snReq) WT.snReq = fetch('https://cdn.bluishvoid.com/seafloor/names_v5.json').then(function(r){ return r.json(); }).then(function(j){ window._bvSeaNamesData = j; if (window._esOceanSync) window._esOceanSync(); }).catch(function(){ WT.snReq = null; });
       return { look: WT.look, play: WT.play, gsst: WT.gsst, cur: SF.cur, chl: SF.chl, sea: SF.sea, sarg: SF.sarg, gp: SF.gp, gpe: !!SF.gpOn.gpe, gpOn: SF.gpOn, GP: SF.GP, smt: WT.smt, sm: SF.sm, st: SF.st, meta: SF.meta, mpCol: SF.mpCol, mpCls: SF.mpCls, storms: WT.storm ? STM.f : null, rain: WT.grain ? GB.rainT : null, sbm: SBM.on ? (SBM.j || (SBM.load(), null)) : null, rs: RS.on ? (RS.d || (RS.load(), null)) : null, rsAgo: RS.ago, mbs: MBS.on ? (MBS.d || (MBS.load(), null)) : null, mbsG: MBS.G, mbsCol: MBS.col, sbmK: SBM.K, sbmWho: SBM.who, trn: TRN.on ? (TRN.j || (TRN.load(), null)) : null, trnSel: TRN.sel, trnGuard: TRN.guard }; };
     WT.loc = function(t){ var k = t || WT.tab; return k === 'flood' || k === 'coast' || k === 'rivers'; };   /* RIVERS is a close map too (2026-11-07) */
-    WT.OWN = { flood: 'flood', river: 'flood', cur: 'coast', waves: 'coast', harbor: 'coast', sewer: 'flood' };
+    /* RIVERS & COAST, ONE TAB (user 2026-12-26: "merge the coast and sea visuals / view with RIVERS -- rivers are affected by the coastal
+       flows and tides and it feels misleading to separate them"): where the place has a coast, COAST & SEA's NEAR SHORE layers (tidal
+       currents, the moving sea, wind, beaches, radar currents, NYC's harbor flow) live on RIVERS, over the same water as the river flow;
+       its NEAR SHORE | OPEN SEA switch leads RIVERS' row and OPEN SEA is the old SEA view, under the same tab. WT.cz() is "the coastal
+       half is showing" -- every check that was WT.tab === 'coast' */
+    WT.cz = function(){ return WT.tab === 'coast' || (WT.tab === 'rivers' && typeof WAT !== 'undefined' && !!WAT.has().t); };
+    WT.OWN = { flood: 'flood', river: 'flood', cur: 'rivers', waves: 'rivers', harbor: 'rivers', sewer: 'flood' };
     var SF = { sea: false, chl: false, sarg: false, gp: false, cur: false, panel: false, meta: null, img: null, cv: null, st: null, sm: null };
     SF.save = function(){};
     SF.anyOn = function(){ return SF.sea || SF.chl || SF.sarg || SF.gp || SF.cur; };
@@ -111736,11 +111761,11 @@ function closeAlertModal(){
       return f(t0) + '\u2013' + f(t1 + 3600); };
     /* what the streaks ride, and from where: [u, v, 1] measured by radar, [u, v, 0] the model */
     SF.flowAt = function(la, lo){ var t = WT.tab;
-      if ((t === 'sea' && WT.scur) || (t === 'coast' && WT.hfr)){ var r = SF.hrAt(la, lo); if (r) return [r[0], r[1], 1]; }
+      if ((t === 'sea' && WT.scur) || (WT.cz() && WT.hfr)){ var r = SF.hrAt(la, lo); if (r) return [r[0], r[1], 1]; }
       if (t === 'ocean' || (t === 'sea' && WT.scur)){ var m = SF.uvAt(la, lo); if (m) return [m[0], m[1], 0]; }
       return null; };
     /* TAP FOR SPEED ON THE MAPS (2026-10-28): what the streaks ride under a tap, and whether it was measured or modeled */
-    SF.flowTap = function(e){ var t = WT.tab; if (VIEW !== 'map' || !((t === 'sea' && WT.scur) || (t === 'coast' && WT.hfr))) return; var t0 = Date.now();
+    SF.flowTap = function(e){ var t = WT.tab; if (VIEW !== 'map' || !((t === 'sea' && WT.scur) || (WT.cz() && WT.hfr))) return; var t0 = Date.now();
       setTimeout(function(){ if (INFO.at && INFO.at >= t0) return; var q = SF.flowAt(e.latlng.lat, e.latlng.lng); if (!q) return;
         var sp = Math.hypot(q[0], q[1]), N8 = ['NORTH', 'NORTHEAST', 'EAST', 'SOUTHEAST', 'SOUTH', 'SOUTHWEST', 'WEST', 'NORTHWEST'], to = N8[Math.round(((Math.atan2(q[0], q[1]) * 180 / Math.PI) + 360) % 360 / 45) % 8];
         var tq = t === 'sea' && WT.sst && WT.sstAt ? WT.sstAt(e.latlng.lat, e.latlng.lng) : null;
@@ -111756,7 +111781,7 @@ function closeAlertModal(){
         return Promise.all(R.loopT.map(function(t, i){ return new Promise(function(res){ var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function(){ var c = document.createElement('canvas'); c.width = im.width; c.height = im.height; var g = c.getContext('2d'); g.drawImage(im, 0, 0); res(g.getImageData(0, 0, im.width, im.height).data); }; im.onerror = function(){ res(null); }; im.src = 'https://cdn.bluishvoid.com/hfr/loop/' + R.k + '_' + i + '.png?v=' + H.meta.v; }); }))
           .then(function(L2){ R.loop = L2.map(function(d){ return d || R.uv0; }); }); })).then(function(){ go(0); }); };
     /* WHERE THE RADAR REACHES (2026-10-28): a faint veil over the measured water, soft-edged, so measurement and model are told apart */
-    SF.hrVeil = function(){ var want = VIEW === 'map' && ((WT.tab === 'sea' && WT.scur) || (WT.tab === 'coast' && WT.hfr)) && SF.HR.regs.length;
+    SF.hrVeil = function(){ var want = VIEW === 'map' && ((WT.tab === 'sea' && WT.scur) || (WT.cz() && WT.hfr)) && SF.HR.regs.length;
       (SF.HR.veils || []).forEach(function(l){ if (!want && M.hasLayer(l)) M.removeLayer(l); });
       if (!want) return;
       if (!SF.HR.veils || SF.HR.veilV !== SF.HR.meta.v){ (SF.HR.veils || []).forEach(function(l){ if (M.hasLayer(l)) M.removeLayer(l); }); SF.HR.veilV = SF.HR.meta.v;
@@ -111828,7 +111853,7 @@ function closeAlertModal(){
         + 'Today the surface water here is moving ' + (mph < 0.1 ? 'hardly at all' : mph.toFixed(1) + ' mph (' + (sp * 1.944).toFixed(1) + ' knots) toward the ' + dir) + '. '
         + 'Read from the sea’s height, measured by satellites: water runs around the bumps and dips of the surface, so this is the steady current, not the tide or the wind’s ripple.</div>', 'https://coastwatch.noaa.gov/'); return true; };
     SF.flowOn = function(){ var t = WT.tab, hr = SF.HR.regs.length > 0;
-      var want = (t === 'ocean' && window._waterEs !== 'ocur' && SF.cur && !!SF.F.uv) || (t === 'sea' && WT.scur && (!!SF.F.uv || hr)) || (t === 'coast' && WT.hfr && hr);
+      var want = (t === 'ocean' && window._waterEs !== 'ocur' && SF.cur && !!SF.F.uv) || (t === 'sea' && WT.scur && (!!SF.F.uv || hr)) || (WT.cz() && WT.hfr && hr);
       return VIEW === 'map' && want && !!M && !document.hidden; };
     SF.flowGo = function(){ var F = SF.F; SF.curSync();
       if (!SF.flowOn()){ if (F.cv){ F.cv.style.display = 'none'; cvFree(F.cv); } if (F.raf){ cancelAnimationFrame(F.raf); F.raf = 0; } return; }
@@ -112007,7 +112032,7 @@ function closeAlertModal(){
       } else if (SF.gpImg && M.hasLayer(SF.gpImg)) M.removeLayer(SF.gpImg);
       if (vis && SF.cur && SF.sm) SF.flowLoad();
       SF.hrVeil();
-      if (VIEW === 'map' && ((WT.tab === 'sea' && WT.scur) || (WT.tab === 'coast' && WT.hfr))){ SF.hrLoad(); if (WT.tab === 'sea'){ if (!SF.sm) SF.loadSm(); else SF.flowLoad(); } }
+      if (VIEW === 'map' && ((WT.tab === 'sea' && WT.scur) || (WT.cz() && WT.hfr))){ SF.hrLoad(); if (WT.tab === 'sea'){ if (!SF.sm) SF.loadSm(); else SF.flowLoad(); } }
       if (typeof WT !== 'undefined' && WT.sstSync) WT.sstSync();
       SF.flowGo();
       SF.draw(); SF.row();
@@ -112058,7 +112083,7 @@ function closeAlertModal(){
     SF.row = function(){
       if (typeof EK !== 'undefined' && EK.sync) EK.sync();
       var ws = document.getElementById('lc-wsum'), el = document.getElementById('lc-surf');
-      if (VIEW !== 'map' || !ws || WT.tab === 'coast'){ if (el) el.style.display = 'none'; return; }
+      if (VIEW !== 'map' || !ws || WT.cz()){ if (el) el.style.display = 'none'; return; }
       if (!el){ el = document.createElement('div'); el.id = 'lc-surf'; ws.parentNode.insertBefore(el, ws.nextSibling);
         el.addEventListener('click', function(e){ var sm = e.target.closest('[data-sm]'); if (sm){ e.stopPropagation(); var mm = sm.getAttribute('data-sm');
             if (mm === 'week' || (SGM.d && SGM.d.maps.indexOf(mm) >= 0)) SGM.pick(mm); return; }
@@ -112876,7 +112901,7 @@ function closeAlertModal(){
           BCH.d = Object.keys(by).map(function(k){ var b = by[k], v = b.pts.map(function(p){ return p[1]; }).filter(function(x){ return x != null && isFinite(x); }); b.max = v.length ? Math.max.apply(null, v) : null; return b; });
           var days = BCH.d.map(function(b){ return b.day; }).sort(); BCH.last = days.length ? GB.dfmt(days[days.length - 1]) + ', ' + days[days.length - 1].slice(0, 4) : '';
           BCH.req = null; BCH.L = null; WT.apply(); }).catch(function(){ BCH.req = null; }); };
-    BCH.sync = function(){ var on = VIEW === 'map' && WT.tab === 'coast' && WT.bch && BCH.d && nycHere();
+    BCH.sync = function(){ var on = VIEW === 'map' && WT.cz() && WT.bch && BCH.d && nycHere();
       if (!on){ if (BCH.L && M.hasLayer(BCH.L)) M.removeLayer(BCH.L); return; }
       if (!BCH.L){ GB.pane('lcBch', 449); BCH.L = L.layerGroup();
         BCH.d.forEach(function(b){ L.circleMarker([b.at[0], b.at[1]], { pane: 'lcBch', radius: 7, color: '#fff', weight: 1.6, fillColor: BCH.col(b.max), fillOpacity: .95 }).on('click', function(ev){ L.DomEvent.stop(ev);
@@ -112907,7 +112932,7 @@ function closeAlertModal(){
           + (a > BCN.FRESH ? ' <b>That sample is ' + (a > 60 ? Math.round(a / 30.4) + ' months' : a + ' days') + ' old</b>, the newest this state has published: it is not today\u2019s water.' : '')
           + (r[7] ? ' <b>Its record on file:</b> sampled on ' + r[7] + ' day' + (r[7] === 1 ? '' : 's') + ' in the last 18 months' + (r[8] ? ', ' + r[8] + ' of them over the limit' : ', none over the limit') + (a > BCN.FRESH ? ' (the ring\u2019s color).' : '.') : '');
       INFO.show(String(r[2]).toUpperCase(), String(r[3]).toUpperCase().replace(/[<>]/g, '') + (day ? ' · SAMPLED ' + day : ''), '<div style="font:500 11px/1.5 system-ui,sans-serif;margin-top:5px;">' + body + ' There is no national feed of today’s advisories: check the state or county health department before swimming.</div>', 'https://www.epa.gov/beaches/find-information-about-your-beach'); };
-    BCN.sync = function(){ var on = VIEW === 'map' && WT.tab === 'coast' && WT.bch && BCN.d && !nycHere();
+    BCN.sync = function(){ var on = VIEW === 'map' && WT.cz() && WT.bch && BCN.d && !nycHere();
       if (!on){ if (BCN.L && M.hasLayer(BCN.L)) M.removeLayer(BCN.L); return; }
       if (!BCN.L){ GB.pane('lcBchN', 449); var rd = L.canvas({ pane: 'lcBchN', padding: .3 }); BCN.L = L.layerGroup();
         (BCN.d.st || []).forEach(function(r){ var a = BCN.age(r), fresh = a != null && a <= BCN.FRESH, c = BCN.COL[fresh ? BCN.lvl(r) : BCN.rec(r)];
@@ -113866,6 +113891,10 @@ function closeAlertModal(){
     /* the strip's key: the ramp for the picture on screen */
     SNW.key = function(){ if (!SNW.lit) return []; var D = SNW.d; if (SNW.p === 'fc') return [1, 2, 3].map(function(n){ return [SNW.FCC[n][0], 'DAY ' + SNW.day + ' · 4 IN OR MORE: ' + SNW.FCC[n][1]]; });
       var S = D && D.stops ? D.stops[SNW.p === 'depth' ? 'd' : 'sf'] : []; return S.filter(function(s, i){ return i % 2 === 0 || i === S.length - 1; }).map(function(s){ return [s[1], s[0] + '"' + (s === S[S.length - 1] ? '+' : '')]; }); };
+    WT.WQ = [['pol:imp', 'IMPAIRED WATERS'], ['pol:pfas', 'PFAS IN TAP WATER'], ['pol:hab', 'ALGAL BLOOMS'], ['pol:spill', 'SPILLS'], ['pol:pipe', 'DISCHARGE PIPES'], ['go:pol', 'SUPERFUND, IN LAND \u203a']];
+    WT.wqN = function(){ return WT.WQ.filter(function(q){ return q[0].indexOf('pol:') === 0 && WT.isOn(q[0]); }).length; };
+    /* open while one of its maps is on (so it can be turned off), or when asked; never remembered (fresh slate) */
+    WT.wqOpen = function(){ return WT.wq == null ? WT.wqN() > 0 : !!WT.wq; };
     WT.CHIPS = function(){
       if (WT.tab === 'riv') return [['seg:scope', ''], ['rv:', '']];                 /* NATIONWIDE: FLOODS NOW's row (FLN.chips) after the switch */
       if (WT.tab === 'hur') return [['hu:', '']];                                   /* HURRICANES too (HUR.chips) */
@@ -113874,12 +113903,18 @@ function closeAlertModal(){
          - COAST and SEA lose SEAMOUNTS (a deep-ocean layer: OCEAN's). SEA is what is near the place: its temperature, the marine forecast, wind, buoys,
            Argo, the Gulf Stream; CURRENTS, RAIN FROM SPACE and ATLANTIC OVERTURNING are OCEAN's. STORMS has one home, HURRICANES.
          - OCEAN's fourteen switches sit under four small labels, two groups a row (lab: / brk: below; WT.balance lays the rows). */
-      if (WT.tab === 'rivers') return WT.usHere() ? [['flow', 'RIVER FLOW'], ['pol:imp', 'IMPAIRED WATERS'], ['pol:pfas', 'PFAS IN TAP WATER'], ['pol:hab', 'ALGAL BLOOMS'], ['pol:spill', 'SPILLS'], ['pol:pipe', 'DISCHARGE PIPES'], ['go:pol', 'SUPERFUND, IN LAND \u203a']] : [];   /* RIVERS: the rivers are the view; EPA's pollution maps on request (POL) */
+      /* RIVERS & COAST'S ROWS (user 2026-12-27, "do them all"): the NEAR SHORE | OPEN SEA switch on a line of its own (it changes the
+         view, the chips under it are layers), then the layers, then -- folded behind WATER QUALITY, opened as a row of its own beneath --
+         EPA's pollution maps, which made two of the phone's six rows. Inland RIVERS folds them the same way */
+      if (WT.tab === 'rivers' && WT.cz()) return [['seg:shore', 'solo'], ['nl:', ''], ['flow', 'RIVER FLOW'], ['co:cur', 'TIDAL CURRENTS'], ['co:waves', 'WAVES'], ['wind', 'WIND FLOW']]
+        .concat(nycHere() ? [['co:harbor', 'HARBOR FLOW']] : []).concat(WT.hfrHere() ? [['hfr', 'RADAR CURRENTS']].concat(WT.hfr ? [['hplay', 'PLAY 12 H']] : []) : [])
+        .concat(WT.usHere() ? [['bch', 'BEACHES'], ['wq', 'WATER QUALITY']] : []).concat(WT.usHere() && WT.wqOpen() ? [['nl:', '']].concat(WT.WQ) : []);
+      if (WT.tab === 'rivers') return WT.usHere() ? [['flow', 'RIVER FLOW'], ['wq', 'WATER QUALITY']].concat(WT.wqOpen() ? [['nl:', '']].concat(WT.WQ) : []) : [];   /* RIVERS: the rivers are the view; EPA's pollution maps on request (POL) */
       if (WT.tab === 'snow') return [['sn:', '']];                                   /* SNOW (SNW.chips) */
       if (WT.tab === 'flood') return [['seg:scope', ''], ['co:flood', 'FLOOD MAP'], ['co:river', 'RIVER GAUGES'], ['soil', 'SOAKED GROUND']].concat(WT.usHere() ? [['fz', 'FLOOD ZONES']] : []).concat(WAT.has().t ? [['slr', 'SEA LEVEL RISE']] : []).concat(WT.surgeHere() ? [['surge', 'HURRICANE SURGE']] : []).concat(nycHere() ? [['co:sewer', 'SEWER OUTFALLS']] : []).concat(GH.inCity() ? [['ghost', 'HISTORICAL WATERS']] : []);
       /* COAST & SEA, ONE TAB (user 2026-12-05: "do the four subtab merges"): where the place has a coast, NEAR SHORE | OPEN SEA leads the row and switches between what were the COAST and SEA tabs */
       if (WT.tab === 'coast') return [['seg:shore', ''], ['co:cur', 'TIDAL CURRENTS'], ['co:waves', 'WAVES'], ['wind', 'WIND FLOW']].concat(nycHere() ? [['co:harbor', 'HARBOR FLOW'], ['bch', 'BEACHES']] : WT.usHere() ? [['bch', 'BEACHES']] : []).concat(WT.hfrHere() ? [['hfr', 'RADAR CURRENTS']].concat(WT.hfr ? [['hplay', 'PLAY 12 H']] : []) : []);
-      if (WT.tab === 'sea') return (WAT.has().t ? [['seg:shore', '']] : []).concat([['seg:sst', ''], ['mz', 'MARINE FORECAST'], ['wind', 'WIND FLOW'], ['buoy', 'BUOYS'], ['argo', 'ARGO FLOATS'], ['v:gulf', 'GULF STREAM']]);   /* the overturning from SEA too (user 2026-11-30: "do 1 2 3") */
+      if (WT.tab === 'sea') return (WAT.has().t ? [['seg:shore', 'solo'], ['nl:', '']] : []).concat([['seg:sst', ''], ['mz', 'MARINE FORECAST'], ['wind', 'WIND FLOW'], ['buoy', 'BUOYS'], ['argo', 'ARGO FLOATS'], ['v:gulf', 'GULF STREAM']]);   /* the overturning from SEA too (user 2026-11-30: "do 1 2 3") */
       return [['lab:', 'THE WATER']].concat(WT.globeOn() || window._waterEs === 'enso' ? [['play', 'PLAY THE DAY']] : []).concat([['cur', 'CURRENTS'], ['gsst', 'SEA TEMPERATURE'], ['grain', 'RAIN FROM SPACE'], ['chl', 'OCEAN COLOR'], ['div:', ''], ['lab:', 'THE BIG PATTERNS'], ['v:enso', 'EL NIÑO'], ['v:amoc', 'ATLANTIC OVERTURNING'], ['go:msn', 'MONSOONS, IN EARTH SYSTEMS \u203a'],
         ['brk:', ''], ['lab:', 'ADRIFT'], ['sarg', 'SARGASSUM'], ['gp', 'GARBAGE PATCHES'], ['div:', ''], ['lab:', 'THE FLOOR'], ['smt', 'SEAMOUNTS'], ['trn', 'TRENCHES'], ['sbm', 'DEEP-SEA MINING'], ['mbs', 'DEEP-SEA SIGHTINGS'], ['rs', 'RESEARCH SHIPS']]); };
     /* STREAKS | DYE (user 2026-10-28, "yes do all"): how the globe draws the currents, remembered (bv_lc_look) */
@@ -113956,7 +113991,7 @@ function closeAlertModal(){
       if (el) el.style.display = want ? '' : 'none';
       var bar = document.getElementById('lc-esbar'); if (bar && !want) bar.innerHTML = ''; };
     LCRES.push(function(){ if (WT.esk) WT.hostSync(); });   /* back from the globe the pane counts as unseen until its observer fires */
-    WT.isOn = function(k){ if (k === 'wind') return typeof WF !== 'undefined' && !!WF.onW && !window._waterEs; if (k.indexOf('es:') === 0) return window._waterEs === k.slice(3); if (k.indexOf('v:') === 0 && window._waterEs === k.slice(2)) return true; if (window._waterEs && window._waterEs !== 'ocur') return false;   /* a story is up: the map's layers are not */
+    WT.isOn = function(k){ if (k === 'wq') return WT.wqN() > 0; if (k === 'wind') return typeof WF !== 'undefined' && !!WF.onW && !window._waterEs; if (k.indexOf('es:') === 0) return window._waterEs === k.slice(3); if (k.indexOf('v:') === 0 && window._waterEs === k.slice(2)) return true; if (window._waterEs && window._waterEs !== 'ocur') return false;   /* a story is up: the map's layers are not */
       if (k === 'rvall') return !!window._bvRvAll; if (k.indexOf('co:') === 0) return !!WT.co[k.slice(3)]; if (k === 'ghost') return !!GH.on; if (k.indexOf('v:') === 0) return WT.esk === k.slice(2) || window._waterEs === k.slice(2);
       if (k === 'sst' || k === 'anom') return WT.sst === k; if (k === 'buoy') return WT.buoy; if (k === 'mz') return MZ.on; if (k === 'argo') return AR.on; if (k === 'smt') return WT.smt; if (k === 'scur') return WT.scur; if (k === 'rain') return WT.rain; if (k === 'soil') return WT.soil; if (k.indexOf('pol:') === 0) return !!POL[k.slice(4)]; if (k.indexOf('pu:') === 0) return POL.use === k.slice(3); if (k.indexOf('ps:') === 0) return POL.spT === k.slice(3); if (k === 'fz') return !!WT.fz; if (k === 'slr') return !!WT.slr; if (k === 'surge') return !!WT.surge; if (k === 'flow') return FLW.on; if (k === 'storm') return WT.storm; if (k === 'sbm') return SBM.on; if (k === 'rs') return RS.on; if (k === 'mbs') return MBS.on; if (k === 'trn') return TRN.on; if (k === 'bch') return WT.bch; if (k === 'grain') return WT.grain; if (k === 'hfr') return WT.hfr; if (k === 'play') return WT.play; if (k === 'hplay') return WT.hplay; if (k === 'gsst') return WT.gsst; if (k.indexOf('lk:') === 0) return WT.look === k.slice(3); return !!SF[k]; };
     WT.menu = null;                                            /* 'argo' | 'gp' while its menu is open */
@@ -113981,11 +114016,16 @@ function closeAlertModal(){
     RVC.sync = function(){ var on = VIEW === 'map' && typeof WT !== 'undefined' && WT.tab === 'rivers' && !window._waterEs, el = RVC.el();
       if (!on){ el.style.display = 'none'; return; }
       var nm = String(((window.LOCATION || {}).name) || '').toUpperCase();
-      var h = '<div class="dt-vbig">EVERY RIVER AND CREEK</div>'
-        + '<div class="dt-vsub">1.1 MILLION REACHES · NORTH AMERICA AND THE CARIBBEAN · DOWN TO CREEKS DRAINING ~3 SQ MI' + (nm ? ' · AROUND ' + esc(nm) : '') + '</div>'
+      /* RIVERS & COAST (user 2026-12-27, "do them all"): where the place has a coast the words cover the tide and the sea too */
+      var cz = WT.cz && WT.cz();
+      var h = (cz ? '<div class="dt-vbig">WHERE THE RIVERS MEET THE SEA</div>'
+          + '<div class="dt-vsub">RIVERS \u00b7 TIDAL CURRENTS \u00b7 WAVES' + (nycHere() ? ' \u00b7 HARBOR FLOW' : '') + (nm ? ' \u00b7 AROUND ' + esc(nm) : '') + '</div>'
+        : '<div class="dt-vbig">EVERY RIVER AND CREEK</div>'
+          + '<div class="dt-vsub">1.1 MILLION REACHES · NORTH AMERICA AND THE CARIBBEAN · DOWN TO CREEKS DRAINING ~3 SQ MI' + (nm ? ' · AROUND ' + esc(nm) : '') + '</div>')
         + ((typeof POL !== 'undefined' && POL.sumH) || '') + (typeof PTH !== 'undefined' ? PTH.html() : '')
-        + (typeof POL !== 'undefined' && (POL.imp || POL.sf || POL.pfas) ? '' : '<div class="dt-text">Every stream NGA traced off its TanDEM-X elevation survey, from the Mississippi down to the creek in the next hollow. A line widens with the land it drains, so the trunks stand out and each watershed shows its own branching; zoom out for the basins, in for the creeks. From about street level the map hands over to its own mapped channels. '
-        + '<a href="https://geoglows.ecmwf.int/" target="_blank" rel="noopener" style="color:#fff;">GEOGLOWS</a> / NGA TDX-Hydro, CC BY-SA 4.0.</div>');
+        + (typeof POL !== 'undefined' && (POL.imp || POL.sf || POL.pfas) ? '' : cz
+          ? '<div class="dt-text">The rivers run down to the coast and the tide runs back up them. River flow comes from the USGS gauges; in the harbors and sounds it is NOAA\u2019s tidal current for right now, flooding in or ebbing out; offshore the swell bends to the seafloor as it comes ashore. Zoom out for the basins, in for the creeks and the harbor.</div>'
+          : '<div class="dt-text">Every stream NGA traced off its TanDEM-X elevation survey, from the Mississippi down to the creek in the next hollow. A line widens with the land it drains, so the trunks stand out and each watershed shows its own branching; zoom out for the basins, in for the creeks. From about street level the map hands over to its own mapped channels.</div>');
       if (el.innerHTML !== h) el.innerHTML = h; el.style.display = ''; };
     /* RIVER FLOW (user 2026-12-24, in Charleston: "can we add river flow to the rivers around charleston?" -> "yes build both in a
        lab"). Two halves, any US place, on WATER > RIVERS (chip RIVER FLOW, on when RIVERS opens, never remembered):
@@ -114166,7 +114206,10 @@ function closeAlertModal(){
       /* the water's own blue under the harbor's tone (the city map's water), then the TIDAL preset: lighter .33, darker .374.
          SOFT EDGES (user 2026-12-26: "do 3"): the flat blue ends well inside the moving water (it read as fog over the open sea where the
          field fades out), so the reach ends in streaks thinning out, not in a wash */
-      '  float f = tq > 0. ? tq * .8 : -tq * .62, as = .66 * mm * f, ab = .66 * smoothstep(.72, .97, mk);',   /* the same tones as before in open water */
+      /* RIVER BLUE INTO THE SEA'S (user 2026-12-27: "can we belnd the river blue with the ocean blue?"): the rivers' flat blue ended in
+         the first half of the reach's fading band -- a line where a river opens into the harbor's or the ocean's navy. It now eases out
+         over the whole band, to nothing where the moving water ends (the band's own edge is 120/255) */
+      '  float f = tq > 0. ? tq * .8 : -tq * .62, as = .66 * mm * f, ab = .66 * smoothstep(.47, 1., mk);',   /* the same tones as before in open water */
       '  vec3 sc = tq > 0. ? vec3(.36, .60, .86) : vec3(.01, .05, .15), col = sc * as + vec3(.11, .25, .44) * ab * (1. - as);',
       '  float dn = (hs(gl_FragCoord.xy) - .5) / 255.;',
       '  gl_FragColor = vec4(col + dn, as + ab * (1. - as)); }'].join('\n');
@@ -114201,6 +114244,7 @@ function closeAlertModal(){
           if (!newer) return; if (nq){ g.v = nq.v; g.t = nq.t; } if (nv) g.vel = nv;
           Promise.resolve(g.vel ? null : FLW.rate(g)).then(function(rt){ g.sp = FLW.speed(g, rt); rr.from = rr.cur; rr.to = g.sp.v; rr.t0 = Date.now(); }); }); }); };
     FLW.shDirty = function(){ FLW.SH.dirty = true; FLW.shWake(); };
+    FLW.csig = function(C){ return (C || []).map(function(q){ return Math.round(q.ft * 4) + (q.fl ? 'f' : 'e'); }).join(','); };   /* a quarter foot a second, and which way */
     FLW.shTex = function(gl, w, h, data){ var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -114229,6 +114273,7 @@ function closeAlertModal(){
          -- flood or ebb heading, knots as feet a second at the same 600x -- that the bank fill carries through the water around it.
          Close in only (z11+), where the water is the map's own; a seed on land is dropped there. */
       var CS = z >= 11 ? FLW.curSeeds() : [], cd = H.cd || (H.cd = document.createElement('canvas')); cd.width = W; cd.height = Hh; var cx = cd.getContext('2d'), cn0 = H.cn;
+      H.csig = FLW.csig(CS);
       CS.forEach(function(q){ top = Math.max(top, pxs(q.ft)); }); H.uK = Math.max(4, Math.min(16, top / 15)); H.fx = top > 240 ? Math.round(600 * 240 / top) : 600; H.cn = CS.length;
       if (!!cn0 !== !!H.cn || (fx0 && fx0 !== H.fx)){ try { EK.sync(); } catch(e){} }
       var sg = H.sg || (H.sg = document.createElement('canvas')); sg.width = W; sg.height = Hh; var sx = sg.getContext('2d'); sx.lineCap = 'round'; sx.lineJoin = 'round';
@@ -114326,7 +114371,8 @@ function closeAlertModal(){
     FLW.curSeeds = function(){ if (typeof SEA === 'undefined' || typeof seaSpeed !== 'function') return [];
       try { SEA.read(); } catch(e){}
       var b = M.getBounds().pad(.15), now = Date.now(), o = [];
-      for (var k in SEA.all){ var q = SEA.all[k]; if (!b.contains([q.la, q.lo])) continue; var r = seaSpeed(SEA.cp[k], now); if (!r) continue;
+      var cx = typeof WT !== 'undefined' && WT.co && WT.co.harbor && typeof nycHere === 'function' && nycHere() && typeof cfX === 'function' && cfX() && cfX().box;   /* NYC: THE CITY's harbor flow has the harbor */
+      for (var k in SEA.all){ var q = SEA.all[k]; if (!b.contains([q.la, q.lo])) continue; if (cx && q.la > cx.s && q.la < cx.n && q.lo > cx.w && q.lo < cx.e) continue; var r = seaSpeed(SEA.cp[k], now); if (!r) continue;
         var a = (r.v > 0 ? r.fd : r.ed) * Math.PI / 180; if (!isFinite(a)) continue;
         o.push({ la: q.la, lo: q.lo, ft: Math.abs(r.v) * 1.68781, e: Math.sin(a), n: Math.cos(a), fl: r.v > 0 }); }
       return o; };
@@ -114371,13 +114417,14 @@ function closeAlertModal(){
          continental level"): no frame is asked for while the layer is off, the map is off screen, the tab is hidden or no river
          is lit; a pan, a zoom, the layer, the map scrolling back or the tab returning wakes it (FLW.shWake) */
       var frame = function(ts){ H.raf = 0;
+        if (last && ts - last < 12 && !H.dirty){ H.raf = requestAnimationFrame(frame); return; }   /* 60 a second at most: a 120 Hz screen asked twice that (2026-12-27) */
         var sdt = last ? Math.min(1 / 30, (ts - last) / 1000) : 1 / 60; last = ts;
         if (ts - chk > 800){ chk = ts; var bx = M.getContainer().getBoundingClientRect(); seen = bx.bottom > 0 && bx.top < innerHeight; }
         var on = seen && FLW.lay && M.hasLayer(FLW.lay) && (FLW.R.length || H.cn || H.dirty) && !document.hidden;
         if (!on){ if (H.cv && H.cv.style.visibility !== 'hidden') H.cv.style.visibility = 'hidden'; last = 0; chk = 0; return; }
         H.raf = requestAnimationFrame(frame);
         if (ts - (H.ez || 0) > 3000){ H.ez = ts; var nw = Date.now(), nk = typeof SEA !== 'undefined' ? Object.keys(SEA.all).length : 0;
-          if (nk !== H.seaN){ H.seaN = nk; H.dirty = true; } if (H.cn && nw - (H.curAt || 0) > 6e4){ H.curAt = nw; H.dirty = true; } FLW.R.forEach(function(r){ if (r.t0 == null) return; var f = Math.min(1, (nw - r.t0) / 45000), e = f * f * (3 - 2 * f);
+          if (nk !== H.seaN){ H.seaN = nk; H.dirty = true; } if (H.cn && nw - (H.curAt || 0) > 6e4){ H.curAt = nw; var sg = FLW.csig(FLW.curSeeds()); if (sg !== H.csig) H.dirty = true; }   /* only when a station's current has moved on */ FLW.R.forEach(function(r){ if (r.t0 == null) return; var f = Math.min(1, (nw - r.t0) / 45000), e = f * f * (3 - 2 * f);
           r.cur = r.from + (r.to - r.from) * e; if (f >= 1) r.t0 = null; H.dirty = true; }); }
         if (H.dirty) FLW.shLay();
         var gl = H.gl; if (!gl || !H.W || H.zooming) return;
@@ -114398,6 +114445,7 @@ function closeAlertModal(){
       document.addEventListener('visibilitychange', function(){ if (!document.hidden) FLW.shWake(); });
       FLW.shWake(); };
     FLW.shWake = function(){ var H = FLW.SH; if (H.frame && !H.raf) H.raf = requestAnimationFrame(H.frame); };
+    window._bvFlowOn = function(){ var H = FLW.SH; return !!(H.raf && H.cv && H.cv.style.visibility !== 'hidden'); };   /* the moving sea draws less while this runs */
     /* a small line chart: [[ms, cfs]...] measured, the forecast dashed; a zero line when the water ran both ways */
     FLW.chart = function(S, F){ var all = S.concat(F || []); if (all.length < 3) return '';
       var W = 300, H = 74, pl = 34, pr = 4, pt = 6, pb = 14, t0 = all[0][0], t1 = all[all.length - 1][0], lo = Math.min.apply(null, all.map(function(x){ return x[1]; })), hi = Math.max.apply(null, all.map(function(x){ return x[1]; }));
@@ -115292,12 +115340,13 @@ function closeAlertModal(){
       /* the options row stays open until its chip is tapped again (a click elsewhere used to shut the popover) */
       return b; };
     WT.chipHtml = function(q){ var k = q[0]; if (k === 'rv:') return FLN.chips(); if (k === 'hu:') return HUR.chips(); if (k === 'sn:') return SNW.chips();
-      if (k === 'lab:') return '<span class="wt-glab">' + q[1] + '</span>'; if (k === 'div:') return '<span class="wt-div"></span>'; if (k === 'brk:') return '<span class="wt-brk" data-brk="1"></span>';
+      if (k === 'lab:') return '<span class="wt-glab">' + q[1] + '</span>'; if (k === 'nl:') return '<span class="wt-brk wt-nl" data-brk="1"></span>';   /* a new line, on a phone too */ if (k === 'div:') return '<span class="wt-div"></span>'; if (k === 'brk:') return '<span class="wt-brk" data-brk="1"></span>';
       if (k === 'seg:scope') return '<span class="wt-seg">' + [['sc:here', 'HERE'], ['sc:nat', 'NATIONWIDE']].map(function(x){ var on = x[0] === 'sc:nat' ? WT.tab === 'riv' : WT.tab === 'flood'; return '<button type="button" class="wt-chip' + (on ? ' on' : '') + '" data-wc="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</span><span class="wt-div"></span>';
-      if (k === 'seg:shore') return '<span class="wt-seg">' + [['coast', 'NEAR SHORE'], ['sea', 'OPEN SEA']].map(function(x){ return '<button type="button" class="wt-chip' + (WT.tab === x[0] ? ' on' : '') + '" data-wt="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</span><span class="wt-div"></span>';
+      if (k === 'seg:shore') return '<span class="wt-seg">' + [['rivers', 'NEAR SHORE'], ['sea', 'OPEN SEA']].map(function(x){ return '<button type="button" class="wt-chip' + (WT.tab === x[0] ? ' on' : '') + '" data-wt="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</span>' + (q[1] === 'solo' ? '' : '<span class="wt-div"></span>');
       if (k === 'seg:look') return '<span class="wt-seg">' + [['lk:streaks', 'STREAKS'], ['lk:dye', 'DYE']].map(function(x){ return '<button type="button" class="wt-chip' + (WT.isOn(x[0]) ? ' on' : '') + '" data-wc="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</span>';
       if (k === 'seg:sst') return '<span class="wt-seg">' + [['sst', 'TEMPERATURE'], ['anom', 'VS NORMAL']].map(function(x){ return '<button type="button" class="wt-chip' + (WT.isOn(x[0]) ? ' on' : '') + '" data-wc="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</span>';
       var lab = q[1], menu = '';
+      if (k === 'wq'){ var wn = WT.wqN(); lab = 'WATER QUALITY' + (wn ? ' \u00b7 ' + wn : '') + (WT.wqOpen() ? ' \u25b4' : ' \u25be'); }
       if (k === 'argo' && AR.on && !window._waterEs) lab = 'ARGO · ' + AR.MODES[AR.mode].lab + (WT.menu === 'argo' ? ' ▴' : ' ▾');
       if (k === 'gp' && SF.gp && (!window._waterEs || window._waterEs === 'ocur')) lab = 'GARBAGE PATCHES' + (WT.menu === 'gp' ? ' ▴' : ' ▾');
       if (WT.menu === k && k === 'argo') menu = '<div class="wt-menu"><b>COLOR BY</b>' + Object.keys(AR.MODES).map(function(m){ return '<button type="button" data-wm="am:' + m + '" class="' + (AR.mode === m ? 'on' : '') + '">' + AR.MODES[m].lab + '</button>'; }).join('')
@@ -115334,12 +115383,12 @@ function closeAlertModal(){
       WT.apply(); if (window._waterEs === 'ocur' && window._esOceanSync) window._esOceanSync(); };
     WT.render = function(){ var b = WT.el(); if (!b) return;
       if (WT.coAuto()){ WT.apply(); return; }                    /* the place changed what FLOODING opens with: apply, which renders again */
-      if (WT.tab === 'coast' && !WAT.has().t) WT.tab = 'flood';
+      if (WT.tab === 'coast') WT.tab = 'rivers';   /* COAST is RIVERS & COAST's near shore now */
       /* RIVERS (user 2026-11-07: "give rivers its own tab in WATER and show the rivers at full detail, FLOODING doesnt need every
          river now"): every reach NGA's survey traced, always on there; the other WATER tabs keep the dense default */
       /* FLOODING AND FLOODS NOW ARE ONE TAB (user 2026-11-07: "having FLOODING and FLOODS NOW as two different tabs feels redundant"): the
          place's floods and the country's, one HERE | NATIONWIDE switch at the head of the chip row; 'riv' stays the NATIONWIDE state inside */
-      var tabs = [['flood', 'FLOODING'], ['rivers', 'RIVERS'], ['snow', 'SNOW']].concat(WAT.has().t ? [['coast', 'COAST & SEA']] : [['sea', 'SEA']]).concat([['hur', 'HURRICANES'], ['ocean', 'OCEAN']]).map(function(q){ return '<button type="button" class="wt-tab' + (WT.tab === q[0] || (q[0] === 'flood' && WT.tab === 'riv') || (q[0] === 'coast' && WT.tab === 'sea') ? ' on' : '') + '" data-wt="' + q[0] + '">' + ((q[0] === 'flood' && window._bvHzLab && window._bvHzLab('flood')) || q[1]) + '</button>'; }).join('');
+      var tabs = [['flood', 'FLOODING'], ['rivers', WAT.has().t ? 'RIVERS & COAST' : 'RIVERS'], ['snow', 'SNOW']].concat(WAT.has().t ? [] : [['sea', 'SEA']]).concat([['hur', 'HURRICANES'], ['ocean', 'OCEAN']]).map(function(q){ return '<button type="button" class="wt-tab' + (WT.tab === q[0] || (q[0] === 'flood' && WT.tab === 'riv') || (q[0] === 'rivers' && WT.tab === 'sea' && WAT.has().t) ? ' on' : '') + '" data-wt="' + q[0] + '">' + ((q[0] === 'flood' && window._bvHzLab && window._bvHzLab('flood')) || q[1]) + '</button>'; }).join('');
       var L4 = WT.CHIPS(), lay = L4.filter(function(q){ return q[0].indexOf('es:') !== 0; }), sto = L4.filter(function(q){ return q[0].indexOf('es:') === 0; });
       var chips = lay.map(WT.chipHtml).join('') + (sto.length ? '<span class="wt-div"></span>' + sto.map(WT.chipHtml).join('') : '');
       /* the open menu lives outside the chip row (on a phone that row scrolls sideways and clipped it), placed under its chip below */
@@ -115425,18 +115474,20 @@ function closeAlertModal(){
       if (WT.tab === 'riv' && VIEW === 'map' && !window._waterEs) FLN.enter(); else FLN.leave(); pane.classList.toggle('lc-wt-riv', WT.tab === 'riv');
       if (WT.tab === 'hur' && VIEW === 'map' && !window._waterEs) HUR.enter(); else HUR.leave(); pane.classList.toggle('lc-wt-hur', WT.tab === 'hur');
       if (WT.tab === 'snow' && VIEW === 'map' && !window._waterEs) SNW.enter(); else SNW.leave(); pane.classList.toggle('lc-wt-snow', WT.tab === 'snow');
-      pane.classList.toggle('lc-wt-far', !WT.loc()); pane.classList.toggle('lc-wt-flood', WT.tab === 'flood'); pane.classList.toggle('lc-wt-coast', WT.tab === 'coast');
+      pane.classList.toggle('lc-wt-far', !WT.loc()); pane.classList.toggle('lc-wt-flood', WT.tab === 'flood'); pane.classList.toggle('lc-wt-coast', WT.cz());
       Object.keys(WT.co).forEach(function(k){ pane.classList.toggle('lc-co-no-' + k, !WT.co[k] || WT.OWN[k] !== WT.tab); });   /* each layer on its own tab only */
       if (typeof SWL !== 'undefined' && SWL.wake) SWL.wake();   /* the moving sea sleeps off its tab; back on it, it runs again */
+      if (typeof SWL !== 'undefined' && SWL.wakeB) SWL.wakeB();  /* and a build it skipped while hidden is made now */
       /* THE SEWER OUTFALLS ON FLOODING (user 2026-10-28: "where is the sewage drainage on flooding?"): THE CITY's 435 pipe mouths, drawn by
          the harbor's layer -- shown on FLOODING by SEWER OUTFALLS, and on COAST with HARBOR FLOW as before */
-      pane.classList.toggle('lc-pipes-off', !((WT.tab === 'coast' && WT.co.harbor) || (WT.tab === 'flood' && WT.co.sewer)));
-      window._wHarborOff = !((WT.tab === 'coast' && WT.co.harbor) || (WT.tab === 'flood' && WT.co.sewer)); GH.sync();   /* FLOODING's SEWER OUTFALLS runs the dye too (2026-11-12) */
+      pane.classList.toggle('lc-pipes-off', !((WT.cz() && WT.co.harbor) || (WT.tab === 'flood' && WT.co.sewer)));
+      window._wHarborOff = !((WT.cz() && WT.co.harbor) || (WT.tab === 'flood' && WT.co.sewer)); GH.sync();   /* FLOODING's SEWER OUTFALLS runs the dye too (2026-11-12) */
       WT.hostSync(); SF.sync(); AR.sync(); WT.sstSync(); WT.ngSync(); STM.sync(); SBM.sync(); RS.sync(); MBS.sync(); BCH.sync(); BCN.sync(); POL.sync(); WT.smtSync(); MZ.sync(); EK.sync(); WT.sumSync(); if (OV.buoyRead) OV.buoyRead(true); if (OV.draw) OV.draw(); WSUM.sync(); SF.row(); WT.render();
       if (window._cwSecSync) window._cwSecSync(); };
     WT.chip = function(k){
       if (k === 'go:msn'){ try { var be = document.querySelector('#cw-secbar [data-sec="es"]'); if (be) be.click(); setTimeout(function(){ try { window._bvEsView('monsoon'); } catch(e){} }, 900); } catch(e){} return; }
       if (k === 'go:pol'){ try { window._lcPick('land'); } catch(e){} setTimeout(function(){ try { LND.mode = 'pol'; LND.PL.sf = true; LND.save(); LND.sync(); } catch(e2){} }, 350); return; }   /* SUPERFUND's one home is LAND > POLLUTION (2026-12-05) */
+      if (k === 'wq'){ WT.wq = !WT.wqOpen(); WT.render(); return; }   /* WATER QUALITY opens its row, or folds it */
       if (k === 'sc:here'){ if (WT.tab !== 'flood') WT.set('flood'); return; }
       if (k === 'sc:nat'){ if (WT.tab !== 'riv') WT.set('riv'); return; }
       if (k.indexOf('rv:') === 0){ FLN.chip(k.slice(3)); return; }
@@ -115485,7 +115536,7 @@ function closeAlertModal(){
       else if (k === 'wind'){ WF.onW = !WF.onW; if (!WF.onW){ WF.key = ''; WF.F = null; WF.G = null; } }   /* the forecast model's surface wind, moving (WF); off on every visit */
       else if (k === 'scur'){ WT.scur = !WT.scur; try { localStorage.setItem('bv_lc_scur', WT.scur ? '1' : '0'); } catch(e){} }
       else if (k === 'hfr'){ WT.hfr = !WT.hfr; if (!WT.hfr && WT.hplay){ WT.hplay = false; SF.hrPlay(false); } try { localStorage.setItem('bv_lc_hfr', WT.hfr ? '1' : '0'); } catch(e){}
-        if (WT.hfr){ var gof = function(){ if (WT.hfr && WT.tab === 'coast') WT.hfrFind(); }; if (SF.HR.regs.length) gof(); else setTimeout(function(){ SF.hrLoad(); var w0 = Date.now(), iv = setInterval(function(){ if (SF.HR.regs.length || Date.now() - w0 > 8000){ clearInterval(iv); gof(); } }, 300); }, 0); } }
+        if (WT.hfr){ var gof = function(){ if (WT.hfr && WT.cz()) WT.hfrFind(); }; if (SF.HR.regs.length) gof(); else setTimeout(function(){ SF.hrLoad(); var w0 = Date.now(), iv = setInterval(function(){ if (SF.HR.regs.length || Date.now() - w0 > 8000){ clearInterval(iv); gof(); } }, 300); }, 0); } }
       else if (k === 'smt'){ WT.smt = !WT.smt; try { localStorage.setItem('bv_lc_smt', WT.smt ? '1' : '0'); } catch(e){}
         if (WT.smt && !onGlobe){ var go = function(){ WT.smtFind(); }; if (window._bvSmtWorld) go(); else setTimeout(function(){ WT.smtSync(); (WT.smtReq || Promise.resolve()).then(go); }, 0); } }
       else { SF[k] = !SF[k]; if (SF[k] && !onGlobe) SF.goTo(k); if (SF[k] && onGlobe && (k === 'sea' || k === 'sarg') && window._esOceanFace) window._esOceanFace(28, -55); }
@@ -115615,9 +115666,9 @@ function closeAlertModal(){
       if (on && WT.tab === 'rivers' && POL.sf) Lr.push(EK.row('<i class="ek-sw" style="background:' + POL.SF + ';border-radius:50%;width:8px;height:8px;"></i>', two('SUPERFUND SITES \u00b7 FILLED: ON THE LIST \u00b7 RING: CLEANED UP \u00b7 ' + (M.getZoom() < 7 ? 'ZOOM IN FOR BOUNDARIES' : 'DASHED: THE MAPPED SITE') + ' \u00b7 TAP ONE', 'SUPERFUND \u00b7 RING: CLEANED UP')));
       if (on && WT.tab === 'rivers' && POL.pfas) Lr.push(EK.row('<i class="ek-sw" style="background:' + POL.PF + ';border-radius:50%;width:8px;height:8px;"></i>', two('PFAS IN TAP WATER \u00b7 FILLED: PFOA OR PFOS OVER EPA\u2019S LIMIT \u00b7 RING: FOUND, UNDER IT \u00b7 ONE DOT PER WATER SYSTEM \u00b7 TAP ONE', 'PFAS \u00b7 FILLED: OVER THE LIMIT')));
       if (on && WT.tab === 'rivers' && typeof PLD !== 'undefined') PLD.keyW(two).forEach(function(q){ Lr.push(EK.row(q[0], q[1])); });
-      if (on && WT.tab === 'coast' && WT.bch && !nycHere() && BCN.d) Lr.push(EK.row([['#22c55e'], ['#facc15'], ['#ef4444']].map(function(c){ return '<i class="ek-sw" style="background:' + c[0] + ';border-radius:50%;width:8px;height:8px;"></i>'; }).join(''),
+      if (on && WT.cz() && WT.bch && !nycHere() && BCN.d) Lr.push(EK.row([['#22c55e'], ['#facc15'], ['#ef4444']].map(function(c){ return '<i class="ek-sw" style="background:' + c[0] + ';border-radius:50%;width:8px;height:8px;"></i>'; }).join(''),
         'BEACH WATER \u00b7 CLEAN \u2192 OVER THE SWIM LIMIT \u00b7 FILLED: SAMPLED IN THE LAST 2 WEEKS \u00b7 RING: ITS PAST RECORD, NOT TODAY \u00b7 GRAY: NONE ON FILE \u00b7 TAP ONE'));
-      if (on && WT.tab === 'coast' && WT.bch && BCH.d && nycHere()) Lr.push(EK.row([['#22c55e'], ['#facc15'], ['#ef4444']].map(function(c){ return '<i class="ek-sw" style="background:' + c[0] + ';border-radius:50%;width:8px;height:8px;"></i>'; }).join(''),
+      if (on && WT.cz() && WT.bch && BCH.d && nycHere()) Lr.push(EK.row([['#22c55e'], ['#facc15'], ['#ef4444']].map(function(c){ return '<i class="ek-sw" style="background:' + c[0] + ';border-radius:50%;width:8px;height:8px;"></i>'; }).join(''),
         'BEACH WATER \u00b7 CLEAN \u2192 OVER THE SWIM LIMIT \u00b7 ' + (BCH.last ? 'LAST SAMPLED ' + BCH.last : '') + ' \u00b7 TAP ONE'));
       if (on && WT.tab === 'ocean'){
         if (SF.chl) R.push(EK.ramp('OCEAN COLOR', sm && d5(sm.chl.t), [[-1.75, '#1134a0'], [-1.3, '#1d5ad8'], [-0.9, '#0e96dc'], [-0.5, '#14b8a6'], [0, '#22aa5a'], [0.5, '#84cc16'], [1, '#cace28']],
@@ -118708,6 +118759,8 @@ function closeAlertModal(){
       + '#lc-map #es-enso-mapplay{ bottom:34px !important; left:64px !important; }'
       + '#lc-map .es-pbadge{ left:64px !important; right:64px !important; bottom:34px !important; border-radius:8px !important; width:auto !important; }'
 
+      + '@media (max-width:600px){ #cw-waterbar .wt-tabs{ flex-wrap:wrap; justify-content:center; overflow-x:visible; row-gap:4px; } }'   /* OCEAN sat past a phone's edge (2026-12-27) */
+      + '#cw-waterbar .wt-chips > .wt-brk.wt-nl{ display:block; flex-basis:100%; height:0; margin:0; }'
       + '@media (max-width:768px){ #cw-waterbar .wt-chips{ flex-wrap:wrap; justify-content:center; row-gap:5px; } #cw-waterbar .wt-chips .wt-chip{ flex:0 0 auto; white-space:nowrap; } #cw-waterbar .wt-tab{ font-size:.54rem; letter-spacing:.06em; } }'
       + '#cw-pane-local.lc-water.lc-wt-far #lc-strip{ display:none !important; }'
       + '#lc-wtsum{ display:none; align-items:center; gap:10px; padding:4px 12px 8px; color:#fff; font:800 .62rem/1.45 system-ui,sans-serif; letter-spacing:.06em; } #lc-wtsum .ws-d{ opacity:.6; }'
