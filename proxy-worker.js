@@ -22,7 +22,8 @@
 // Deploy:  wrangler deploy        (route: proxy.bluishvoid.com/*  — keep existing)
 
 // the forecast hosts whose last good answer is kept, and served when the origin is slow (see step 2 of the proxy path)
-const KEEP_STALE = new Set(['api.open-meteo.com']);
+// USGS (2026-12-26): it allows each address 1,000 requests an hour; refused, the RIVER FLOW map gets the last good copy instead of nothing
+const KEEP_STALE = new Set(['api.open-meteo.com', 'api.waterdata.usgs.gov', 'api.water.usgs.gov']);
 const KEEP_STALE_S = 3 * 3600;   // how long the last good copy is kept
 const SLOW_MS = 2500;             // how long a stale copy waits for the origin before going out
 
@@ -61,6 +62,10 @@ const CACHE_RULES = {
   'api.weather.gov':              300,
   'water.noaa.gov':               300,
   'api.water.noaa.gov':           600,     // NWPS gauges (2026-11-17): THE CITY's live gauges read stageflow through &shape=stageflow
+  // RIVER FLOW (2026-12-26): USGS Water Data (gauge readings, records, field measurements) and NLDI (each gauge's river, the stream
+  // under a tap), shared by every reader instead of one read per visitor; the page sends &ttl= per kind (readings 120 s, records a day)
+  'api.waterdata.usgs.gov':       120,
+  'api.water.usgs.gov':           86400,
   'coast.noaa.gov':               86400,
   'www.youtube.com':              1800,   // ISS stream check (2026-11-22): YouTube 429s GitHub runners; _issstream.py reads NASA's /streams + watch pages through here
   'erddap.ifremer.fr':            3600,   // Argo: one float's year of profiles, on tap (WATER > ARGO FLOATS, 2026-10-25)  // Sea Level Rise Viewer flood-depth tiles (static; the LOCAL tide map recolors them)
@@ -502,7 +507,7 @@ export default {
     const reqUrl = new URL(request.url);
     const origin = request.headers.get('Origin') || '';
     const corsOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-    const cors = { 'Access-Control-Allow-Origin': corsOrigin, 'Vary': 'Origin' };
+    const cors = { 'Access-Control-Allow-Origin': corsOrigin, 'Vary': 'Origin', 'Access-Control-Expose-Headers': 'Retry-After, X-BV-Cache' };
 
     if (request.method === 'OPTIONS') {
       return new Response(null, {
@@ -594,7 +599,8 @@ export default {
       const errBody = await upstream.arrayBuffer();
       return new Response(errBody, {
         status: upstream.status,
-        headers: { ...cors, 'Content-Type': upstream.headers.get('Content-Type') || 'text/plain', 'X-BV-Cache': 'MISS-ERR' }
+        headers: { ...cors, 'Content-Type': upstream.headers.get('Content-Type') || 'text/plain', 'X-BV-Cache': 'MISS-ERR',
+          ...(upstream.headers.get('Retry-After') ? { 'Retry-After': upstream.headers.get('Retry-After') } : {}) }   // a refused origin says when to ask again
       });
     }
 

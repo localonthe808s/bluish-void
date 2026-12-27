@@ -114000,7 +114000,18 @@ function closeAlertModal(){
     FLW.API = 'https://api.waterdata.usgs.gov/ogcapi/v1/collections/';
     FLW.FLC = { mb: ['#c2410c', 'MUCH BELOW NORMAL'], b: ['#f59e0b', 'BELOW NORMAL'], n: ['#4ade80', 'NORMAL'], a: ['#38bdf8', 'ABOVE NORMAL'], ma: ['#2563eb', 'MUCH ABOVE NORMAL'],
       u: ['#cbd5e1', 'NO RECORD TO COMPARE'], t: ['#ffffff', 'TIDAL: THE TIDE SETS IT'] };
-    FLW.J = function(u){ return fetch(u).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }); };
+    /* USGS THROUGH OUR EDGE CACHE (user 2026-12-26: "do 1"): USGS allows each address 1,000 requests an hour and a refused address
+       lost every gauge and river without a word -- phones behind a carrier's shared address, offices, a reader panning a lot. Every
+       USGS read now goes through proxy.bluishvoid.com, which keeps one copy for everyone (the readings two minutes, the record a day;
+       the gauge boxes are on a quarter-degree grid, so neighbors share them) and hands out the last good copy if USGS refuses.
+       The proxy refusing or failing, the page asks USGS itself; refused there too, the key says so and the layer tries again */
+    FLW.PXT = function(u){ return /latest-continuous/.test(u) ? 120 : /\/continuous\//.test(u) ? 300 : /statistics/.test(u) ? 21600 : 86400; };
+    FLW.J = function(u){ var us = /^https:\/\/api\.water(data)?\.usgs\.gov\//.test(u);
+      var p = !us ? fetch(u) : fetch('https://proxy.bluishvoid.com/?url=' + encodeURIComponent(u) + '&ttl=' + FLW.PXT(u))
+        .then(function(r){ return r.ok ? r : fetch(u); }, function(){ return fetch(u); });
+      return p.then(function(r){ if (us && r.status === 429) FLW.limit(r); return r.ok ? r.json() : null; }).catch(function(){ return null; }); };
+    FLW.limit = function(r){ var s = parseInt(r.headers.get('Retry-After') || '', 10); FLW.lim = Date.now() + (s > 0 && s < 7200 ? s : 600) * 1000;
+      clearTimeout(FLW.limT); FLW.limT = setTimeout(function(){ FLW.bk = null; FLW.box = null; FLW.at = 0; try { FLW.sync(); } catch(e){} }, FLW.lim - Date.now() + 3000); };
     FLW.want = function(){ return !!M && VIEW === 'map' && typeof WT !== 'undefined' && WT.tab === 'rivers' && FLW.on && !window._waterEs && WT.usHere(); };
     FLW.n = function(v){ return Math.round(Math.abs(v)).toLocaleString('en-US'); };
     FLW.off = function(){ if (!M) return; if (FLW.lay && M.hasLayer(FLW.lay)) M.removeLayer(FLW.lay); if (FLW.hiL && M.hasLayer(FLW.hiL)) M.removeLayer(FLW.hiL); };
@@ -114024,6 +114035,7 @@ function closeAlertModal(){
         FLW.J(FLW.API + 'latest-continuous/items?f=json&parameter_code=72255&bbox=' + key + '&limit=1000&properties=monitoring_location_id,time,value'),
         FLW.CMK[key] ? null : FLW.J(FLW.API + 'channel-measurements/items?f=json&bbox=' + key + '&limit=10000&properties=monitoring_location_id,channel_flow,channel_velocity')
       ]).then(function(r){ if (tok !== FLW.req) return; FLW.cmAdd(r[5], key);
+        var dn = !r[0] && FLW.lim > Date.now(); if (dn !== !!FLW.down){ FLW.down = dn; try { EK.sync(); } catch(e){} }   /* USGS refused the gauges: the key says so */
         var nm = {}, tidal = {}, net = {}, vel = FLW.vel(r[4]);
         ((r[2] || {}).features || []).forEach(function(f){ nm[f.id] = (f.properties || {}).monitoring_location_name; });
         ((r[3] || {}).features || []).forEach(function(f){ nm[f.id] = (f.properties || {}).monitoring_location_name; tidal[f.id] = true; });
@@ -114497,6 +114509,7 @@ function closeAlertModal(){
       if (FLW.zoomOut) return [[EK.dot('#4ade80'), 'RIVER FLOW · ZOOM IN TO SEE THE GAUGES']];
       var has = {}; (FLW.G || []).forEach(function(g){ has[g.c] = 1; });
       return ['mb', 'b', 'n', 'a', 'ma', 't', 'u'].filter(function(k){ return has[k]; }).map(function(k){ return [EK.dot(FLW.FLC[k][0]), k === 't' ? 'TIDAL GAUGE · FLOWS BOTH WAYS' : FLW.FLC[k][1] + ' FOR THE DATE']; })
+        .concat(FLW.down ? [[EK.dot('rgba(255,255,255,.5)', true), 'USGS IS NOT ANSWERING RIGHT NOW · THE GAUGES COME BACK IN ABOUT ' + Math.max(1, Math.round((FLW.lim - Date.now()) / 6e4)) + ' MIN']] : [])
         .concat([[EK.dot('#5b8fd6'), M.getZoom() < FLW.ZMIN ? 'THE MOVING WATER · ZOOM IN TO A REGION TO SEE IT RUN' : 'THE MOVING WATER · ITS REAL SPEED AT THE GAUGE, PLAYED ' + ((FLW.SH && FLW.SH.fx) || 600) + '\u00d7 FASTER THAN LIFE · CREEKS RUN THEIR OWN WAY']])
         .concat(FLW.SH && FLW.SH.cn && M.getZoom() >= 11 ? [[EK.dot('#5eead4'), 'HARBORS AND SOUNDS · NOAA\u2019S TIDAL CURRENT PREDICTIONS FOR NOW, THE SAME 600\u00d7']] : []).concat([[EK.dot('rgba(255,255,255,.5)', true), 'TAP A GAUGE FOR ITS FLOW · TAP ANY STREAM FOR NOAA’S MODELED FLOW']]); };
     FLN.el = function(){ var e = document.getElementById('lc-floods'); if (!e){ e = document.createElement('div'); e.id = 'lc-floods'; e.style.display = 'none'; mapEl.parentNode.insertBefore(e, mapEl); } return e; };
