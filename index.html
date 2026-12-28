@@ -114638,6 +114638,31 @@ function closeAlertModal(){
         + FLW.chart(S, F, { u: 'FT/S', past: 'LAST 6 HOURS', ahead: 'NEXT 12', up: 'OUT TO SEA', dn: 'IN WITH THE TIDE', upS: 'OUT', dnS: 'IN' }) + '<div class="dt-text" style="opacity:.75;margin-top:0;">TOUCH THE CHART TO READ ANY HOUR</div>'
         + '<div class="dt-text">Here the tide, not the river, moves the water, in and out about twice a day. NOAA’s prediction for its station ' + (mi < .1 ? 'right here' : (mi < .95 ? mi.toFixed(1) : Math.round(mi * 10) / 10) + ' mile' + (mi >= 1.05 ? 's' : '') + ' from the spot you tapped') + '.</div>'); });
       return true; };
+    /* THE WHOLE RIVER LIGHTS (user 2026-12-27: "i thought we were fixing this river segments when clicked, why are the snippits chosen?", then
+       "is tributary to tributary the right way to think of this?" and "use our glowing method"): a tap lit only the model's own piece of
+       stream, which breaks wherever the national stream map's drainage areas do, not where the river does. Now the river itself lights:
+       NLDI traces its main channel up and the water's path down (about half a second each), NOAA names each piece in view, and the line
+       ends where the name changes for good -- a side creek the tidal trace dips through (Yellow House Creek on the Cooper) stays when the
+       river's name comes back within 3 pieces. An unnamed stream has no river to follow and keeps its own piece. One even white line,
+       glowing as the map dots do (EVERY MAP DOT GLOWS, its SVG form), on its own SVG layer so the glow can be drawn. */
+    FLW.riv = function(cs, id, tok){ if (!FLW.hiL) return;
+      var R = FLW.hiR || (FLW.hiR = L.svg({ pane: 'lcFlowHi' })), lay = FLW.hiL, box = M.getBounds().pad(.6), all = [cs], seen = {};
+      var ln = function(g){ var c = g && (g.type === 'MultiLineString' ? g.coordinates : [g.coordinates]); return (c || []).map(function(q){ return q.map(function(p){ return [p[1], p[0]]; }); }); };
+      var inV = function(ll){ return ll.some(function(q){ return q.some(function(p){ return box.contains(p); }); }); };
+      var draw = function(){ if (tok !== FLW.tok || !M.hasLayer(lay)) return; lay.clearLayers();
+        var pl = L.polyline(all, { renderer: R, color: '#fff', weight: 3, opacity: .95, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(lay);
+        if (pl._path) pl._path.style.filter = 'drop-shadow(0 0 1.8px #ffffffcc) drop-shadow(0 0 4.4px #ffffff73)'; };   /* r = 1.5: r * .5 + 1 and r * 1.6 + 2, as a dot's */
+      draw(); seen[id] = 1;
+      var NW = function(c){ return FLW.J('https://api.water.noaa.gov/nwps/v1/reaches/' + c); };
+      NW(id).then(function(r0){ var nm = ((r0 && r0.name) || '').trim(); if (!nm || tok !== FLW.tok) return;
+        var walk = function(dir){ return FLW.J('https://api.water.usgs.gov/nldi/linked-data/comid/' + id + '/navigation/' + dir + '/flowlines?distance=' + (dir === 'UM' ? 150 : 80)).then(function(r){
+          var F = ((r && r.features) || []).filter(function(x){ return x.properties && x.properties.nhdplus_comid != id; }), V = [];
+          for (var k = 0; k < F.length && V.length < 40; k++){ var ll = ln(F[k].geometry); if (!inV(ll)) break; V.push([F[k].properties.nhdplus_comid, ll]); }   /* in order: the first piece off the view ends it */
+          return Promise.all(V.map(function(v){ return NW(v[0]); })).then(function(Q){
+            var n = Q.map(function(q){ return ((q && q.name) || '').trim(); }), keep = [];
+            for (var k = 0; k < V.length; k++){ if (n[k] === nm || !n[k] || n.slice(k + 1, k + 4).indexOf(nm) >= 0) keep.push(V[k]); else break; }
+            return keep; }); }).catch(function(){ return []; }); };
+        Promise.all([walk('UM'), walk('DM')]).then(function(W){ W[0].concat(W[1]).forEach(function(v){ if (!seen[v[0]]){ seen[v[0]] = 1; all = all.concat(v[1]); } }); draw(); }); }); };
     /* ANY STREAM: the one that drains the tapped spot, from NOAA's model */
     FLW.tap = function(e){ if (!FLW.want() || !e || !e.latlng) return;
       if (typeof POL !== 'undefined' && (POL.imp || POL.pfas || POL.hab || POL.spill || POL.pipe)) return;   /* the pollution maps have their own taps */
@@ -114653,7 +114678,7 @@ function closeAlertModal(){
         if (!id){ say('<div class="dt-vbig">NO STREAM FOUND</div><div class="dt-vsub">USGS HAS NO MAPPED STREAM FOR THIS SPOT</div><div class="dt-text">Open water, or ground outside the national stream map. Tap closer to a river line.</div>'); return; }
         if (cs && ow !== 'straight') try {
           if (!M.getPane('lcFlowHi')){ var pn = M.createPane('lcFlowHi'); pn.style.zIndex = 635; pn.style.pointerEvents = 'none'; }
-          FLW.hiL = L.polyline(cs, { pane: 'lcFlowHi', color: '#fff', weight: 4, opacity: .95, interactive: false }).addTo(M); } catch(x){}
+          FLW.hiL = L.layerGroup().addTo(M); FLW.riv(cs, id, tok); } catch(x){}
         var N = 'https://api.water.noaa.gov/nwps/v1/reaches/' + id;
         Promise.all([FLW.J(N), FLW.J(N + '/streamflow?series=analysis_assimilation'), FLW.J(N + '/streamflow?series=short_range'), FLW.J(N + '/streamflow?series=medium_range_blend')]).then(function(r){ if (tok !== FLW.tok) return;
           var ser = function(j, k){ var s = j && j[k] && j[k].series; return ((s && s.data) || []).map(function(x){ return [Date.parse(x.validTime), +x.flow]; }).filter(function(x){ return isFinite(x[0]) && isFinite(x[1]); }); };
