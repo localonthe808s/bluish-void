@@ -102820,21 +102820,38 @@ function closeAlertModal(){
       /* NUMBER KEYS, NOT STRINGS (2026-11-04, phone memory): the per-pixel "tx,ty" string here was the page's largest churn --
          ~900 MB of short-lived strings over one tour of the views, the garbage that pushes a phone's WebKit over its limit.
          tx * n2 + ty is the same tile, and a small number allocates nothing. */
+      /* READ BETWEEN THE TILE'S PIXELS (2026-12-28, user: "can we improve the waves on shore? theyre very blocky and cube like"):
+         the pyramid stops at z12, so past it one depth pixel spans 8-16 screen pixels, and read as blocks the waterline -- and the
+         surf and foam drawn along it -- came out as a staircase. Each pixel now blends the four tile pixels round it (land as +1 m,
+         the survey's gaps left out); a pixel still counts as covered only when the tile pixel it falls in is, as before. */
       var pass = function(zz){
-        var n2 = Math.pow(2, zz), span = 2 * PR / n2, need = new Map(), i, j, k, q;
-        var cT = new Float64Array(w), cP = new Uint16Array(w), rT = new Float64Array(h), rP = new Uint16Array(h);
-        for (i = 0; i < w; i++){ var fx = (mxc[i] + PR) / span, tx = Math.floor(fx); cT[i] = tx; cP[i] = Math.min(255, Math.floor((fx - tx) * 256)); }
-        for (j = 0; j < h; j++){ var fy = (PR - myr[j]) / span, ty = Math.floor(fy); rT[j] = ty; rP[j] = Math.min(255, Math.floor((fy - ty) * 256)); }
-        for (j = 0; j < h; j++) for (i = 0, k = j * w; i < w; i++, k++){ if (!todo[k]) continue; q = cT[i] * n2 + rT[j]; if (!need.has(q)) need.set(q, [cT[i], rT[j]]); }
+        var n2 = Math.pow(2, zz), span = 2 * PR / n2, need = new Map(), i, j, k;
+        var cA = new Float64Array(w), cB = new Float64Array(w), pA = new Uint16Array(w), pB = new Uint16Array(w), wx = new Float32Array(w);
+        var rA = new Float64Array(h), rB = new Float64Array(h), qA = new Uint16Array(h), qB = new Uint16Array(h), wy = new Float32Array(h);
+        for (i = 0; i < w; i++){ var u = (mxc[i] + PR) / span * 256 - .5, u0 = Math.floor(u); wx[i] = u - u0;
+          cA[i] = Math.floor(u0 / 256); pA[i] = u0 - cA[i] * 256; cB[i] = Math.floor((u0 + 1) / 256); pB[i] = u0 + 1 - cB[i] * 256; }
+        for (j = 0; j < h; j++){ var v = (PR - myr[j]) / span * 256 - .5, v0 = Math.floor(v); wy[j] = v - v0;
+          rA[j] = Math.floor(v0 / 256); qA[j] = v0 - rA[j] * 256; rB[j] = Math.floor((v0 + 1) / 256); qB[j] = v0 + 1 - rB[j] * 256; }
+        var add = function(tx, ty){ if (ty < 0 || ty >= n2) return; tx = ((tx % n2) + n2) % n2; var q = tx * n2 + ty; if (!need.has(q)) need.set(q, [tx, ty]); };
+        for (j = 0; j < h; j++){ var lk = '';
+          for (i = 0, k = j * w; i < w; i++, k++){ if (!todo[k]) continue; var s = cA[i] + ',' + cB[i]; if (s === lk) continue; lk = s;
+            add(cA[i], rA[j]); add(cB[i], rA[j]); add(cA[i], rB[j]); add(cB[i], rB[j]); } }
         var keys = Array.from(need.keys());
         return Promise.all(keys.map(function(q){ var t = need.get(q); return swlTile(zz, t[0], t[1]); })).then(function(D){
           var byK = new Map(); keys.forEach(function(q, i){ byK.set(q, D[i]); });
-          for (var j = 0; j < h; j++){ var ty = rT[j], row = rP[j] * 256, lq = NaN, d = null;
+          var get = function(tx, ty){ if (ty < 0 || ty >= n2) return null; tx = ((tx % n2) + n2) % n2; return byK.get(tx * n2 + ty) || null; };
+          for (var j = 0; j < h; j++){ var fy = wy[j], ny = fy < .5, la = null, lb = null, lq = NaN;
+            var tAA, tBA, tAB, tBB;
             for (var i = 0, k = j * w; i < w; i++, k++){ if (!todo[k]) continue;
-              var q = cT[i] * n2 + ty; if (q !== lq){ lq = q; d = byK.get(q); } if (!d) continue;
-              var o = (row + cP[i]) * 4;
-              if (d[o + 3] < 128) continue;
-              todo[k] = 0; ok[k] = 1; a[k] = d[o + 2] >= 128 ? 1 : -(d[o] * 256 + d[o + 1]) / 10; } } }); };
+              var q = cA[i] * 1e6 + cB[i]; if (q !== lq){ lq = q; tAA = get(cA[i], rA[j]); tBA = get(cB[i], rA[j]); tAB = get(cA[i], rB[j]); tBB = get(cB[i], rB[j]); }
+              var fx = wx[i], nx = fx < .5;
+              var tn = nx ? (ny ? tAA : tAB) : (ny ? tBA : tBB); if (!tn) continue;
+              var on = ((ny ? qA[j] : qB[j]) * 256 + (nx ? pA[i] : pB[i])) * 4; if (tn[on + 3] < 128) continue;
+              var sum = 0, ws = 0;
+              var cor = function(t, py, px, wt){ if (!t || wt <= 0) return; var o = (py * 256 + px) * 4; if (t[o + 3] < 128) return;
+                sum += wt * (t[o + 2] >= 128 ? 1 : -(t[o] * 256 + t[o + 1]) / 10); ws += wt; };
+              cor(tAA, qA[j], pA[i], (1 - fx) * (1 - fy)); cor(tBA, qA[j], pB[i], fx * (1 - fy)); cor(tAB, qB[j], pA[i], (1 - fx) * fy); cor(tBB, qB[j], pB[i], fx * fy);
+              todo[k] = 0; ok[k] = 1; a[k] = sum / ws; } } }); };
       /* A WIDE GRID READS ITS OWN LEVEL (perf 2026-11-17): the nine far-field context grids (2 degrees across, 167 px) resolve to
          z7, and this list held nothing for them -- z8 and up, then 7 only "if z > 7" -- so they never read a depth tile, reported
          no coverage, and fell back to NOAA's image server on every view: 18 requests, 1.8 MB a zoom step, on the live site.
