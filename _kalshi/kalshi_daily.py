@@ -752,7 +752,11 @@ def metar_today(cfg, day):
                                     int(stamp[2:4]), int(stamp[4:6]),
                                     tzinfo=datetime.timezone.utc)
             # the day-of-month in the group settles which UTC date it belongs to
-            utc = utc.replace(day=int(stamp[0:2]))
+            # within a day either side, so a 01 group on the 31st is the 1st of
+            # NEXT month (2026-11-30 after 7 PM ET: replace() made it 11-01)
+            _dd = int(stamp[0:2])
+            utc = next(utc + datetime.timedelta(days=_k) for _k in (0, 1, -1)
+                       if (utc + datetime.timedelta(days=_k)).day == _dd)
         except Exception:
             continue
         loc = utc.astimezone(ZoneInfo(cfg.get('tz', 'America/New_York')))
