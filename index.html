@@ -107289,6 +107289,15 @@ function closeAlertModal(){
         .then(function(j){ if (key !== WAT.rivKey) return; WAT.riv = j ? (j.gauges || []).length > 0 : true; WAT.name(); })   /* no answer (NWPS rate-limits: 10 requests / 5 min) is not "no gauges" */.catch(function(){ WAT.riv = true; WAT.name(); });
     };
     WAT.has = function(){ return { t: !!T.st, r: WAT.riv !== false }; };
+    /* high and low tide near a spot, for the river charts (user 2026-12-28: "can you highlight hightide and low tide times?"): the tide gauge nearest it
+       within 25 miles, from the station list above, and NOAA's predicted highs and lows from yesterday to tomorrow, kept per gauge and day */
+    WAT.hilo = function(la, lo){ if (!T.listP) try { T.pick(); } catch(e){}
+      return Promise.resolve(T.listP).then(function(list){ var b = null, bd = 40; (list || []).forEach(function(q){ var d = km(la, lo, +q.lat, +q.lng); if (d < bd){ bd = d; b = q; } }); if (!b) return null;
+        var f = function(ms){ var d = new Date(ms); return d.getUTCFullYear() + p2(d.getUTCMonth() + 1) + p2(d.getUTCDate()); }, now = Date.now(), k = b.id + f(now);
+        T.hl = T.hl || {};
+        if (!T.hl[k]) T.hl[k] = J(CO + 'api/prod/datagetter?station=' + b.id + '&datum=MLLW&units=english&time_zone=gmt&format=json&application=bluishvoid&product=predictions&interval=hilo&begin_date=' + f(now - 864e5) + '&end_date=' + f(now + 864e5))
+          .then(function(j){ return ((j || {}).predictions || []).map(function(x){ return { t: gmt(x.t), v: parseFloat(x.v), H: x.type === 'H' }; }).filter(function(x){ return isFinite(x.t); }); });
+        return T.hl[k].then(function(h){ return h && h.length ? { st: b, hl: h } : null; }); }).catch(function(){ return null; }); };
     /* re-applied only when what is near CHANGES: T.on asks T.pick, whose answer comes back here -- re-applying every time looped */
     WAT.name = function(){ WAT.sub(); var k = (T.st ? T.st.id : '-') + '|' + WAT.riv; if (k === WAT.nameKey) return; WAT.nameKey = k;
       if (VIEW === 'radar' && R.ov && R.ov.length) R.label(); if (fldOn()) FLD.apply();
@@ -114526,6 +114535,16 @@ function closeAlertModal(){
       if (fut && !neg){ var pk = F.reduce(function(m, x){ return x[1] > m[1] ? x : m; }, F[0]);
         if (pk[1] > now[1] * 1.12 + .5 && X(pk[0]) - xn > 14){ var xp = X(pk[0]), yp = Y(pk[1]);
           o2 += '<circle cx="' + f1(xp) + '" cy="' + f1(yp) + '" r="2.6" fill="#fff"/>' + T(xp + 6, yp + 3, 'PEAK ' + lab(pk[1]), 'start', 7.5, '1', 900, 1); } }
+      /* HIGH AND LOW TIDE ON THE LINE (user 2026-12-28: "can you highlight hightide and low tide times?", "curve it alnog the line"): a dot where each
+         falls on the curve, its name and time set along the line just over it (under it near the top), so the words bend with the water */
+      if (o.marks){ var yAt = function(t){ for (var i = 1; i < all.length; i++) if (all[i][0] >= t){ var a = all[i - 1], b = all[i]; return a[1] + (b[1] - a[1]) * (t - a[0]) / Math.max(1, b[0] - a[0]); } return all[all.length - 1][1]; };
+        o.marks.forEach(function(m, mi){ if (!(m.t >= t0 && m.t <= t1)) return;
+          var xm = X(m.t), ym = Y(yAt(m.t)), off = ym > pt + 14 ? -5 : 10, half = m.lab.length * 2.2 + 6, xc = Math.max(pl + half, Math.min(W - pr - half, xm)), P = [];
+          for (var x = xc - half; x <= xc + half + .1; x += 2) P.push(f1(x) + ' ' + f1(Y(yAt(t0 + (x - pl) / (W - pl - pr) * (t1 - t0))) + off));
+          o2 += '<circle cx="' + f1(xm) + '" cy="' + f1(ym) + '" r="4.6" fill="rgba(255,255,255,.3)"/><circle cx="' + f1(xm) + '" cy="' + f1(ym) + '" r="2.3" fill="#fff"/>'
+            + '<path id="' + id + 'm' + mi + '" d="M' + P.join('L') + '" fill="none"/>'
+            + '<text font-size="6.2" font-weight="900" letter-spacing=".06em" fill="#fff" stroke="rgba(196,88,40,.92)" stroke-width="3" stroke-linejoin="round" paint-order="stroke" text-anchor="middle">'
+            + '<textPath href="#' + id + 'm' + mi + '" startOffset="50%">' + m.lab + '</textPath></text>'; }); }
       /* names drawn last, over the curves, so they stay read */
       if (bd) o2 += T(W - pr - 3, Y(bd[1]) + 8, bd[2] || 'USUAL FOR THE DATE', 'end', 6.4, '.95', 800, 1);
       /* in the plot's top and bottom right corners, out of the curve's way at the zero line (user 2026-12-28: "move the text to the top and bottom corners instead of the middle") */
@@ -114642,11 +114661,12 @@ function closeAlertModal(){
       for (var t = now - 6 * 36e5; t <= now + 12 * 36e5; t += 6e5){ var x = seaSpeed(ev, t); if (x) (t <= now ? S : F).push([t, -x.v * K]); }
       var sl = ev.filter(function(e){ return e.t > now && e.v === 0; })[0], nx = sl && ev.filter(function(e){ return e.t > sl.t && e.v !== 0; })[0];
       var mi = bd / 1609.34;
-      Promise.race([FLW.nameAt(la, lo), new Promise(function(ok){ setTimeout(function(){ ok(''); }, 2500); })]).then(function(wn){ wn = wn || FLW.waterName(la, lo);
+      var cap = function(P, v){ return Promise.race([P, new Promise(function(ok){ setTimeout(function(){ ok(v); }, 2500); })]); };
+      Promise.all([cap(FLW.nameAt(la, lo), ''), cap(WAT.hilo ? WAT.hilo(la, lo) : null, null)]).then(function(R0){ var wn = R0[0] || FLW.waterName(la, lo), TH = R0[1];
       say('<div class="dt-vbig">' + esc(wn || 'THE WATER HERE') + '</div><div class="dt-vsub">NOAA TIDAL CURRENT · ' + esc(String(best.n || '').toUpperCase()) + ' · PREDICTED, NOT MEASURED</div>'
         + '<div class="dt-vlab">' + (Math.abs(ft) < .15 ? 'SLACK WATER · THE TIDE IS TURNING' : FLW.ft(ft) + ' · ' + (ft > 0 ? 'COMING IN WITH THE TIDE' : 'RUNNING OUT TO SEA')) + '</div>'
         + (sl ? '<div class="dt-vlab">TURNS AT ' + hm(sl.t) + (nx ? ' · THEN ' + (nx.v > 0 ? 'IN' : 'OUT') + ' AT UP TO ' + FLW.ft(nx.v * K) + ' BY ' + hm(nx.t) : '') + '</div>' : '')
-        + FLW.chart(S, F, { u: 'FT/S', past: 'LAST 6 HOURS', ahead: 'NEXT 12', up: 'OUT TO SEA', dn: 'IN WITH THE TIDE', upS: 'OUT', dnS: 'IN' }) + '<div class="dt-text" style="opacity:.75;margin-top:0;">TOUCH THE CHART TO READ ANY HOUR</div>'
+        + FLW.chart(S, F, { u: 'FT/S', past: 'LAST 6 HOURS', ahead: 'NEXT 12', up: 'OUT TO SEA', dn: 'IN WITH THE TIDE', upS: 'OUT', dnS: 'IN', marks: TH ? TH.hl.map(function(h){ return { t: h.t, lab: (h.H ? 'HIGH TIDE ' : 'LOW TIDE ') + hm(h.t) }; }) : null }) + '<div class="dt-text" style="opacity:.75;margin-top:0;">TOUCH THE CHART TO READ ANY HOUR' + (TH ? ' · HIGH AND LOW TIDE AT ' + esc(String(TH.st.name || '').toUpperCase()) : '') + '</div>'
         + '<div class="dt-text">Here the tide, not the river, moves the water, in and out about twice a day. NOAA’s prediction for its station ' + (mi < .1 ? 'right here' : (mi < .95 ? mi.toFixed(1) : Math.round(mi * 10) / 10) + ' mile' + (mi >= 1.05 ? 's' : '') + ' from the spot you tapped') + '.</div>'); });
       return true; };
     /* THE WHOLE RIVER LIGHTS (user 2026-12-27: "i thought we were fixing this river segments when clicked, why are the snippits chosen?", then
