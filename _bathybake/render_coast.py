@@ -13,6 +13,12 @@ better", then "finish going live with ... the coastal-lab tiles (delta, marsh cr
     (Bombay Hook, the Potomac) the lidar reads pools and rivers at the marsh's own height, so the map's water outline stays;
     z14-15 inherit their z13 tile's answer (OUT/_flat13);
   - one 3DEP request per 4 x 4 block of tiles (the same 1 m heights, fetched 16 at a time).
+  - the tide per tile (2026-12-29): BV_TIDE_TABLE=<json of "z/x/y": [MTL, MHW, MHHW] NAVD88 m> from NOAA VDatum
+    (vdatum_all_20261209; the regions VDatum moved to NAPGD2022 brought back to NAVD88 at 218 NOAA tide stations); without it
+    BV_TIDE (or Charleston's) holds for the whole box, as before;
+  - no usable tide (MHW - MTL under 0.30 m, no VDatum value, or South Florida's mangroves below 27N): no creeks, mud or marsh from
+    the heights, only the map's water plus the water the survey flattened (the Gulf's tide is the size of the lidar's error);
+  - BV_SKIP_BOXES="lon0,lat0,lon1,lat1,zmax;..." skips tiles inside boxes already baked (the page's own box test).
 BV_COVER=<dir with cover.json and cover_deep.json> bakes only the tiles the site can show. Tiles that exist are skipped.
 
     BV_COVER=dl_cover python3 render_coast.py OUT -80.30 32.55 -79.55 33.00 11-15 3                                   # Charleston
@@ -22,6 +28,14 @@ BV_COVER=<dir with cover.json and cover_deep.json> bakes only the tiles the site
     BV_COVER=dl_cover BV_TIDE=-0.04,0.78,0.87 python3 render_coast.py OUT -75.65 39.20 -75.10 39.75 11-15 2          # upper Delaware Bay
     BV_COVER=dl_cover BV_TIDE=0.05,0.47,0.54 python3 render_coast.py OUT -77.25 38.70 -76.90 38.95 11-15 1           # DC
     BV_COVER=dl_cover BV_TIDE=-0.03,0.22,0.29 python3 render_coast.py OUT -76.40 38.15 -75.80 38.60 11-15 2          # Chesapeake marshes
+    BV_COVER=dl_cover BV_TIDE=-0.06,0.63,0.73 python3 render_coast.py OUT -79.55 32.95 -79.10 33.40 11-15 2          # Cape Romain
+    BV_COVER=dl_cover BV_TIDE=-0.12,0.87,1.00 python3 render_coast.py OUT -81.10 32.05 -80.30 32.55 11-15 2          # SC Lowcountry
+    BV_COVER=dl_cover BV_TIDE=-0.12,0.94,1.05 python3 render_coast.py OUT -81.60 31.45 -80.85 32.10 11-15 2          # Georgia north
+    BV_COVER=dl_cover BV_TIDE=-0.20,0.76,0.87 python3 render_coast.py OUT -81.60 30.70 -80.85 31.45 11-15 2          # Georgia south
+    BV_COVER=dl_cover BV_TIDE=-0.10,0.48,0.59 python3 render_coast.py OUT -74.85 38.95 -74.05 39.55 11-15 2          # NJ south
+    BV_COVER=dl_cover BV_TIDE=0.01,0.33,0.41 python3 render_coast.py OUT -74.85 39.55 -74.05 39.90 11-15 2          # NJ Barnegat
+    BV_COVER=dl_cover BV_TIDE=0.01,0.33,0.41 python3 render_coast.py OUT -73.55 40.58 -72.40 40.85 11-15 2          # Long Island south shore
+    BV_COVER=dl_cover BV_TIDE=-0.13,1.32,1.45 python3 render_coast.py OUT -71.10 42.20 -70.75 42.85 11-15 2          # Boston and the North Shore
 Live in bathy/v3c1 (index.html BV_COAST, the boxes above); an in-box tile the bake left empty got the old v3 tile copied.
     rclone copy OUT r2:bluishvoid-bg/bathy/v3c1 --include "*.webp" --s3-no-check-bucket --transfers 32 --checkers 32 --fast-list
 """
@@ -111,13 +125,23 @@ DSTAT = {}
 # the local tide, NAVD88 m: BV_TIDE="mid-tide,mean high,mean higher high" from the nearest NOAA station (default Charleston 8665530)
 TIDE3 = tuple(float(v) for v in os.environ.get('BV_TIDE', '-0.10,0.69,0.80').split(','))
 RD._uf = _uf; RD.MUD = MUD; RD.DSTAT = DSTAT; RD.TIDE = TIDE3[:2]
-RD.GAP_CREEK = TIDE3[0] + .45 * (TIDE3[1] - TIDE3[0]); RD.GAP_TOP = TIDE3[2] + .5   # Charleston: +0.25 and +1.3, as tuned
+RD.GAP_CREEK = TIDE3[0] + .45 * (TIDE3[1] - TIDE3[0]); RD.GAP_TOP = TIDE3[2] + .5
+# THE TIDE PER TILE (2026-12-29): BV_TIDE_TABLE=<tide_table.json> gives each tile its own (MTL, MHW, MHHW) from NOAA VDatum
+# (build_tide_table.py; z15+ read their z14 parent); a tile with no entry has no tidal model (None). Without it, BV_TIDE everywhere.
+import json
+_TT = json.load(open(os.environ['BV_TIDE_TABLE'])) if os.environ.get('BV_TIDE_TABLE') else None
+def TIDEAT(z, x, y):
+    if _TT is None: return TIDE3
+    if z > 14: x, y, z = x >> (z - 14), y >> (z - 14), 14
+    t = _TT.get('%d/%d/%d' % (z, x, y))
+    return tuple(t[:3]) if t else None
+RD.TIDEAT = TIDEAT   # Charleston: +0.25 and +1.3, as tuned
 # THE 1 M HEIGHTS (user 2026-12-28: "so much better"): NOAA's 3 m coastal model draws a delta as blobs; USGS 3DEP's 1 m lidar
 # (the source of the map's lidar shading) draws its creek mesh. From z13 the delta is split on 3DEP, each pixel against the
 # ground within ~25 m: cut 15 cm below it (or very low) is creek; standing 8 cm above it, or over 70% of the way from mid-tide
 # to mean high water, is marsh; between is mudflat. Over 0.6 m above mean high water is no tidal ground at all: left alone.
 U3 = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
-import threading as _th
+import threading as _th, json
 _CELLS = {}; _CELLS_LOCK = _th.Lock(); _CELL_ORDER = []
 def _cell_raw(z, bx, by, P):
     """the tile's (N + 2P)^2 window of USGS 3DEP 1 m, cut from one exportImage of its 4 x 4 block of tiles (with the margin)"""
@@ -174,7 +198,7 @@ def fetch_3dep(z, bx, by, B):
         flatw |= (dist <= 7) & np.isfinite(h) & (np.abs(h - h[iy, ix]) < 0.02)
     h[flatw] = np.nan
     mpp = px * math.cos(math.radians(RD.tile_lonlat(z, bx * B, by * B)[1]))
-    hh = np.where(np.isfinite(h), h, RD.TIDE[0])                        # no lidar: mid-tide, the same in every tile
+    hh = np.where(np.isfinite(h), h, (RD.TIDEAT(z, bx, by) or TIDE3)[0])                        # no lidar: mid-tide, the same in every tile
     m2 = hh[:n - n % 2, :n - n % 2].reshape(n // 2, 2, n // 2, 2).mean((1, 3))
     k = max(3, int(round(25 / (2 * mpp))) | 1)
     med = np.repeat(np.repeat(nd.median_filter(m2, size=k), 2, 0), 2, 1)
@@ -198,9 +222,9 @@ import inspect
 src = inspect.getsource(RD.render_block)
 rep = [("    A = fetch_dem(z, bx, by, B)\n", "    A = fetch_dem(z, bx, by, B)\n    H3, H3m = fetch_3dep(z, bx, by, B) if z >= 13 else (None, None)\n    STAT3[(z, bx, by)] = H3 is not None\n"),
        ("        a = A[PAD:-PAD, PAD:-PAD][sl]; w = W[sl]\n",
-        "        a = A[PAD:-PAD, PAD:-PAD][sl]; w = W[sl]\n        gc, ga = GAP.get((z, x, y), (None, None))\n"),
+        "        a = A[PAD:-PAD, PAD:-PAD][sl]; w = W[sl]\n        gc, ga = GAP.get((z, x, y), (None, None))\n        _td = TIDEAT(z, x, y)   # this tile's tide (VDatum table, or BV_TIDE); None: no tidal model here, the map's water stays\n        _nt = _td is None or (_td[1] - _td[0]) < 0.30   # NO USABLE TIDE (2026-12-29): no VDatum model, or mean high only 0-0.3 m over mean tide (the Gulf,\n                                                         # the NC sounds): the lidar's own error (~0.1 m) is the tide, so no marsh/mud split and no creeks read from it\n        _bb = tile_lonlat(z, x, y); _lo, _la = (_bb[0] + _bb[2]) / 2, (_bb[1] + _bb[3]) / 2\n        if _la < 27.0 and _lo > -82.5: _nt = True   # SOUTH FLORIDA'S MANGROVES: the lidar cannot see through their canopy (Shark River's 0.5 m tide drew creeks in it)\n        if _nt: gc = ga = None\n        else: _gcl = _td[0] + .45 * (_td[1] - _td[0]); _gtl = _td[2] + .5\n"),
        ("        ok = w & np.isfinite(depth) & (depth > 0.05)",
-        "        ok = w & np.isfinite(depth) & (depth > 0.05)\n        mr = None\n        if gc is not None:\n            ok = ok | (gc & np.isfinite(a) & (a < GAP_CREEK))\n            mr = ga & np.isfinite(a) & (a >= GAP_CREEK) & (a < GAP_TOP) & ~ok\n        mud = None\n        if TIDE is not None:\n            _mt, _mh = TIDE; T1 = _mt + .25 * (_mh - _mt); T2 = _mt + .75 * (_mh - _mt)\n            _mpp = 40075016.7 * np.cos(np.radians(tile_lonlat(z, x, y)[1])) / 2 ** z / N\n            if H3 is not None:\n                h = H3[PAD:-PAD, PAD:-PAD][sl]; hm = H3m[PAD:-PAD, PAD:-PAD][sl]; v = np.isfinite(h); wp = w & ~gc if gc is not None else w   # the true water outline; w also carries the marsh gaps joined to it\n                zoneW = wp & v & ~(np.isfinite(depth) & (depth >= 1.0)); zoneG = ((ga if ga is not None else np.zeros_like(w)) | (w & ~wp)) & ~wp & v\n                _fs = SURVEYFLAT(z, x, y, ((h <= -49) & wp).sum() / max(int(wp.sum()), 1), int(wp.sum()))   # A SURVEY THAT NEVER FLATTENED ITS WATER (2026-12-28):\n                if _fs < 0.15: zoneW = zoneW & False   # its pools and rivers read at the marsh's own height (Bombay Hook: 3% of the mapped water flat, the Potomac 0%;\n                                                       # Charleston 61%, Jamaica Bay 74%), so the lidar cannot see them and the map's water outline stays\n                zone = zoneW | zoneG\n                T2b = _mt + .7 * (_mh - _mt)\n                ck = (h < hm - .15) | (h < _mt - .6)\n                mk = ~ck & ((h >= T2b) | (h > hm + .08)) & (h < _mh + .6)\n                uk = ~ck & ~mk & (h < _mh + .6)\n                ok = (ok & ~zone) | (zoneW & ck) | (zoneG & ck & (h < _mh)); mud = zoneW & uk; m2 = zoneW & mk   # on the marsh: its creeks only, the marsh stays the map's\n                mr = m2 if mr is None else (((mr & ~zoneW) | m2) & ~ok)\n                DSTAT[(z, x, y)] = (int((zone & ck).sum()), int(mud.sum()), int(m2.sum()))\n            else:\n             dry = w & np.isfinite(a) & (depth <= 0.05)\n             flat = dry & (_uf(dry.astype(np.float32), size=max(3, int(round(60 / _mpp)))) > .5)\n             ok = ok | (flat & (a < T1))\n             mud = flat & (a >= T1) & (a < T2) & ~ok\n             mud &= (a < _mh + .6)\n             m2 = flat & (a >= T2) & (a < _mh + .6)\n             mr = m2 if mr is None else (mr | m2)\n             DSTAT[(z, x, y)] = (int((flat & (a < T1)).sum()), int(mud.sum()), int(m2.sum()))"),
+        "        ok = w & np.isfinite(depth) & (depth > 0.05)\n        mr = None\n        if gc is not None:\n            ok = ok | (gc & np.isfinite(a) & (a < _gcl))\n            mr = ga & np.isfinite(a) & (a >= _gcl) & (a < _gtl) & ~ok\n        mud = None\n        if _nt and H3 is not None:   # ...but water its surveyors flattened is water, tide or not (open water the map still draws as marsh)\n            ok = ok | (H3[PAD:-PAD, PAD:-PAD][sl] <= -49)\n        if not _nt:\n            _mt, _mh = _td[0], _td[1]; T1 = _mt + .25 * (_mh - _mt); T2 = _mt + .75 * (_mh - _mt)\n            _mpp = 40075016.7 * np.cos(np.radians(tile_lonlat(z, x, y)[1])) / 2 ** z / N\n            if H3 is not None:\n                h = H3[PAD:-PAD, PAD:-PAD][sl]; hm = H3m[PAD:-PAD, PAD:-PAD][sl]; v = np.isfinite(h); wp = w & ~gc if gc is not None else w   # the true water outline; w also carries the marsh gaps joined to it\n                zoneW = wp & v & ~(np.isfinite(depth) & (depth >= 1.0)); zoneG = ((ga if ga is not None else np.zeros_like(w)) | (w & ~wp)) & ~wp & v\n                _fs = SURVEYFLAT(z, x, y, ((h <= -49) & wp).sum() / max(int(wp.sum()), 1), int(wp.sum()))   # A SURVEY THAT NEVER FLATTENED ITS WATER (2026-12-28):\n                if _fs < 0.15: zoneW = zoneW & False   # its pools and rivers read at the marsh's own height (Bombay Hook: 3% of the mapped water flat, the Potomac 0%;\n                                                       # Charleston 61%, Jamaica Bay 74%), so the lidar cannot see them and the map's water outline stays\n                zone = zoneW | zoneG\n                T2b = _mt + .7 * (_mh - _mt)\n                ck = (h < hm - .15) | (h < _mt - .6)\n                mk = ~ck & ((h >= T2b) | (h > hm + .08)) & (h < _mh + .6)\n                uk = ~ck & ~mk & (h < _mh + .6)\n                ok = (ok & ~zone) | (zoneW & ck) | (zoneG & ck & (h < _mh)); mud = zoneW & uk; m2 = zoneW & mk   # on the marsh: its creeks only, the marsh stays the map's\n                mr = m2 if mr is None else (((mr & ~zoneW) | m2) & ~ok)\n                DSTAT[(z, x, y)] = (int((zone & ck).sum()), int(mud.sum()), int(m2.sum()))\n            else:\n             dry = w & np.isfinite(a) & (depth <= 0.05)\n             flat = dry & (_uf(dry.astype(np.float32), size=max(3, int(round(60 / _mpp)))) > .5)\n             ok = ok | (flat & (a < T1))\n             mud = flat & (a >= T1) & (a < T2) & ~ok\n             mud &= (a < _mh + .6)\n             m2 = flat & (a >= T2) & (a < _mh + .6)\n             mr = m2 if mr is None else (mr | m2)\n             DSTAT[(z, x, y)] = (int((flat & (a < T1)).sum()), int(mud.sum()), int(m2.sum()))"),
        ("        if ok.sum() < 20: out[(x, y)] = (None, False); continue",
         "        if ok.sum() + (mr.sum() if mr is not None else 0) + (mud.sum() if mud is not None else 0) < 20: out[(x, y)] = (None, False); continue"),
        ("        alpha = np.where(ok, 255, 0).astype(np.uint8)",
@@ -224,6 +248,15 @@ if __name__ == '__main__':
         import json as _j; _cv = set(_j.load(open(os.path.join(os.environ['BV_COVER'], 'cover.json')))); _cd = set(_j.load(open(os.path.join(os.environ['BV_COVER'], 'cover_deep.json'))))
         todo = [(z, x, y) for (z, x, y) in todo if (('%d/%d' % (x >> (z - 8), y >> (z - 8))) in _cv if z <= 13 else ('%d/%d' % (x >> (z - 13), y >> (z - 13))) in _cd)]
         print('cover-gated', len(todo), flush=True)
+    if os.environ.get('BV_SKIP_BOXES'):   # tiles an earlier box already baked (the page's own test: the box's corner tiles' range at that zoom)
+        _sb = [[float(v) for v in b.split(',')] for b in os.environ['BV_SKIP_BOXES'].split(';') if b]
+        def _inbox(z, x, y):
+            for b in _sb:
+                if z > b[4]: continue
+                x0, y0 = tiles(b[0], b[3], b[0], b[3], z)[0][1:]; x1, y1 = tiles(b[2], b[1], b[2], b[1], z)[0][1:]
+                if x0 <= x <= x1 and y0 <= y <= y1: return True
+            return False
+        n0 = len(todo); todo = [t for t in todo if not _inbox(*t)]; print('skipped in earlier boxes', n0 - len(todo), flush=True)
     def one(t):
         z, x, y = t; p = os.path.join(out, str(z), str(x), '%d.webp' % y)
         if os.path.exists(p): return 'skip'
