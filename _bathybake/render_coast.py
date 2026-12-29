@@ -6,12 +6,22 @@ better", then "finish going live with ... the coastal-lab tiles (delta, marsh cr
     above it or high in the tide = marsh, the rest inside the water outline = mudflat; hydro-flattened water (one exact height:
     marinas, ponds) is water; on the marsh only its creeks are cut, below mean high water;
   - the tide datums per coast (NOAA CO-OPS, NAVD88 m, "MTL,MHW,MHHW" in BV_TIDE): Charleston 8665530 -0.10,0.69,0.80 (default),
-    Sandy Hook 8531680 -0.08,0.63,0.73, Los Angeles 9410660 0.80,1.39,1.61 (Santa Monica 9410840 0.80,1.37,1.60).
+    Sandy Hook 8531680 -0.08,0.63,0.73, Los Angeles 9410660 0.80,1.39,1.61 (Santa Monica 9410840 0.80,1.37,1.60),
+    Lewes 8557380 + Cape May 8536110 -0.13,0.55,0.68, Reedy Point 8551910 -0.04,0.78,0.87, Washington 8594900 0.05,0.47,0.54,
+    Cambridge 8571892 -0.03,0.22,0.29;
+  - A SURVEY THAT NEVER FLATTENED ITS WATER (2026-12-29): where under 15% of a z13 tile's mapped water is hydro-flattened
+    (Bombay Hook, the Potomac) the lidar reads pools and rivers at the marsh's own height, so the map's water outline stays;
+    z14-15 inherit their z13 tile's answer (OUT/_flat13);
+  - one 3DEP request per 4 x 4 block of tiles (the same 1 m heights, fetched 16 at a time).
 BV_COVER=<dir with cover.json and cover_deep.json> bakes only the tiles the site can show. Tiles that exist are skipped.
 
     BV_COVER=dl_cover python3 render_coast.py OUT -80.30 32.55 -79.55 33.00 11-15 3                                   # Charleston
     BV_COVER=dl_cover BV_TIDE=-0.08,0.63,0.73 python3 render_coast.py OUT -74.30 40.48 -73.55 40.92 11-15 3           # New York
     BV_COVER=dl_cover BV_TIDE=0.80,1.38,1.61 python3 render_coast.py OUT -118.95 33.55 -117.70 34.08 11-13 2          # Los Angeles
+    BV_COVER=dl_cover BV_TIDE=-0.13,0.55,0.68 python3 render_coast.py OUT -75.65 38.45 -74.85 39.20 11-15 3          # lower Delaware Bay
+    BV_COVER=dl_cover BV_TIDE=-0.04,0.78,0.87 python3 render_coast.py OUT -75.65 39.20 -75.10 39.75 11-15 2          # upper Delaware Bay
+    BV_COVER=dl_cover BV_TIDE=0.05,0.47,0.54 python3 render_coast.py OUT -77.25 38.70 -76.90 38.95 11-15 1           # DC
+    BV_COVER=dl_cover BV_TIDE=-0.03,0.22,0.29 python3 render_coast.py OUT -76.40 38.15 -75.80 38.60 11-15 2          # Chesapeake marshes
 Live in bathy/v3c1 (index.html BV_COAST, the boxes above); an in-box tile the bake left empty got the old v3 tile copied.
     rclone copy OUT r2:bluishvoid-bg/bathy/v3c1 --include "*.webp" --s3-no-check-bucket --transfers 32 --checkers 32 --fast-list
 """
@@ -107,21 +117,48 @@ RD.GAP_CREEK = TIDE3[0] + .45 * (TIDE3[1] - TIDE3[0]); RD.GAP_TOP = TIDE3[2] + .
 # ground within ~25 m: cut 15 cm below it (or very low) is creek; standing 8 cm above it, or over 70% of the way from mid-tide
 # to mean high water, is marsh; between is mudflat. Over 0.6 m above mean high water is no tidal ground at all: left alone.
 U3 = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
+import threading as _th
+_CELLS = {}; _CELLS_LOCK = _th.Lock(); _CELL_ORDER = []
+def _cell_raw(z, bx, by, P):
+    """the tile's (N + 2P)^2 window of USGS 3DEP 1 m, cut from one exportImage of its 4 x 4 block of tiles (with the margin)"""
+    import tifffile, io, time, urllib.parse
+    cx, cy = bx >> 2, by >> 2; key = (z, cx, cy)
+    with _CELLS_LOCK:
+        ent = _CELLS.get(key)
+        if ent is None: ent = _CELLS[key] = {'lock': _th.Lock(), 'h': None, 'done': False}; _CELL_ORDER.append(key)
+        while len(_CELL_ORDER) > 12: _CELLS.pop(_CELL_ORDER.pop(0), None)
+    with ent['lock']:
+        if not ent['done']:
+            b0 = RD.tile_bounds(z, cx * 4, cy * 4); b1 = RD.tile_bounds(z, cx * 4 + 3, cy * 4 + 3)
+            px = (b0[2] - b0[0]) / N; b = (b0[0] - P * px, b1[1] - P * px, b1[2] + P * px, b0[3] + P * px); n = 4 * N + 2 * P
+            q = dict(bbox=','.join('%.3f' % v for v in b), bboxSR=3857, imageSR=3857, size='%d,%d' % (n, n), format='tiff', pixelType='F32',
+                     interpolation='RSP_BilinearInterpolation', f='image')
+            for k in range(5):
+                try:
+                    raw = urllib.request.urlopen(urllib.request.Request(U3 + '?' + urllib.parse.urlencode(q), headers={'User-Agent': 'BluishVoid/1.0 (https://bluishvoid.com)'}), timeout=240).read()
+                    a = tifffile.imread(io.BytesIO(raw)).astype(np.float32)
+                    if a.shape == (n, n):
+                        ent['h'] = a; f = a.astype(np.float64); fin = (f > -100) & (f < 5000); hz = np.where(fin, f, 0)
+                        from scipy.ndimage import uniform_filter as _u9
+                        ent['flat'] = float((((_u9(hz * hz, 9) - _u9(hz, 9) ** 2) < 0.004 ** 2) & fin).mean())   # the survey's flattened share
+                    break
+                except Exception as e:
+                    print('3dep fail', z, cx, cy, 'cell', repr(e)[:200], flush=True)
+                    if k < 4: time.sleep(2 + 4 * k)
+            ent['done'] = True
+    a = ent['h']
+    if a is None: return None
+    RD.UNFLAT[(z, bx, by)] = ent.get('flat', 1.0) < 0.05
+    i0 = (by - cy * 4) * N; j0 = (bx - cx * 4) * N
+    return a[i0:i0 + N + 2 * P, j0:j0 + N + 2 * P].copy()
+
 def fetch_3dep(z, bx, by, B):
     import tifffile, io, time, urllib.parse
     from scipy import ndimage as nd
     b = RD.block_bounds(z, bx, by, B); px = (b[2] - b[0]) / (B * N); P = 48; P0 = RD.PAD   # a wide margin: neighbours judge the same ground
     b = (b[0] - P * px, b[1] - P * px, b[2] + P * px, b[3] + P * px); n = B * N + 2 * P
-    q = dict(bbox=','.join('%.3f' % v for v in b), bboxSR=3857, imageSR=3857, size='%d,%d' % (n, n), format='tiff', pixelType='F32',
-             interpolation='RSP_BilinearInterpolation', f='image')
-    for k in range(5):
-        try:
-            raw = urllib.request.urlopen(urllib.request.Request(U3 + '?' + urllib.parse.urlencode(q), headers={'User-Agent': 'BluishVoid/1.0 (https://bluishvoid.com)'}), timeout=120).read()
-            h = tifffile.imread(io.BytesIO(raw)).astype(np.float32); break
-        except Exception as e:
-            print('3dep fail', z, bx, by, repr(e)[:200], flush=True)
-            if k == 4: return None, None
-            time.sleep(2 + 4 * k)
+    h = _cell_raw(z, bx, by, P) if B == 1 else None   # ONE REQUEST PER 4 x 4 TILES (2026-12-28): USGS renders a 2144 px block about as
+    if h is None: return None, None                     # fast as one 608 px tile; the tile's window is cut from it (same heights to 0.3 mm)
     if h.shape != (n, n): return None, None
     h[(h < -100) | (h > 5000)] = np.nan
     # FLATTENED WATER: 3DEP sets each water body to one exact height (hydro-flattening): its surveyors judged it water. It is left out
@@ -145,7 +182,16 @@ def fetch_3dep(z, bx, by, B):
     h[flatw] = -50.0              # flattened water: marked below any tide, so the rule calls it creek (water), after the ground estimate
     c = P - P0
     return h[c:n - c, c:n - c], med[c:n - c, c:n - c]
-RD.fetch_3dep = fetch_3dep; RD.STAT3 = {}
+RD.fetch_3dep = fetch_3dep; RD.STAT3 = {}; RD.UNFLAT = {}
+def SURVEYFLAT(z, x, y, share, nw):
+    """the share of the mapped water its survey flattened, judged over the z13 tile (~3 mi) and shared down to z14-15, so all zooms agree"""
+    d = os.path.join(OUTDIR, '_flat13'); os.makedirs(d, exist_ok=True); X, Y = x >> (z - 13), y >> (z - 13); f = os.path.join(d, '%d_%d.txt' % (X, Y))
+    if z == 13:
+        if nw >= 200: open(f, 'w').write('%.4f' % share)
+        return share if nw >= 200 else 1.0
+    try: return float(open(f).read())
+    except Exception: return share if nw >= 200 else 1.0   # no z13 answer (outside its cover): the tile's own
+RD.SURVEYFLAT = SURVEYFLAT; OUTDIR = '.'
 # THE GAPS BY HEIGHT: a gap joined to the water and under +0.25 m (NAVD88) is creek; any gap next to the marsh at +0.25 to
 # +1.3 m is marsh the map never drew; higher is a hammock or upland, left as it was
 import inspect
@@ -154,7 +200,7 @@ rep = [("    A = fetch_dem(z, bx, by, B)\n", "    A = fetch_dem(z, bx, by, B)\n 
        ("        a = A[PAD:-PAD, PAD:-PAD][sl]; w = W[sl]\n",
         "        a = A[PAD:-PAD, PAD:-PAD][sl]; w = W[sl]\n        gc, ga = GAP.get((z, x, y), (None, None))\n"),
        ("        ok = w & np.isfinite(depth) & (depth > 0.05)",
-        "        ok = w & np.isfinite(depth) & (depth > 0.05)\n        mr = None\n        if gc is not None:\n            ok = ok | (gc & np.isfinite(a) & (a < GAP_CREEK))\n            mr = ga & np.isfinite(a) & (a >= GAP_CREEK) & (a < GAP_TOP) & ~ok\n        mud = None\n        if TIDE is not None:\n            _mt, _mh = TIDE; T1 = _mt + .25 * (_mh - _mt); T2 = _mt + .75 * (_mh - _mt)\n            _mpp = 40075016.7 * np.cos(np.radians(tile_lonlat(z, x, y)[1])) / 2 ** z / N\n            if H3 is not None:\n                h = H3[PAD:-PAD, PAD:-PAD][sl]; hm = H3m[PAD:-PAD, PAD:-PAD][sl]; v = np.isfinite(h); wp = w & ~gc if gc is not None else w   # the true water outline; w also carries the marsh gaps joined to it\n                zoneW = wp & v & ~(np.isfinite(depth) & (depth >= 1.0)); zoneG = ((ga if ga is not None else np.zeros_like(w)) | (w & ~wp)) & ~wp & v\n                zone = zoneW | zoneG\n                T2b = _mt + .7 * (_mh - _mt)\n                ck = (h < hm - .15) | (h < _mt - .6)\n                mk = ~ck & ((h >= T2b) | (h > hm + .08)) & (h < _mh + .6)\n                uk = ~ck & ~mk & (h < _mh + .6)\n                ok = (ok & ~zone) | (zoneW & ck) | (zoneG & ck & (h < _mh)); mud = zoneW & uk; m2 = zoneW & mk   # on the marsh: its creeks only, the marsh stays the map's\n                mr = m2 if mr is None else (((mr & ~zoneW) | m2) & ~ok)\n                DSTAT[(z, x, y)] = (int((zone & ck).sum()), int(mud.sum()), int(m2.sum()))\n            else:\n             dry = w & np.isfinite(a) & (depth <= 0.05)\n             flat = dry & (_uf(dry.astype(np.float32), size=max(3, int(round(60 / _mpp)))) > .5)\n             ok = ok | (flat & (a < T1))\n             mud = flat & (a >= T1) & (a < T2) & ~ok\n             mud &= (a < _mh + .6)\n             m2 = flat & (a >= T2) & (a < _mh + .6)\n             mr = m2 if mr is None else (mr | m2)\n             DSTAT[(z, x, y)] = (int((flat & (a < T1)).sum()), int(mud.sum()), int(m2.sum()))"),
+        "        ok = w & np.isfinite(depth) & (depth > 0.05)\n        mr = None\n        if gc is not None:\n            ok = ok | (gc & np.isfinite(a) & (a < GAP_CREEK))\n            mr = ga & np.isfinite(a) & (a >= GAP_CREEK) & (a < GAP_TOP) & ~ok\n        mud = None\n        if TIDE is not None:\n            _mt, _mh = TIDE; T1 = _mt + .25 * (_mh - _mt); T2 = _mt + .75 * (_mh - _mt)\n            _mpp = 40075016.7 * np.cos(np.radians(tile_lonlat(z, x, y)[1])) / 2 ** z / N\n            if H3 is not None:\n                h = H3[PAD:-PAD, PAD:-PAD][sl]; hm = H3m[PAD:-PAD, PAD:-PAD][sl]; v = np.isfinite(h); wp = w & ~gc if gc is not None else w   # the true water outline; w also carries the marsh gaps joined to it\n                zoneW = wp & v & ~(np.isfinite(depth) & (depth >= 1.0)); zoneG = ((ga if ga is not None else np.zeros_like(w)) | (w & ~wp)) & ~wp & v\n                _fs = SURVEYFLAT(z, x, y, ((h <= -49) & wp).sum() / max(int(wp.sum()), 1), int(wp.sum()))   # A SURVEY THAT NEVER FLATTENED ITS WATER (2026-12-28):\n                if _fs < 0.15: zoneW = zoneW & False   # its pools and rivers read at the marsh's own height (Bombay Hook: 3% of the mapped water flat, the Potomac 0%;\n                                                       # Charleston 61%, Jamaica Bay 74%), so the lidar cannot see them and the map's water outline stays\n                zone = zoneW | zoneG\n                T2b = _mt + .7 * (_mh - _mt)\n                ck = (h < hm - .15) | (h < _mt - .6)\n                mk = ~ck & ((h >= T2b) | (h > hm + .08)) & (h < _mh + .6)\n                uk = ~ck & ~mk & (h < _mh + .6)\n                ok = (ok & ~zone) | (zoneW & ck) | (zoneG & ck & (h < _mh)); mud = zoneW & uk; m2 = zoneW & mk   # on the marsh: its creeks only, the marsh stays the map's\n                mr = m2 if mr is None else (((mr & ~zoneW) | m2) & ~ok)\n                DSTAT[(z, x, y)] = (int((zone & ck).sum()), int(mud.sum()), int(m2.sum()))\n            else:\n             dry = w & np.isfinite(a) & (depth <= 0.05)\n             flat = dry & (_uf(dry.astype(np.float32), size=max(3, int(round(60 / _mpp)))) > .5)\n             ok = ok | (flat & (a < T1))\n             mud = flat & (a >= T1) & (a < T2) & ~ok\n             mud &= (a < _mh + .6)\n             m2 = flat & (a >= T2) & (a < _mh + .6)\n             mr = m2 if mr is None else (mr | m2)\n             DSTAT[(z, x, y)] = (int((flat & (a < T1)).sum()), int(mud.sum()), int(m2.sum()))"),
        ("        if ok.sum() < 20: out[(x, y)] = (None, False); continue",
         "        if ok.sum() + (mr.sum() if mr is not None else 0) + (mud.sum() if mud is not None else 0) < 20: out[(x, y)] = (None, False); continue"),
        ("        alpha = np.where(ok, 255, 0).astype(np.uint8)",
@@ -170,9 +216,10 @@ def tiles(lon0, lat0, lon1, lat1, z):
     return [(z, x, y) for x in range(X(lon0), X(lon1) + 1) for y in range(Y(lat1), Y(lat0) + 1)]
 
 if __name__ == '__main__':
-    out = sys.argv[1]; lon0, lat0, lon1, lat1 = (float(v) for v in sys.argv[2:6]); z0, z1 = (int(v) for v in sys.argv[6].split('-'))
+    out = sys.argv[1]; globals()['OUTDIR'] = out; lon0, lat0, lon1, lat1 = (float(v) for v in sys.argv[2:6]); z0, z1 = (int(v) for v in sys.argv[6].split('-'))
     workers = int(sys.argv[7]) if len(sys.argv) > 7 else 4
     todo = [t for z in range(z0, z1 + 1) for t in tiles(lon0, lat0, lon1, lat1, z)]
+    todo.sort(key=lambda t: (t[0], t[1] >> 2, t[2] >> 2, t[1], t[2]))   # a block's 16 tiles together: they share one lidar request
     if os.environ.get('BV_COVER'):   # only tiles the site can show: z<=13 under cover.json's z8 cells, z14-15 under cover_deep.json's z13 cells
         import json as _j; _cv = set(_j.load(open(os.path.join(os.environ['BV_COVER'], 'cover.json')))); _cd = set(_j.load(open(os.path.join(os.environ['BV_COVER'], 'cover_deep.json'))))
         todo = [(z, x, y) for (z, x, y) in todo if (('%d/%d' % (x >> (z - 8), y >> (z - 8))) in _cv if z <= 13 else ('%d/%d' % (x >> (z - 13), y >> (z - 13))) in _cd)]
