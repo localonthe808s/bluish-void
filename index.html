@@ -1960,9 +1960,17 @@ window.BV_BATHY = { url: 'https://cdn.bluishvoid.com/bathy/v3/{z}/{x}/{y}.webp',
    in browsers, so the fixed ones live beside them and the URL is swapped for any tile touching the lakes' box:
    bathy/v3gl (z5-8, the lake-depth grid), and bathy/world1gl + seafloor/v1gl (the box cleared; a tile wholly inside is not asked for). */
 window.BV_GL_BOX = [-92.4, 41.2, -75.8, 49.1];
+/* THE COAST RE-BAKED (2026-12-28, the coastal lab; _bathybake/render_coast.py): from z11 in, the marsh's own creeks and the delta's
+   channels from USGS 3DEP 1 m lidar, mudflat inside the water's outline, USGS lakes and small islands kept as water and land. The old
+   tiles are immutable for a year, so these sit beside them in bathy/v3c1, for every tile of the boxes below (Charleston, New York,
+   Los Angeles to z13: it has no z14-15); a tile the new bake found empty was copied across, so nothing is asked of v3c1 that is not there. */
+window.BV_COAST = [[-80.30, 32.55, -79.55, 33.00, 15], [-74.30, 40.48, -73.55, 40.92, 15], [-118.95, 33.55, -117.70, 34.08, 13]];
 window._bvGlSwap = function(u){
   var m = /\/(bathy\/v3|bathy\/world1|seafloor\/v1)\/(\d+)\/(\d+)\/(\d+)\.webp/.exec(u); if (!m) return u;
   var z = +m[2], x = +m[3], y = +m[4], n = Math.pow(2, z), B = window.BV_GL_BOX, v3 = m[1] === 'bathy/v3';
+  if (v3 && z >= 11){ var tx = function(lo){ return Math.floor((lo + 180) / 360 * n); }, ty = function(la){ var r = la * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+    for (var ci = 0; ci < window.BV_COAST.length; ci++){ var C = window.BV_COAST[ci];
+      if (z <= C[4] && x >= tx(C[0]) && x <= tx(C[2]) && y >= ty(C[3]) && y <= ty(C[1])) return u.replace('/bathy/v3/', '/bathy/v3c1/').replace(/\?.*$/, ''); } }
   if (v3 ? (z < 5 || z > 8) : z > 9) return u;
   var la = function(t){ return Math.atan(Math.sinh(Math.PI * (1 - 2 * t / n))) * 180 / Math.PI; };
   var l0 = x / n * 360 - 180, l1 = (x + 1) / n * 360 - 180, a1 = la(y), a0 = la(y + 1);
@@ -2095,7 +2103,7 @@ window._bvBathy = function(map){
      file and show the z13 tile beneath. */
   var BD = window.BV_BATHY_D || (window.BV_BATHY_D = { cover: null, coverP: null });
   if (!BD.coverP) BD.coverP = fetch('https://cdn.bluishvoid.com/bathy/v3/cover_deep.json?v=1').then(function(r){ return r.ok ? r.json() : []; }).then(function(a){ BD.cover = new Set(a || []); return BD.cover; }).catch(function(){ BD.cover = new Set(); return BD.cover; });
-  var DL = L.TileLayer.extend({ createTile: function(c, done){
+  var DL = L.TileLayer.extend({ getTileUrl: window._bvGlUrl, createTile: function(c, done){   /* through the swap: the coast's z14-15 are re-baked (BV_COAST) */
     var sh = c.z - 13;
     if (sh < 1 || !BD.cover || !BD.cover.has((c.x >> sh) + '/' + (c.y >> sh))){ var e = document.createElement('div'); setTimeout(function(){ done(null, e); }, 0); return e; }
     return L.TileLayer.prototype.createTile.call(this, c, done); } });
@@ -3165,6 +3173,95 @@ window._bvContinentalNames = function(map, opts){
   map._bvNames = g;
   return g;
 };
+/* THE COAST AT CLOSE ZOOM (2026-12-28; built in the coastal lab, user: "yes", then "finish going live with ... the coastal-lab tiles
+   (delta, marsh creeks, islands)"). Three page rules, each wrapping a function defined above, plus the re-baked tiles (BV_COAST below):
+   small islands drawn above the depth tint, coastal streams and ponds in the tint's blue, and the coarse floors cleared wherever
+   the detailed depth layer has its own tile. window._bvCoastStat counts what they did (the test harness reads it). */
+(function(){
+  var COAST = '#3d6aa6', POND = '#2b567f', POND_TOP = '#33557b', NAVY = '#1d3d6c';
+  window._bvCoastStat = { isl: 0, islLand: 0, coastStroke: 0 };
+  var box = function(g, t){ var a = 1e9, b = 1e9, c = -1e9, d = -1e9;
+    for (var i = 0; i < g.length; i++) for (var j = 0; j < g[i].length; j++){ var p = g[i][j], x = p.x * t.a + t.e, y = p.y * t.d + t.f; if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; }
+    return [a, b, c, d]; };
+  /* ISLANDS ABOVE THE DEPTH TINT: the coarse depth layers (z9 filler, world floor) are stretched past z10 and cannot cut an
+     island narrower than their pixel, so a land shape lying wholly inside its data tile and under ~1 km across is drawn again
+     here, with the marsh, sand and other land use inside it, in the base map's own rules */
+  var islandRules = function(F){
+    var P = window.protomapsL, base = window._bvPaintPlus(P.paintRules(F), F), out = [];
+    out.push({ dataLayer: 'earth', filter: function(){ return false; }, symbolizer: { before: function(ctx){ ctx._bvIsl = []; }, draw: function(){} } });
+    base.forEach(function(r){
+      if (!(r.symbolizer instanceof P.PolygonSymbolizer) || (r.dataSource && r.dataSource !== '')) return;
+      var ly = r.dataLayer; if (ly !== 'earth' && ly !== 'landuse' && ly !== 'natural') return;
+      var o = {}, k; for (k in r) o[k] = r[k];
+      var sy = r.symbolizer, s2 = Object.create(sy), f0 = r.filter;
+      if (ly === 'earth'){
+        /* a tile's land comes as ONE feature; its separate polygons (outer ring, then its holes: MVT outer rings wind with a
+           positive area in tile space) are tested one by one: wholly inside the tile (0-512 units) and under ~1.1 km across */
+        s2.draw = function(ctx, g, z, f){ var m = 40075016.686 / Math.pow(2, z) / 512, parts = [], cur = null;
+          for (var i = 0; i < g.length; i++){ var R = g[i], A = 0; for (var j = 0, n = R.length; j < n; j++){ var p = R[j], q = R[(j + 1) % n]; A += p.x * q.y - q.x * p.y; }
+            if (A > 0){ cur = [R]; parts.push(cur); } else if (cur) cur.push(R); }
+          for (var k = 0; k < parts.length; k++){ var P0 = parts[k], b = box([P0[0]], { a: 1, d: 1, e: 0, f: 0 });
+            if (b[0] < 2 || b[1] < 2 || b[2] > 510 || b[3] > 510 || (b[2] - b[0]) * m > 1100 || (b[3] - b[1]) * m > 1100) continue;
+            var pth = new Path2D(); P0.forEach(function(R){ R.forEach(function(p, j){ if (j) pth.lineTo(p.x, p.y); else pth.moveTo(p.x, p.y); }); pth.closePath(); }); var bb = box([P0[0]], ctx.getTransform()); bb.path = pth; (ctx._bvIsl = ctx._bvIsl || []).push(bb); window._bvCoastStat.isl++; sy.draw.call(this, ctx, P0, z, f); } };
+      } else {
+        s2.draw = function(ctx, g, z, f){ var I = ctx._bvIsl; if (!I || !I.length) return; var q = box(g, ctx.getTransform());
+          for (var i = 0; i < I.length; i++){ var w = I[i]; if (q[0] >= w[0] - 1 && q[1] >= w[1] - 1 && q[2] <= w[2] + 1 && q[3] <= w[3] + 1){ window._bvCoastStat.islLand++; return sy.draw.call(this, ctx, g, z, f); } }
+          /* a land use bigger than the island (a marsh or a park that spans several, Jamaica Bay 2026-12-28): drawn too, clipped to
+             each island it touches -- without this the island showed bare dark land */
+          for (var i2 = 0; i2 < I.length; i2++){ var w2 = I[i2]; if (q[2] < w2[0] || q[0] > w2[2] || q[3] < w2[1] || q[1] > w2[3]) continue;
+            ctx.save(); try { ctx.clip(w2.path); window._bvCoastStat.islClip = (window._bvCoastStat.islClip || 0) + 1; sy.draw.call(this, ctx, g, z, f); } finally { ctx.restore(); } } };
+      }
+      o.symbolizer = s2; out.push(o);
+    });
+    out._bvIsl = 1;
+    return out;
+  };
+  var trap = function(name, wrap){ window[name] = wrap(window[name]); };   /* each wraps the function defined above */
+  trap('_bvBridgeRules', function(orig){ return function(F){ var r = islandRules(F).concat(orig(F)); r._bvIsl = 1; return r; }; });
+  /* the labels layer gets USGS's lakes (z12+) so its ponds can be drawn on top */
+  var wrapLL = setInterval(function(){ var P = window.protomapsL; if (!P || !P._bvHealed || P._bvCoastLL) return; P._bvCoastLL = 1; clearInterval(wrapLL);
+    var ll0 = P.leafletLayer; P.leafletLayer = function(cfg){
+      if (cfg && cfg.paintRules && cfg.paintRules._bvIsl && !cfg.sources && window.BV_NHD && (cfg.minZoom || 0) >= 12)
+        cfg.sources = { '': { url: cfg.url, maxDataZoom: cfg.maxDataZoom }, nhd: { url: window.BV_NHD.url, maxDataZoom: 15 } };
+      return ll0.apply(this, arguments); }; }, 20);
+  /* COASTAL STREAMS AND PONDS IN THE TINT'S BLUE: on a tile inside the depth tint's coverage, the inland navy is swapped */
+  var coastal = function(ctx){ var c = ctx && ctx.canvas, k = c && c.key, B = window.BV_BATHY; if (!k || !B || !B.cover || !window._bvCovHas) return false;
+    var p = k.split(':'), x = +p[0], y = +p[1], z = +p[2]; if (z < 8) return false; return window._bvCovHas(B, 8, x >> (z - 8), y >> (z - 8)); };
+  var navyAt = function(a){ try { return a && a.get && a.get(13, { props: { kind: 'water', kind_detail: 'lake', k: 'perennial' }, geomType: 3 }) === NAVY; } catch (e){ return false; } };
+  var fake = { get: function(){ return COAST; } }, fakeP = { get: function(){ return POND; } };
+  trap('_bvPaintPlus', function(orig){ return function(rules, F){ var out = orig(rules, F), P = window.protomapsL;
+    out.forEach(function(r){ var sy = r.symbolizer, key = sy instanceof P.LineSymbolizer ? 'color' : sy instanceof P.PolygonSymbolizer ? 'fill' : null;
+      if (!key || sy._bvCoastSw || !navyAt(sy[key])) return; sy._bvCoastSw = 1;
+      var d0 = sy.draw, b0 = sy.before;
+      sy.draw = function(ctx, g, z, f){ if (!coastal(ctx)) return d0.call(this, ctx, g, z, f); var keep = this[key]; this[key] = key === 'fill' ? fakeP : fake; window._bvCoastStat.coastStroke++; try { return d0.call(this, ctx, g, z, f); } finally { this[key] = keep; } };
+      if (b0) sy.before = function(ctx, z){ var r0 = b0.call(this, ctx, z); if (coastal(ctx)){ if (key === 'color') ctx.strokeStyle = COAST; else ctx.fillStyle = POND; } return r0; };
+    });
+    return out; }; });
+})();
+/* THE COARSE FLOORS ONLY IN THE GAPS. The z9 filler and the world floor are stretched past their own zoom and cannot cut
+   an island or a shore finer than their pixel; they exist for the gaps where the detailed bake made no tile. Each of their
+   tiles is drawn into a canvas, and the squares where the detailed layer has a real tile (a z13 tile is a 16 px square in a
+   z9 one) are cleared, so the two never overlap and the cleared squares meet the detailed tiles edge to edge. */
+(function(){
+  var f = window._bvBathy; window._bvBathy = function(map){
+    var r = f.apply(this, arguments);
+    try { var lay = map._bvBathyLayer, U = [map._bvBathyUnder, map._bvBathyWorld].filter(Boolean), ok = {};
+      if (lay && U.length && !lay._bvGap){ lay._bvGap = 1; var st = window._bvCoastStat || {}; st.gapCleared = 0;
+        var clearIn = function(cv){ var c = cv._bvC; if (!c || !cv._bvImg) return; var g = cv.getContext('2d');
+          for (var k in ok){ var p = k.split(':'), x = +p[0], y = +p[1], z = +p[2], dz = z - c.z; if (dz < 0) continue;
+            if ((x >> dz) !== c.x || (y >> dz) !== c.y) continue; var bs = 256 / Math.pow(2, dz); g.clearRect((x - (c.x << dz)) * bs, (y - (c.y << dz)) * bs, bs, bs); st.gapCleared++; } };
+        var redraw = function(cv){ if (!cv._bvImg) return; var g = cv.getContext('2d'); g.clearRect(0, 0, 256, 256); g.drawImage(cv._bvImg, 0, 0, 256, 256); clearIn(cv); };
+        var each = function(fn){ U.forEach(function(u){ for (var k in (u._tiles || {})){ var el = u._tiles[k].el; if (el && el._bvC) fn(el); } }); };
+        U.forEach(function(u){ var ct = u.createTile;
+          u.createTile = function(c, done){ var el = ct.call(this, c, function(err, t){ if (err || !t || t.tagName !== 'IMG' || t.naturalWidth < 2) return done(err, t);
+              var cv = document.createElement('canvas'); cv.width = cv.height = 256; cv.className = t.className; cv.style.cssText = t.style.cssText; cv._bvC = { x: c.x, y: c.y, z: c.z }; cv._bvImg = t;
+              redraw(cv); if (t.parentNode) t.parentNode.replaceChild(cv, t); var tl = u._tiles[u._tileCoordsToKey(c)]; if (tl) tl.el = cv; done(null, cv); });
+            return el; }; });
+        lay.on('tileload', function(e){ if (e.tile && e.tile.naturalWidth > 1){ ok[e.coords.x + ':' + e.coords.y + ':' + e.coords.z] = 1; each(clearIn); } });
+        lay.on('tileunload', function(e){ delete ok[e.coords.x + ':' + e.coords.y + ':' + e.coords.z]; each(redraw); });
+      } } catch (e){ window._bvCoastErr = String(e); }
+    return r; };
+})();
 </script>
 <style>
   /* a sea is a region, not a point: no dot, centerd on its middle, and set

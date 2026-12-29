@@ -1,0 +1,196 @@
+"""THE COAST AT CLOSE ZOOM (2026-12-28; the coastal lab, user: "is there a better way we can handle these deltas?", "so much
+better", then "finish going live with ... the coastal-lab tiles (delta, marsh creeks, islands)"). render.py's bake with:
+  - the water outline: OpenStreetMap's water plus USGS NHD lakes (BV_NHD); the holes OSM leaves in its marsh for the tidal creeks
+    count as water unless the land there is built (parks, reserves, wetland and other nature do not count as built);
+  - from z13, USGS 3DEP 1 m lidar (NAVD88) read RELATIVE to the ground round it: below it or well under mean tide = creek (water),
+    above it or high in the tide = marsh, the rest inside the water outline = mudflat; hydro-flattened water (one exact height:
+    marinas, ponds) is water; on the marsh only its creeks are cut, below mean high water;
+  - the tide datums per coast (NOAA CO-OPS, NAVD88 m, "MTL,MHW,MHHW" in BV_TIDE): Charleston 8665530 -0.10,0.69,0.80 (default),
+    Sandy Hook 8531680 -0.08,0.63,0.73, Los Angeles 9410660 0.80,1.39,1.61 (Santa Monica 9410840 0.80,1.37,1.60).
+BV_COVER=<dir with cover.json and cover_deep.json> bakes only the tiles the site can show. Tiles that exist are skipped.
+
+    BV_COVER=dl_cover python3 render_coast.py OUT -80.30 32.55 -79.55 33.00 11-15 3                                   # Charleston
+    BV_COVER=dl_cover BV_TIDE=-0.08,0.63,0.73 python3 render_coast.py OUT -74.30 40.48 -73.55 40.92 11-15 3           # New York
+    BV_COVER=dl_cover BV_TIDE=0.80,1.38,1.61 python3 render_coast.py OUT -118.95 33.55 -117.70 34.08 11-13 2          # Los Angeles
+Live in bathy/v3c1 (index.html BV_COAST, the boxes above); an in-box tile the bake left empty got the old v3 tile copied.
+    rclone copy OUT r2:bluishvoid-bg/bathy/v3c1 --include "*.webp" --s3-no-check-bucket --transfers 32 --checkers 32 --fast-list
+"""
+import math, os, sys, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np, mapbox_vector_tile as mvt
+from PIL import Image, ImageDraw
+import render as RD
+
+N = RD.N
+
+_NHD = {}
+def nhd_tile(z, x, y):
+    """USGS NHD lakes (the map's BV_NHD archive) for one tile, decoded; None if the archive has none"""
+    import gzip, threading
+    from pmtiles.reader import Reader
+    if 'r' not in _NHD:
+        U = 'https://cdn.bluishvoid.com/nhd/v2/nhd_us.pmtiles'
+        def get(off, ln):
+            q = urllib.request.Request(U, headers={'Range': 'bytes=%d-%d' % (off, off + ln - 1), 'Origin': 'https://bluishvoid.com', 'User-Agent': 'BluishVoid/1.0 (https://bluishvoid.com)'})
+            return urllib.request.urlopen(q, timeout=60).read()
+        _NHD['r'] = Reader(get)
+    try: b = _NHD['r'].get(z, x, y)
+    except Exception: return None
+    if not b: return None
+    if b[:2] == b'\x1f\x8b': b = gzip.decompress(b)
+    return mvt.decode(b)
+
+def masks(z, x, y):
+    """(water, wetland holes) for this tile at N px, from the basemap MVT (z14 data overzoomed past 14)"""
+    zz = min(z, 14); k = 2 ** (z - zz); px, py = x // k, y // k
+    req = urllib.request.Request(RD.MVT.format(z=zz, x=px, y=py), headers={'Origin': 'https://bluishvoid.com', 'User-Agent': 'BluishVoid/1.0 (https://bluishvoid.com)'})
+    try: raw = urllib.request.urlopen(req, timeout=60).read()
+    except Exception: raw = b''
+    W = Image.new('L', (N * k, N * k), 0); Wo = Image.new('L', (N * k, N * k), 0); Wf = Image.new('L', (N * k, N * k), 0)
+    if raw:
+        t = mvt.decode(raw); ext = 4096; sc = N * k / ext
+        def draw(img, feats, outer_only):
+            d = ImageDraw.Draw(img)
+            for f in feats:
+                g = f['geometry']
+                if g['type'] not in ('Polygon', 'MultiPolygon'): continue
+                for poly in ([g['coordinates']] if g['type'] == 'Polygon' else g['coordinates']):
+                    for i, ring in enumerate(poly):
+                        if outer_only and i: continue
+                        pts = [(p[0] * sc, (ext - p[1]) * sc) for p in ring]
+                        if len(pts) > 2: d.polygon(pts, fill=255 if i == 0 else 0)
+        draw(W, t.get('water', {}).get('features', []), False)
+        nt = nhd_tile(zz, px, py)                                                        # + USGS's lakes, as the map draws them
+        if nt: draw(W, nt.get('water', {}).get('features', []), False)
+        lu = t.get('landuse', {}).get('features', [])
+        draw(Wo, [f for f in lu if f['properties'].get('kind') == 'wetland'], False)    # Wo: the marsh
+        NATURE = {'nature_reserve', 'national_park', 'park', 'protected_area', 'wetland', 'forest', 'wood', 'grass', 'grassland', 'meadow',
+                  'scrub', 'heath', 'beach', 'sand', 'bare_rock'}
+        draw(Wf, [f for f in lu if f['properties'].get('kind') not in NATURE], False)   # Wf: built land use (a reserve over the whole bay is not)
+    if k > 1:
+        ox, oy = (x - px * k) * N, (y - py * k) * N
+        W, Wo, Wf = (im.crop((ox, oy, ox + N, oy + N)) for im in (W, Wo, Wf))
+    from scipy import ndimage as nd
+    w = np.asarray(W) > 127; marsh = np.asarray(Wo) > 127; used = np.asarray(Wf) > 127
+    m_px = 40075016.686 * math.cos(0) / (2 ** z * N)                  # metres a pixel at the equator; the latitude is close enough here
+    m_px *= math.cos(math.radians(math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + .5) / 2 ** z))))))
+    r = max(1, int(round(40 / m_px)))
+    near = nd.binary_dilation(marsh, iterations=r)
+    cand = ~w & ~used & near
+    lab, n = nd.label(cand | w)
+    keep = np.zeros(n + 1, bool); keep[np.unique(lab[w])] = True; keep[0] = False
+    hole = cand & keep[lab]
+    return w, hole, cand
+
+STAT = {}; GAP = {}
+MARSH = np.array([46, 52, 35], float)   # the marsh as the map draws it (F.wetland under the relief), sampled on screen
+def water_mask_lab(z, x, y):
+    w, hole, cand = masks(z, x, y)
+    STAT[(z, x, y)] = int((hole & ~w).sum()); GAP[(z, x, y)] = (hole, cand)
+    return w | hole
+
+RD.water_mask = water_mask_lab
+RD.MARSH = MARSH; RD.GAP = GAP
+# THE DELTAS BY THE TIDE (user 2026-12-28: "is there a better way we can handle these deltas?"): inside the water outlines, where most
+# ground within 60 m stands above the water, NOAA's heights split it by the local tide -- under a quarter of the way from mid-tide
+# to mean high water is creek, over three quarters is marsh, between is mudflat. Lab: Charleston's levels (station 8665530, NAVD88)
+from scipy.ndimage import uniform_filter as _uf
+MUD = np.array([66, 60, 46], float)      # the map's sand (#8a7550), dimmed toward wet mud
+DSTAT = {}
+# the local tide, NAVD88 m: BV_TIDE="mid-tide,mean high,mean higher high" from the nearest NOAA station (default Charleston 8665530)
+TIDE3 = tuple(float(v) for v in os.environ.get('BV_TIDE', '-0.10,0.69,0.80').split(','))
+RD._uf = _uf; RD.MUD = MUD; RD.DSTAT = DSTAT; RD.TIDE = TIDE3[:2]
+RD.GAP_CREEK = TIDE3[0] + .45 * (TIDE3[1] - TIDE3[0]); RD.GAP_TOP = TIDE3[2] + .5   # Charleston: +0.25 and +1.3, as tuned
+# THE 1 M HEIGHTS (user 2026-12-28: "so much better"): NOAA's 3 m coastal model draws a delta as blobs; USGS 3DEP's 1 m lidar
+# (the source of the map's lidar shading) draws its creek mesh. From z13 the delta is split on 3DEP, each pixel against the
+# ground within ~25 m: cut 15 cm below it (or very low) is creek; standing 8 cm above it, or over 70% of the way from mid-tide
+# to mean high water, is marsh; between is mudflat. Over 0.6 m above mean high water is no tidal ground at all: left alone.
+U3 = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
+def fetch_3dep(z, bx, by, B):
+    import tifffile, io, time, urllib.parse
+    from scipy import ndimage as nd
+    b = RD.block_bounds(z, bx, by, B); px = (b[2] - b[0]) / (B * N); P = 48; P0 = RD.PAD   # a wide margin: neighbours judge the same ground
+    b = (b[0] - P * px, b[1] - P * px, b[2] + P * px, b[3] + P * px); n = B * N + 2 * P
+    q = dict(bbox=','.join('%.3f' % v for v in b), bboxSR=3857, imageSR=3857, size='%d,%d' % (n, n), format='tiff', pixelType='F32',
+             interpolation='RSP_BilinearInterpolation', f='image')
+    for k in range(5):
+        try:
+            raw = urllib.request.urlopen(urllib.request.Request(U3 + '?' + urllib.parse.urlencode(q), headers={'User-Agent': 'BluishVoid/1.0 (https://bluishvoid.com)'}), timeout=120).read()
+            h = tifffile.imread(io.BytesIO(raw)).astype(np.float32); break
+        except Exception as e:
+            print('3dep fail', z, bx, by, repr(e)[:200], flush=True)
+            if k == 4: return None, None
+            time.sleep(2 + 4 * k)
+    if h.shape != (n, n): return None, None
+    h[(h < -100) | (h > 5000)] = np.nan
+    # FLATTENED WATER: 3DEP sets each water body to one exact height (hydro-flattening): its surveyors judged it water. It is left out
+    # of the ground estimate and then drawn as water (a marina's surface sat at +0.4 m and read as mudflat; Jamaica Bay's drowned
+    # marsh, flattened, fell between the rules and showed holes)
+    from scipy.ndimage import uniform_filter as uf9
+    hz = np.where(np.isfinite(h), h, 0).astype(np.float64)
+    sd = np.sqrt(np.maximum(uf9(hz * hz, 9) - uf9(hz, 9) ** 2, 0))
+    flatw = (sd < 0.004) & np.isfinite(h)
+    if flatw.any():       # ...grown to the shore: the window straddling the bank misses the water's last pixels, at the same flat height
+        from scipy.ndimage import distance_transform_edt
+        dist, (iy, ix) = distance_transform_edt(~flatw, return_indices=True)
+        flatw |= (dist <= 7) & np.isfinite(h) & (np.abs(h - h[iy, ix]) < 0.02)
+    h[flatw] = np.nan
+    mpp = px * math.cos(math.radians(RD.tile_lonlat(z, bx * B, by * B)[1]))
+    hh = np.where(np.isfinite(h), h, RD.TIDE[0])                        # no lidar: mid-tide, the same in every tile
+    m2 = hh[:n - n % 2, :n - n % 2].reshape(n // 2, 2, n // 2, 2).mean((1, 3))
+    k = max(3, int(round(25 / (2 * mpp))) | 1)
+    med = np.repeat(np.repeat(nd.median_filter(m2, size=k), 2, 0), 2, 1)
+    if med.shape != h.shape: med = np.pad(med, ((0, n - med.shape[0]), (0, n - med.shape[1])), mode='edge')
+    h[flatw] = -50.0              # flattened water: marked below any tide, so the rule calls it creek (water), after the ground estimate
+    c = P - P0
+    return h[c:n - c, c:n - c], med[c:n - c, c:n - c]
+RD.fetch_3dep = fetch_3dep; RD.STAT3 = {}
+# THE GAPS BY HEIGHT: a gap joined to the water and under +0.25 m (NAVD88) is creek; any gap next to the marsh at +0.25 to
+# +1.3 m is marsh the map never drew; higher is a hammock or upland, left as it was
+import inspect
+src = inspect.getsource(RD.render_block)
+rep = [("    A = fetch_dem(z, bx, by, B)\n", "    A = fetch_dem(z, bx, by, B)\n    H3, H3m = fetch_3dep(z, bx, by, B) if z >= 13 else (None, None)\n    STAT3[(z, bx, by)] = H3 is not None\n"),
+       ("        a = A[PAD:-PAD, PAD:-PAD][sl]; w = W[sl]\n",
+        "        a = A[PAD:-PAD, PAD:-PAD][sl]; w = W[sl]\n        gc, ga = GAP.get((z, x, y), (None, None))\n"),
+       ("        ok = w & np.isfinite(depth) & (depth > 0.05)",
+        "        ok = w & np.isfinite(depth) & (depth > 0.05)\n        mr = None\n        if gc is not None:\n            ok = ok | (gc & np.isfinite(a) & (a < GAP_CREEK))\n            mr = ga & np.isfinite(a) & (a >= GAP_CREEK) & (a < GAP_TOP) & ~ok\n        mud = None\n        if TIDE is not None:\n            _mt, _mh = TIDE; T1 = _mt + .25 * (_mh - _mt); T2 = _mt + .75 * (_mh - _mt)\n            _mpp = 40075016.7 * np.cos(np.radians(tile_lonlat(z, x, y)[1])) / 2 ** z / N\n            if H3 is not None:\n                h = H3[PAD:-PAD, PAD:-PAD][sl]; hm = H3m[PAD:-PAD, PAD:-PAD][sl]; v = np.isfinite(h); wp = w & ~gc if gc is not None else w   # the true water outline; w also carries the marsh gaps joined to it\n                zoneW = wp & v & ~(np.isfinite(depth) & (depth >= 1.0)); zoneG = ((ga if ga is not None else np.zeros_like(w)) | (w & ~wp)) & ~wp & v\n                zone = zoneW | zoneG\n                T2b = _mt + .7 * (_mh - _mt)\n                ck = (h < hm - .15) | (h < _mt - .6)\n                mk = ~ck & ((h >= T2b) | (h > hm + .08)) & (h < _mh + .6)\n                uk = ~ck & ~mk & (h < _mh + .6)\n                ok = (ok & ~zone) | (zoneW & ck) | (zoneG & ck & (h < _mh)); mud = zoneW & uk; m2 = zoneW & mk   # on the marsh: its creeks only, the marsh stays the map's\n                mr = m2 if mr is None else (((mr & ~zoneW) | m2) & ~ok)\n                DSTAT[(z, x, y)] = (int((zone & ck).sum()), int(mud.sum()), int(m2.sum()))\n            else:\n             dry = w & np.isfinite(a) & (depth <= 0.05)\n             flat = dry & (_uf(dry.astype(np.float32), size=max(3, int(round(60 / _mpp)))) > .5)\n             ok = ok | (flat & (a < T1))\n             mud = flat & (a >= T1) & (a < T2) & ~ok\n             mud &= (a < _mh + .6)\n             m2 = flat & (a >= T2) & (a < _mh + .6)\n             mr = m2 if mr is None else (mr | m2)\n             DSTAT[(z, x, y)] = (int((flat & (a < T1)).sum()), int(mud.sum()), int(m2.sum()))"),
+       ("        if ok.sum() < 20: out[(x, y)] = (None, False); continue",
+        "        if ok.sum() + (mr.sum() if mr is not None else 0) + (mud.sum() if mud is not None else 0) < 20: out[(x, y)] = (None, False); continue"),
+       ("        alpha = np.where(ok, 255, 0).astype(np.uint8)",
+        "        if mr is not None: rgb[mr] = MARSH\n        if mud is not None: rgb[mud] = MUD\n        alpha = np.where(ok | (mr if mr is not None else False) | (mud if mud is not None else False), 255, 0).astype(np.uint8)")]
+for a0, b0 in rep:
+    assert src.count(a0) == 1, a0
+    src = src.replace(a0, b0)
+exec(compile(src, 'render_block_lab', 'exec'), RD.__dict__)
+
+def tiles(lon0, lat0, lon1, lat1, z):
+    n = 2 ** z; X = lambda lo: int((lo + 180) / 360 * n)
+    Y = lambda la: int((1 - math.log(math.tan(math.radians(la)) + 1 / math.cos(math.radians(la))) / math.pi) / 2 * n)
+    return [(z, x, y) for x in range(X(lon0), X(lon1) + 1) for y in range(Y(lat1), Y(lat0) + 1)]
+
+if __name__ == '__main__':
+    out = sys.argv[1]; lon0, lat0, lon1, lat1 = (float(v) for v in sys.argv[2:6]); z0, z1 = (int(v) for v in sys.argv[6].split('-'))
+    workers = int(sys.argv[7]) if len(sys.argv) > 7 else 4
+    todo = [t for z in range(z0, z1 + 1) for t in tiles(lon0, lat0, lon1, lat1, z)]
+    if os.environ.get('BV_COVER'):   # only tiles the site can show: z<=13 under cover.json's z8 cells, z14-15 under cover_deep.json's z13 cells
+        import json as _j; _cv = set(_j.load(open(os.path.join(os.environ['BV_COVER'], 'cover.json')))); _cd = set(_j.load(open(os.path.join(os.environ['BV_COVER'], 'cover_deep.json'))))
+        todo = [(z, x, y) for (z, x, y) in todo if (('%d/%d' % (x >> (z - 8), y >> (z - 8))) in _cv if z <= 13 else ('%d/%d' % (x >> (z - 13), y >> (z - 13))) in _cd)]
+        print('cover-gated', len(todo), flush=True)
+    def one(t):
+        z, x, y = t; p = os.path.join(out, str(z), str(x), '%d.webp' % y)
+        if os.path.exists(p): return 'skip'
+        for k in range(3):
+            try:
+                im, shelf = RD.render_block(z, x, y, 1)[(x, y)]; break
+            except Exception as e:
+                if k == 2: return 'err %s' % e
+        if im is None: return 'empty'
+        os.makedirs(os.path.dirname(p), exist_ok=True); im.save(p, 'WEBP', quality=82, method=6); return 'ok'
+    with ThreadPoolExecutor(workers) as ex:
+        res = list(ex.map(one, todo))
+    from collections import Counter
+    print(len(todo), 'tiles', dict(Counter(r.split()[0] for r in res)), 'hole px', sum(STAT.values()))
+    import numpy as _n; d = _n.array(list(DSTAT.values()) or [[0,0,0]]).sum(0); print('delta px creek/mud/marsh', d.tolist())
+    errs = [r for r in res if r.startswith('err')]
+    if errs: print(errs[:3])
