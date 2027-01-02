@@ -2464,6 +2464,17 @@ def fetch_settled(cfg, limit=400):
     """
     d = get_json('https://api.elections.kalshi.com/trade-api/v2/markets'
                  '?series_ticker=%s&status=settled&limit=%d' % (cfg['series'], limit))
+    # THE LIVE LISTING NOW STOPS AT ABOUT SEVEN WEEKS (seen 2026-12-29: 288 markets, 11-10..12-27, no cursor, for
+    # limit 400); older settled markets moved to /historical/markets, newest first, same fields. Top up from there to
+    # the same `limit`, so the set is again the most recent `limit` settled markets (the tuner's replay days fell 67 -> 48).
+    _have = set(m.get('ticker') for m in d.get('markets', []))
+    if len(_have) < limit:
+        try:
+            _h = get_json('https://api.elections.kalshi.com/trade-api/v2/historical/markets'
+                          '?series_ticker=%s&limit=%d' % (cfg['series'], limit))
+            d['markets'] = (d.get('markets', []) + [m for m in _h.get('markets', []) if m.get('ticker') not in _have])[:limit]
+        except Exception as e:
+            print('historical settled markets unavailable (%s); the live listing alone' % e)
     ev = collections.defaultdict(list)
     # THE EXCHANGE PUBLISHES THE FIGURE ITSELF, not merely which rung paid.
     # expiration_value carries the settled temperature to two decimals and is
